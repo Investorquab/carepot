@@ -141,9 +141,18 @@ h1 .num,
   font-size: 19px;
   text-decoration: none;
 }
-.brand svg {
-  width: 28px;
-  height: 28px;
+.wordmark {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 24px;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.wordmark .mark {
+  width: 0.82em;
+  height: 0.98em;
+  margin: 0 0.02em;
+  vertical-align: -0.17em;
 }
 .shell-pot {
   color: var(--muted);

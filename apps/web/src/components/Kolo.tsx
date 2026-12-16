@@ -67,15 +67,37 @@ export function Kolo({ bands, target, label }: { bands: Band[]; target: bigint; 
   );
 }
 
-/** The logo: the kolo with four family dots on the rim. */
+/** The mark: a kolo filling in three family colours (also the favicon). */
 export function Mark({ size = 28 }: { size?: number }) {
+  const clip = useId();
   return (
-    <svg width={size} height={size} viewBox="0 0 200 240" aria-hidden="true">
-      <path d={BODY} fill="#C4572E" stroke="#1C2545" strokeWidth="12" strokeLinejoin="round" />
+    <svg width={size} height={size} viewBox="0 0 200 240" aria-hidden="true" className="mark">
+      <defs>
+        <clipPath id={clip}>
+          <path d={BODY} />
+        </clipPath>
+      </defs>
+      <path d={BODY} fill="#F1E4DA" />
+      <g clipPath={`url(#${clip})`}>
+        <rect x="0" y="176" width="200" height="50" fill="#C4572E" />
+        <rect x="0" y="134" width="200" height="42" fill="#D99A2B" />
+        <rect x="0" y="100" width="200" height="34" fill="#3E7A5A" />
+      </g>
+      <path d={BODY} fill="none" stroke="#1C2545" strokeWidth="14" strokeLinejoin="round" />
       <rect x="62" y="14" width="76" height="24" rx="10" fill="#1C2545" />
-      {[78, 93, 108, 123].map((x, i) => (
-        <circle key={x} cx={x - 1} cy="26" r="6" fill={["#D99A2B", "#F1E4DA", "#3E7A5A", "#F6F4F1"][i]} />
-      ))}
     </svg>
+  );
+}
+
+/** The logo: "carepot" with the o of pot drawn as the kolo. Screen readers hear "Carepot". */
+export function Wordmark() {
+  return (
+    <span className="wordmark">
+      <span aria-hidden="true">
+        carep
+        <Mark size={0} />t
+      </span>
+      <span className="visually-hidden">Carepot</span>
+    </span>
   );
 }

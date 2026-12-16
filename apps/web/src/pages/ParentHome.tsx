@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { DemoBanner } from "../components/DemoBanner";
-import { Mark } from "../components/Kolo";
+import { Wordmark } from "../components/Kolo";
 import { BILL, type MemberView, type PotView, ROLE } from "../lib/api";
 import { ago, categoryLabel, namer, usePot } from "../lib/hooks";
 import { nairaSource, show, usableCurrency } from "../lib/money";
@@ -43,7 +43,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
       <header className="shell-header">
         <div className="shell-bar">
           <span className="brand">
-            <Mark /> Carepot
+            <Wordmark />
           </span>
           <span className="shell-pot">{pot.name}</span>
           <nav className="shell-nav" aria-label="Main">

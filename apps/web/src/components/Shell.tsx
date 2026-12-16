@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useSession } from "../lib/session";
 import { DemoBanner } from "./DemoBanner";
-import { Mark } from "./Kolo";
+import { Wordmark } from "./Kolo";
 
 export function Shell({
   potId,
@@ -27,8 +27,7 @@ export function Shell({
       <header className="shell-header">
         <div className="shell-bar">
           <Link href="/" className="brand" aria-label="Carepot home">
-            <Mark />
-            Carepot
+            <Wordmark />
           </Link>
           {potName && <span className="shell-pot">{potName}</span>}
           <nav className="shell-nav" aria-label="Main">

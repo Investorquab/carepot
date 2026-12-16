@@ -20,3 +20,5 @@ coverage/
 playwright-report/
 test-results/
 dist-e2e
+deploy/api.env
+deploy/data

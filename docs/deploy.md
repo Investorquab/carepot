@@ -1,0 +1,54 @@
+# Deploying Carepot (testnet)
+
+Two parts: the web app (static, on Vercel) and the API (Node, on a VPS with Docker).
+
+## API on a VPS
+
+Needs Docker with the compose plugin, ports 80 and 443 open, and a domain name
+(for example `api.example.com`) whose A record points at the VPS. Caddy gets the
+HTTPS certificate on its own.
+
+```bash
+git clone <this repository> carepot && cd carepot
+cp apps/api/.env.example deploy/api.env
+mkdir -p deploy/data && sudo chown 1000:1000 deploy/data
+```
+
+Fill in `deploy/api.env`:
+
+| Setting            | Value                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `CHANNELS_API_KEY` | a testnet key from https://channels.openzeppelin.com/testnet/gen                                   |
+| `POT_WASM_HASHES`  | `ab90dc9b21cfdf6a8077b9170b7587c570b8fb59c14b2d855c38242423a678c0` (the pot contract in this repo) |
+| `ALLOWED_ORIGINS`  | the web app's address, e.g. `https://carepot.vercel.app`                                           |
+| `DEMO_FILE`        | `data/demo-keys.json` (optional, see below)                                                        |
+
+Then start it:
+
+```bash
+API_DOMAIN=api.example.com docker compose -f deploy/docker-compose.yml up -d --build
+curl https://api.example.com/health
+```
+
+The database lives in `deploy/data/carepot.sqlite`.
+
+### The demo family (optional)
+
+The demo needs the demo members' testnet keys in `deploy/data/demo-keys.json`.
+Create a new family with `pnpm --filter @carepot/api seed:demo` (it needs the
+contract built with `stellar contract build`), then copy `apps/api/data/demo-keys.json`
+to `deploy/data/`. The keys are testnet keys, but keep the file private: anyone
+holding it can act as the demo family. Without the file the API runs with no demo.
+
+## Web app on Vercel
+
+New project from this repository, root directory `apps/web` (Vercel installs
+the pnpm workspace from the repository root). Environment variables:
+
+| Variable        | Value                                 |
+| --------------- | ------------------------------------- |
+| `VITE_API_URL`  | `https://api.example.com`             |
+| `VITE_REPO_URL` | the public repository link (optional) |
+
+`vercel.json` serves `index.html` for every route. Passkeys are tied to the
+domain the app is served from, so wallets made on one domain don't sign in on another.
