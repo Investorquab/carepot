@@ -1,0 +1,26 @@
+# Builds the pot contract on GitHub's runners when a v* tag is pushed, and
+# publishes the wasm with a build attestation (SEP-55), so explorers can show
+# that a deployed pot was built from this repository at that tag.
+name: Build and release the pot contract
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write
+  contents: write
+  attestations: write
+
+jobs:
+  release-pot:
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
+    with:
+      release_name: ${{ github.ref_name }}
+      release_description: "Carepot pot contract, built and attested by GitHub Actions"
+      home_domain: "carepot.vercel.app"
+      relative_path: "contracts"
+      package: "carepot-pot"
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}
