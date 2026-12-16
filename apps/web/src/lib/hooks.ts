@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, type BillView, type MemberView, type PotView, type Rates, ROLE } from "./api";
 import { payeeBook } from "./demo";
-import { usableCurrency } from "./money";
+import { setPotToken, usableCurrency } from "./money";
 import { useSession } from "./session";
 
 /** Pot data refreshes every few seconds, so a payment or approval shows up on every phone. */
@@ -13,6 +13,7 @@ export function usePot(id: string) {
   const ledger = useQuery({ queryKey: ["ledger", id], queryFn: () => api.ledger(id), refetchInterval: LIVE });
   const bills = useQuery({ queryKey: ["bills", id], queryFn: () => api.bills(id), refetchInterval: LIVE });
   const rates = useQuery({ queryKey: ["rates"], queryFn: api.rates, staleTime: 5 * 60_000 });
+  setPotToken(pot.data?.token);
   return { pot, ledger, bills, rates };
 }
 

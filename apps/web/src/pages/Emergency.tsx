@@ -7,7 +7,7 @@ import { Loading, Problem, Shell } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { namer, useMember, usePot, useRefresh } from "../lib/hooks";
-import { show, toUsdcUnits, usableCurrency } from "../lib/money";
+import { potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
 import { useSession } from "../lib/session";
 import { send } from "../lib/wallet";
 import { recentPayees } from "./ParentHome";
@@ -56,7 +56,9 @@ export function Emergency({ id }: { id: string }) {
   const isMember = p.members.some((m) => m.addr === to);
   const validTo = (StrKey.isValidEd25519PublicKey(to) || StrKey.isValidContract(to)) && !isMember;
   const units =
-    currency === "USD" ? safeUnits(amount) : toUsdcUnits(Number(amount.replace(/,/g, "")), currency, r);
+    currency === potCurrency()
+      ? safeUnits(amount)
+      : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
   const balance = BigInt(p.totals.balance);
   const ready = validTo && units > 0n && units <= balance && what.trim().length > 0 && !busy;
   const note = what.trim().slice(0, 140);

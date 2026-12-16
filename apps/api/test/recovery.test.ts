@@ -62,6 +62,7 @@ function setup(ledger = { n: 1000 }) {
     },
     accountWasmHash: "x",
     potWasmHashes: [],
+    verifiedBuilds: { pot: "https://github.com/example/releases/tag/v0.1.0" },
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
     webauthnVerifier: VERIFIER,

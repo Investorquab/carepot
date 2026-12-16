@@ -1,5 +1,6 @@
 import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
+import { EURC_SAC, XLM_SAC } from "../src/chain.js";
 import { Store } from "../src/db.js";
 import { type ChainReader, pollOnce, registerPot } from "../src/indexer.js";
 import { potEvents, potInfo } from "./helpers.js";
@@ -32,6 +33,15 @@ describe("indexer", () => {
     await expect(registerPot(s, chain, "COTHER", ["aa"])).rejects.toThrow("not a Carepot pot");
     await registerPot(s, chain, potInfo.id, ["aa"], 6264111);
     expect(s.pots()[0]).toMatchObject({ id: potInfo.id, nextLedger: 6264111 });
+  });
+
+  it("registers pots that hold USDC or EURC, and nothing else", async () => {
+    const s = new Store();
+    const holding = (token: string) => ({ ...fakeChain(100), potInfo: async () => ({ ...potInfo, token }) });
+    await expect(registerPot(s, holding(XLM_SAC), potInfo.id, ["aa"])).rejects.toThrow("not a Carepot pot");
+    expect(s.pots()).toHaveLength(0);
+    await registerPot(s, holding(EURC_SAC), potInfo.id, ["aa"], 1);
+    expect(s.pots()[0]?.token).toBe("CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ");
   });
 
   it("follows pages and records the pot's events", async () => {

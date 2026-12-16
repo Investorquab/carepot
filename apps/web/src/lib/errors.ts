@@ -1,3 +1,5 @@
+import { potCode } from "./money";
+
 /**
  * Plain words for what the pot contract or the network said. Contract errors
  * arrive inside simulation messages as "Error(Contract, #24)".
@@ -32,13 +34,13 @@ export function plainError(e: unknown): string {
   const code = /Error\(Contract, #(\d+)\)/.exec(msg)?.[1];
   if (code && CONTRACT[Number(code)]) return CONTRACT[Number(code)] as string;
   if (/trustline|TrustlineMissing|#13\b/i.test(msg))
-    return "This person can't receive USDC yet. They need to accept USDC first.";
+    return `This person can't receive ${potCode()} yet. They need to accept ${potCode()} first.`;
   if (/NotAllowedError|cancel|abort/i.test(msg)) return "The passkey prompt was closed. Nothing was sent.";
   if (/Failed to fetch|NetworkError|ECONN/i.test(msg))
     return "Can't reach the network right now. Check your connection and try again.";
   if (/not one exact live signer|immutable primary signer|no longer exists on wallet/i.test(msg))
     return "This passkey is no longer on the account. If the family put a new phone on it, use that phone.";
   if (/too many/i.test(msg)) return "Too many tries in a minute. Wait a moment and try again.";
-  if (/balance|insufficient/i.test(msg)) return "There isn't enough USDC in your account for this.";
+  if (/balance|insufficient/i.test(msg)) return `There isn't enough ${potCode()} in your account for this.`;
   return "Something went wrong and nothing was sent. Try again.";
 }

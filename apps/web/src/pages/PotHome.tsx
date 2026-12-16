@@ -4,12 +4,13 @@ import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { BillCard } from "../components/BillCard";
 import { CareCard } from "../components/CareCard";
+import { CodeBadge } from "../components/CodeBadge";
 import { Feed } from "../components/Feed";
 import { KoloPanel } from "../components/KoloPanel";
 import { Loading, Problem, Shell } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
-import { show } from "../lib/money";
+import { potCode, potCurrency, show } from "../lib/money";
 import { helperKeypair, recoveryApi } from "../lib/recovery";
 import { useSession } from "../lib/session";
 import { monthSummary, shareReminder, whatsappLink } from "../lib/share";
@@ -82,8 +83,10 @@ export function PotHome({ id }: { id: string }) {
                 in the pot
               </span>
             </h1>
-            {currency !== "USD" && (
-              <p className="muted small num">{show(p.totals.balance, "USD", r)} in USDC</p>
+            {currency !== potCurrency() && (
+              <p className="muted small num">
+                {show(p.totals.balance, potCurrency(), r)} in {potCode()}
+              </p>
             )}
           </div>
           <div className="row actions">
@@ -261,6 +264,7 @@ export function PotHome({ id }: { id: string }) {
               </li>
             ))}
           </ul>
+          <CodeBadge potId={id} />
         </section>
       </div>
       {sheet}

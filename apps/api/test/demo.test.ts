@@ -167,6 +167,7 @@ function setup(withDemo = true) {
     submit: async () => ({}),
     accountWasmHash: "x",
     potWasmHashes: [],
+    verifiedBuilds: { pot: "https://github.com/example/releases/tag/v0.1.0" },
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
     webauthnVerifier: VERIFIER,

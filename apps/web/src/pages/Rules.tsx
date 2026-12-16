@@ -16,7 +16,7 @@ import {
 } from "../lib/api";
 import { type DemoChange, unitsToDecimal } from "../lib/demo";
 import { ago, namer, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
-import { show, toUsdcUnits } from "../lib/money";
+import { show, toPotUnits } from "../lib/money";
 import { useSession } from "../lib/session";
 import { send } from "../lib/wallet";
 
@@ -314,7 +314,7 @@ function Propose({
   const [month, setMonth] = useState("");
   const [reserve, setReserve] = useState("");
   const trusted = pot.payees ?? [];
-  const units = (v: string) => (v.trim() ? toUsdcUnits(Number(v.replace(/,/g, "")), currency, rates) : -1n);
+  const units = (v: string) => (v.trim() ? toPotUnits(Number(v.replace(/,/g, "")), currency, rates) : -1n);
   const trustable = inDemo ? demo.payees.filter((x) => !trusted.some((t) => t.addr === x.addr)) : [];
 
   let change: Change | null = null;

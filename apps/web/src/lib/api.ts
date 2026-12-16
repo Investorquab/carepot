@@ -177,6 +177,7 @@ export const api = {
   bills: (id: string) => get<BillView[]>(`/pots/${id}/bills`),
   proposals: (id: string) => get<ProposalView[]>(`/pots/${id}/proposals`),
   year: (id: string, y: number) => get<YearView>(`/pots/${id}/year/${y}`),
+  code: (id: string) => get<{ wasmHash: string | null; release: string | null }>(`/pots/${id}/code`),
   rates: () => get<Rates>("/fx"),
   proof: () => get<Record<string, number>>("/proof"),
 };

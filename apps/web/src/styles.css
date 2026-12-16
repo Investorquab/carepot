@@ -1227,3 +1227,19 @@ html.big-text form.parent {
   height: 20px;
   flex: none;
 }
+
+/* Which code the pot runs. */
+.code-badge {
+  margin: 0;
+  padding: var(--s3);
+  border-radius: var(--r-control);
+  background: var(--base);
+  border: 1px solid var(--line);
+}
+.code-badge.verified {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+}
+.code-badge.verified b {
+  color: var(--ok);
+}

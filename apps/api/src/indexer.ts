@@ -1,6 +1,7 @@
 import type { RawEvent } from "@carepot/core";
 import { Client } from "@carepot/pot-client";
 import { Address, nativeToScVal, type rpc } from "@stellar/stellar-sdk";
+import { POT_TOKENS } from "./chain.js";
 import type { PotRecord, Store } from "./db.js";
 import { activityFromEvent } from "./decode.js";
 
@@ -134,6 +135,7 @@ export async function registerPot(
   const hash = await chain.wasmHash(id);
   if (!hash || !potWasmHashes.includes(hash)) throw new Error("not a Carepot pot");
   const info = await chain.potInfo(id);
+  if (!POT_TOKENS.includes(info.token)) throw new Error("not a Carepot pot");
   store.addPot(info, fromLedger ?? (await chain.latestLedger()));
   return info;
 }

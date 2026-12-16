@@ -73,6 +73,8 @@ export interface Deps {
   submit(func: string, auth: string[]): Promise<SubmitResult>;
   accountWasmHash: string;
   potWasmHashes: string[];
+  /** Pot wasm hashes built and attested by the repo's release workflow, with their release page. */
+  verifiedBuilds: Record<string, string>;
   /** Lost-phone recovery requests, and the WebAuthn verifier new passkeys must use. */
   recovery: RecoveryBoard;
   webauthnVerifier: string;
@@ -219,6 +221,18 @@ export function createApp(d: Deps): Hono {
         firstActivity: t.first,
       }),
     );
+  });
+
+  // Which code the pot runs, and whether that code was built in public by the
+  // repository's release workflow (SEP-55 attestation). The hash never changes
+  // (pots have no upgrade), so it is read once.
+  const codeOf = new Map<string, string | null>();
+  app.get("/pots/:id/code", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    if (!codeOf.has(id)) codeOf.set(id, await d.chain.wasmHash(id));
+    const wasmHash = codeOf.get(id) ?? null;
+    return c.json({ wasmHash, release: wasmHash ? (d.verifiedBuilds[wasmHash] ?? null) : null });
   });
 
   app.get("/pots/:id/ledger", (c) => {

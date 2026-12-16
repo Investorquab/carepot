@@ -257,7 +257,10 @@ export function Landing() {
               <h3>The app shows, but doesn't enforce</h3>
               <ul className="ticks muted-ticks">
                 <li>Each sibling's fair share against the split the family agreed (the kolo).</li>
-                <li>Amounts in naira, pounds, dollars and euros. The pot holds USDC.</li>
+                <li>
+                  Amounts in naira, pounds, dollars and euros. The pot holds USDC, or EURC if the family chose
+                  euros.
+                </li>
                 <li>
                   Deposits to W addresses, credited to each sibling by our indexer from the address they used.
                 </li>
@@ -386,7 +389,7 @@ export function Landing() {
             <summary>Where do the naira amounts come from?</summary>
             <p>
               The Central Bank of Nigeria's official US dollar rate, read from the CBN each day. The pot holds
-              USDC; naira is how Mama sees it.
+              USDC (or EURC); naira is how Mama sees it.
             </p>
           </details>
           <details>

@@ -8,7 +8,7 @@ import { Loading, Problem, Shell } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
-import { nairaSource, show, toUsdcUnits, usableCurrency } from "../lib/money";
+import { nairaSource, potCode, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
 import { useSession } from "../lib/session";
 import { tokenBalance } from "../lib/token";
 import { send } from "../lib/wallet";
@@ -44,7 +44,7 @@ export function Contribute({ id }: { id: string }) {
   const r = rates.data;
   const currency = usableCurrency(me.city, r);
   const units =
-    currency === "USD" ? safe(amount) : toUsdcUnits(Number(amount.replace(/,/g, "")), currency, r);
+    currency === potCurrency() ? safe(amount) : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
   const have = wallet.data ?? null;
   const tooMuch = have !== null && units > have;
   const share = p.shares.find((s) => s.addr === me.addr);
@@ -92,16 +92,24 @@ export function Contribute({ id }: { id: string }) {
           <p className="num" aria-live="polite">
             {units > 0n ? (
               <>
-                The pot gets <b>{show(units, "USD", r)} USDC</b>
+                The pot gets{" "}
+                <b>
+                  {show(units, potCurrency(), r)} {potCode()}
+                </b>
                 {r?.NGN && <span className="muted"> · about {show(units, "NGN", r)}</span>}
               </>
             ) : (
-              <span className="muted">Amounts go into the pot as USDC, a digital dollar.</span>
+              <span className="muted">
+                Amounts go into the pot as {potCode()}, a digital {potCode() === "EURC" ? "euro" : "dollar"}.
+              </span>
             )}
           </p>
           <p className="small muted num">
             Your Carepot account holds {have === null ? "…" : show(have, currency, r)}
-            {have !== null && currency !== "USD" ? ` (${show(have, "USD", r)} USDC)` : ""}.
+            {have !== null && currency !== potCurrency()
+              ? ` (${show(have, potCurrency(), r)} ${potCode()})`
+              : ""}
+            .
           </p>
           {tooMuch && <p className="note error">That's more than your account holds.</p>}
           <button type="submit" className="btn clay big block" disabled={busy || units <= 0n || tooMuch}>
@@ -109,7 +117,8 @@ export function Contribute({ id }: { id: string }) {
           </button>
           {have === 0n && (
             <div className="note small">
-              Your Carepot account has no USDC yet. Send USDC on Stellar to your account address:
+              Your Carepot account has no {potCode()} yet. Send {potCode()} on Stellar to your account
+              address:
               <div className="address" style={{ marginTop: 8 }}>
                 {me.addr}
               </div>
@@ -125,9 +134,9 @@ export function Contribute({ id }: { id: string }) {
           </p>
           <AddressBox address={me.wAddress} label={`${me.name}'s deposit address`} />
           <p className="small muted">
-            It's a Stellar "W" address: the pot's address with your member number in it. Send USDC from a
-            wallet that supports W addresses. Exchanges can't send to it yet, so use the button above if yours
-            won't.
+            It's a Stellar "W" address: the pot's address with your member number in it. Send {potCode()} from
+            a wallet that supports W addresses. Exchanges can't send to it yet, so use the button above if
+            yours won't.
           </p>
         </section>
         {r?.NGN && <p className="small muted">{nairaSource(r)}</p>}

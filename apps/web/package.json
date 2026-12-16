@@ -12,6 +12,7 @@
     "e2e": "NODE_USE_ENV_PROXY=1 tsx e2e/live.ts",
     "e2e:demo": "NODE_USE_ENV_PROXY=1 tsx e2e/demo.ts",
     "e2e:recovery": "NODE_USE_ENV_PROXY=1 tsx e2e/recovery.ts",
+    "e2e:eurc": "NODE_USE_ENV_PROXY=1 tsx e2e/eurc.ts",
     "recovery:proof": "NODE_USE_ENV_PROXY=1 tsx e2e/recovery-proof.ts"
   },
   "dependencies": {

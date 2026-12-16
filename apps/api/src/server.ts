@@ -32,6 +32,13 @@ export function readConfig(env = process.env) {
     accountWasmHash:
       env.ACCOUNT_WASM_HASH ?? "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
     potWasmHashes: list(env.POT_WASM_HASHES),
+    /** "hash=release page" pairs for pot code built by the release workflow. */
+    verifiedBuilds: Object.fromEntries(
+      list(env.VERIFIED_BUILDS).flatMap((p) => {
+        const i = p.indexOf("=");
+        return i > 0 ? [[p.slice(0, i), p.slice(i + 1)]] : [];
+      }),
+    ),
     webauthnVerifier: env.WEBAUTHN_VERIFIER ?? "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
     ngnPerUsd: env.NGN_PER_USD ? Number(env.NGN_PER_USD) : null,
     /** Read the naira rate from the Central Bank of Nigeria (set CBN_RATES=0 to turn off). */
@@ -207,6 +214,7 @@ export async function start(cfg: Config) {
     submit,
     accountWasmHash: cfg.accountWasmHash,
     potWasmHashes: cfg.potWasmHashes,
+    verifiedBuilds: cfg.verifiedBuilds,
     relayLimiter: new Limiter(20, 2000),
     recovery: new RecoveryBoard(store.db),
     webauthnVerifier: cfg.webauthnVerifier,

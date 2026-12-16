@@ -19,6 +19,11 @@ export const TESTNET = {
 /** Circle's testnet USDC on Stellar. */
 export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
 export const USDC_SAC = USDC.contractId(Networks.TESTNET);
+/** Circle's testnet EURC on Stellar. A family can keep its pot in euros instead. */
+export const EURC = new Asset("EURC", "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO");
+export const EURC_SAC = EURC.contractId(Networks.TESTNET);
+/** The money a pot may hold. Anything else is refused when a pot is registered. */
+export const POT_TOKENS = [USDC_SAC, EURC_SAC];
 export const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
 
 export const server = new rpc.Server(TESTNET.rpcUrl);

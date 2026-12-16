@@ -10,7 +10,7 @@ import { BILL, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { CATEGORIES, namer, payeeName, useMember, usePot, useRefresh } from "../lib/hooks";
 import { type Key, useI18n } from "../lib/i18n";
-import { nairaSource, show, toUsdcUnits, usableCurrency } from "../lib/money";
+import { nairaSource, potCode, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
 import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
 import { allowance, send } from "../lib/wallet";
@@ -74,7 +74,9 @@ export function Pay({ id }: { id: string }) {
   const known = payees.some((x) => x.addr === to);
   const validTo = StrKey.isValidEd25519PublicKey(to) || StrKey.isValidContract(to);
   const units =
-    currency === "USD" ? safeUnits(amount) : toUsdcUnits(Number(amount.replace(/,/g, "")), currency, r);
+    currency === potCurrency()
+      ? safeUnits(amount)
+      : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
   const payee = known ? name(to) : newName.trim();
   const ready = validTo && units > 0n && payee.length > 0 && !busy;
   const note = [payee, what.trim()].filter(Boolean).join(", ").slice(0, 140);
@@ -206,7 +208,9 @@ export function Pay({ id }: { id: string }) {
             />
           </div>
           <span id="usdc-eq" className="small muted num" style={{ fontWeight: 400 }}>
-            {units > 0n && currency !== "USD" ? `${show(units, "USD", r)} in USDC leaves the pot` : " "}
+            {units > 0n && currency !== potCurrency()
+              ? `${show(units, potCurrency(), r)} in ${potCode()} leaves the pot`
+              : " "}
           </span>
         </label>
 

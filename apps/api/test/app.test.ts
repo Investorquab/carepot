@@ -36,6 +36,7 @@ function setup(over: Partial<Deps> = {}) {
     },
     accountWasmHash: relay.accountWasmHash,
     potWasmHashes: ["pot"],
+    verifiedBuilds: { pot: "https://github.com/example/releases/tag/v0.1.0" },
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
     webauthnVerifier: VERIFIER,
@@ -59,6 +60,15 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     headers: { "content-type": "application/json", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+
+describe("which code a pot runs", () => {
+  it("says whether the pot's code is an attested release build", async () => {
+    const { app } = setup();
+    const r = await (await app.request(`/pots/${relay.pot}/code`)).json();
+    expect(r).toEqual({ wasmHash: "pot", release: "https://github.com/example/releases/tag/v0.1.0" });
+    expect((await app.request("/pots/CUNKNOWN/code")).status).toBe(404);
+  });
+});
 
 describe("API", () => {
   it("serves a pot with members, W addresses, totals and fair shares", async () => {

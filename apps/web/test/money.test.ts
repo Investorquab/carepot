@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Rates } from "../src/lib/api";
 import { plainError } from "../src/lib/errors";
-import { currencyFor, nairaSource, show, toUsdcUnits, usableCurrency } from "../src/lib/money";
+import {
+  currencyFor,
+  nairaSource,
+  potCode,
+  potCurrency,
+  setPotToken,
+  show,
+  toPotUnits,
+  usableCurrency,
+} from "../src/lib/money";
+
+const EURC = "CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ";
 
 const rates: Rates = {
   USD: { perUsd: 1, source: "base", at: 0 },
@@ -25,10 +36,10 @@ describe("money", () => {
   });
 
   it("turns an amount typed in a local currency into USDC units", () => {
-    expect(toUsdcUnits(5000, "NGN", rates)).toBe(35_790_169n);
-    expect(toUsdcUnits(10, "USD", rates)).toBe(100_000_000n);
-    expect(toUsdcUnits(0, "GBP", rates)).toBe(0n);
-    expect(toUsdcUnits(10, "CAD", rates)).toBe(0n);
+    expect(toPotUnits(5000, "NGN", rates)).toBe(35_790_169n);
+    expect(toPotUnits(10, "USD", rates)).toBe(100_000_000n);
+    expect(toPotUnits(0, "GBP", rates)).toBe(0n);
+    expect(toPotUnits(10, "CAD", rates)).toBe(0n);
   });
 
   it("names the source of the naira rate", () => {
@@ -37,6 +48,31 @@ describe("money", () => {
     );
     expect(nairaSource({ NGN: { perUsd: 1500, source: "display rate", at: 0 } })).toContain("display rate");
     expect(nairaSource({})).toBe("");
+  });
+});
+
+describe("a EURC pot", () => {
+  const withEur: Rates = { ...rates, EUR: { perUsd: 0.8, source: "reflector", at: 0 } };
+  it("holds euros and shows them first", () => {
+    setPotToken(EURC);
+    try {
+      expect(potCode()).toBe("EURC");
+      expect(potCurrency()).toBe("EUR");
+      expect(show(100_000_000n, "EUR", undefined)).toBe("€10.00");
+      expect(show(80_000_000n, "USD", withEur)).toBe("$10.00");
+      expect(show(80_000_000n, "GBP", withEur)).toBe("£7.80");
+      expect(show(80_000_000n, "USD", rates)).toBe("€8.00"); // no euro rate: stays in euros
+      expect(toPotUnits(10, "EUR", undefined)).toBe(100_000_000n);
+      expect(toPotUnits(10, "USD", withEur)).toBe(80_000_000n);
+      expect(toPotUnits(10, "USD", rates)).toBe(0n);
+      expect(usableCurrency("Houston", rates)).toBe("EUR");
+      expect(usableCurrency("Houston", withEur)).toBe("USD");
+      expect(usableCurrency("Paris", undefined)).toBe("EUR");
+      expect(nairaSource(withEur)).toContain("The pot holds euros (EURC)");
+    } finally {
+      setPotToken(undefined);
+    }
+    expect(potCode()).toBe("USDC");
   });
 });
 
