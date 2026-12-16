@@ -1,0 +1,43 @@
+/**
+ * The fair-share meter (the kolo). Each sibling agreed a weight; their fair
+ * part of everything given so far is total × weight ÷ sum of weights. The
+ * meter shows how far each sibling is above or below that part.
+ * Amounts are in token units (7 decimals). Parents and carers have weight 0
+ * and are left out.
+ */
+export interface ShareInput {
+  addr: string;
+  weight: number;
+}
+
+export interface ShareRow {
+  addr: string;
+  weight: number;
+  given: bigint;
+  fair: bigint;
+  /** given − fair: positive is ahead of their share, negative is behind. */
+  diff: bigint;
+  /** Share of the total actually given, in basis points (0–10000). */
+  givenBps: number;
+  /** Agreed share in basis points. */
+  agreedBps: number;
+}
+
+export function fairShare(siblings: ShareInput[], given: Map<string, bigint>): ShareRow[] {
+  const rows = siblings.filter((s) => s.weight > 0);
+  const weights = BigInt(rows.reduce((a, s) => a + s.weight, 0));
+  const total = rows.reduce((a, s) => a + (given.get(s.addr) ?? 0n), 0n);
+  return rows.map((s) => {
+    const g = given.get(s.addr) ?? 0n;
+    const fair = weights === 0n ? 0n : (total * BigInt(s.weight)) / weights;
+    return {
+      addr: s.addr,
+      weight: s.weight,
+      given: g,
+      fair,
+      diff: g - fair,
+      givenBps: total === 0n ? 0 : Number((g * 10_000n) / total),
+      agreedBps: weights === 0n ? 0 : Number((BigInt(s.weight) * 10_000n) / weights),
+    };
+  });
+}
