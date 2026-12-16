@@ -1,0 +1,90 @@
+import type { Currency } from "@carepot/core";
+import type { LedgerRow, PotView, Rates } from "../lib/api";
+import { txLink } from "../lib/config";
+import { ago, categoryLabel } from "../lib/hooks";
+import { show } from "../lib/money";
+import { BAND_COLORS } from "./Kolo";
+
+const HOLD_WHY: Record<number, string> = {
+  1: "over the daily limit",
+  2: "over the monthly limit",
+  3: "paying a family member",
+};
+
+export function describe(r: LedgerRow, name: (a: string) => string) {
+  switch (r.kind) {
+    case "deposit": {
+      const who = r.member ? name(r.member) : "Someone outside the family";
+      const how = r.via === "w" ? "to their deposit address" : r.via === "app" ? "in the app" : "to the pot";
+      return { who, text: `${who} added money ${how}` };
+    }
+    case "paid":
+      return {
+        who: name(r.actor),
+        text: `${name(r.actor)} paid ${name(r.to ?? "")} · ${categoryLabel(r.category)}${r.detail === true ? " · approved" : ""}`,
+      };
+    case "held":
+      return {
+        who: name(r.actor),
+        text: `${name(r.actor)} asked the family · ${HOLD_WHY[Number(r.detail)] ?? "held"}`,
+      };
+    case "approved":
+      return { who: name(r.actor), text: `${name(r.actor)} approved bill ${r.billId}` };
+    case "declined":
+      return { who: name(r.actor), text: `${name(r.actor)} declined bill ${r.billId}` };
+    case "cancelled":
+      return { who: name(r.actor), text: `${name(r.actor)} cancelled bill ${r.billId}` };
+  }
+}
+
+export function Feed({
+  rows,
+  pot,
+  name,
+  currency,
+  rates,
+}: {
+  rows: LedgerRow[];
+  pot: PotView;
+  name: (a: string) => string;
+  currency: Currency;
+  rates: Rates | undefined;
+}) {
+  if (!rows.length)
+    return (
+      <p className="muted">
+        Nothing yet. When someone adds money or pays a bill, it shows here for everyone.
+      </p>
+    );
+  const color = (addr: string | null) => {
+    const i = pot.members.findIndex((m) => m.addr === addr);
+    return i < 0 ? "#5D6275" : (BAND_COLORS[i % BAND_COLORS.length] as string);
+  };
+  return (
+    <ul className="feed">
+      {rows.map((r) => {
+        const d = describe(r, name);
+        const who = r.kind === "deposit" ? r.member : r.actor;
+        return (
+          <li key={r.eventId}>
+            <span className="dot" style={{ background: color(who) }} aria-hidden="true">
+              {d.who.slice(0, 1)}
+            </span>
+            <span className="what">
+              {d.text}
+              <a className="when" href={txLink(r.tx)} target="_blank" rel="noreferrer">
+                {ago(r.at)} · see on Stellar
+              </a>
+            </span>
+            {r.amount && (
+              <span className={`amt num ${r.kind === "deposit" ? "in" : r.kind === "held" ? "held" : ""}`}>
+                {r.kind === "deposit" ? "+" : r.kind === "paid" ? "−" : ""}
+                {show(r.amount, currency, rates)}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

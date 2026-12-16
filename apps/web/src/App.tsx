@@ -1,0 +1,28 @@
+import { Route, Switch } from "wouter";
+import { Shell } from "./components/Shell";
+import { Bill } from "./pages/Bill";
+import { Contribute } from "./pages/Contribute";
+import { Landing } from "./pages/Landing";
+import { Ledger } from "./pages/Ledger";
+import { Me } from "./pages/Me";
+import { Pay } from "./pages/Pay";
+import { PotHome } from "./pages/PotHome";
+
+export function App() {
+  return (
+    <Switch>
+      <Route path="/" component={Landing} />
+      <Route path="/me" component={Me} />
+      <Route path="/pot/:id">{(p) => <PotHome id={p.id} />}</Route>
+      <Route path="/pot/:id/add">{(p) => <Contribute id={p.id} />}</Route>
+      <Route path="/pot/:id/pay">{(p) => <Pay id={p.id} />}</Route>
+      <Route path="/pot/:id/ledger">{(p) => <Ledger id={p.id} />}</Route>
+      <Route path="/pot/:id/bill/:billId">{(p) => <Bill id={p.id} billId={p.billId} />}</Route>
+      <Route>
+        <Shell>
+          <h1>Page not found</h1>
+        </Shell>
+      </Route>
+    </Switch>
+  );
+}

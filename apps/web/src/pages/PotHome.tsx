@@ -1,0 +1,167 @@
+import { useEffect } from "react";
+import { Link } from "wouter";
+import { useAction } from "../components/Action";
+import { BillCard } from "../components/BillCard";
+import { Feed } from "../components/Feed";
+import { KoloPanel } from "../components/KoloPanel";
+import { Loading, Problem, Shell } from "../components/Shell";
+import { BILL, ROLE } from "../lib/api";
+import { namer, siblings, useMember, usePot, useRefresh, viewerCurrency } from "../lib/hooks";
+import { show } from "../lib/money";
+import { useSession } from "../lib/session";
+import { ParentHome } from "./ParentHome";
+import { rememberPot } from "./recent";
+
+export function PotHome({ id }: { id: string }) {
+  const { pot, ledger, bills, rates } = usePot(id);
+  const me = useMember(pot.data);
+  const { me: wallet, ready } = useSession();
+  const refresh = useRefresh(id);
+  const { run, sheet, busy } = useAction(refresh);
+  useEffect(() => {
+    if (pot.data && me) rememberPot(id, pot.data.name);
+  }, [pot.data, me, id]);
+
+  if (pot.isError)
+    return (
+      <Shell>
+        <Problem>
+          We couldn't find this pot. Check the link, or ask whoever invited you for a new one.
+        </Problem>
+      </Shell>
+    );
+  if (!pot.data || !ready)
+    return (
+      <Shell potId={id}>
+        <Loading />
+      </Shell>
+    );
+  const p = pot.data;
+  if (me?.role === ROLE.Parent) return <ParentHome pot={p} me={me} />;
+
+  const r = rates.data;
+  const currency = viewerCurrency(me, r);
+  const name = namer(p, bills.data);
+  const held = (bills.data ?? []).filter((b) => b.status === BILL.Held);
+  const share = p.shares.find((s) => s.addr === me?.addr);
+  const isCarer = me?.role === ROLE.Carer;
+
+  return (
+    <Shell potId={id} potName={p.name}>
+      <div className="stack-lg">
+        <section className="spread" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+          <div>
+            <p className="eyebrow">{me ? `Hello ${me.name}` : p.name}</p>
+            <h1 className="num" data-testid="balance">
+              {show(p.totals.balance, currency, r)}{" "}
+              <span className="muted" style={{ fontSize: 19, fontWeight: 400 }}>
+                in the pot
+              </span>
+            </h1>
+            {currency !== "USD" && (
+              <p className="muted small num">{show(p.totals.balance, "USD", r)} in USDC</p>
+            )}
+          </div>
+          <div className="row">
+            {me && me.role === ROLE.Sibling && (
+              <Link href={`/pot/${id}/add`} className="btn clay">
+                Add money
+              </Link>
+            )}
+            {isCarer && (
+              <Link href={`/pot/${id}/pay`} className="btn clay">
+                Pay a bill
+              </Link>
+            )}
+          </div>
+        </section>
+
+        {!me && (
+          <div className="note">
+            {wallet
+              ? "You're signed in, but not as a member of this pot. You can look; only members can add or approve."
+              : "You're looking at this pot without signing in."}{" "}
+            {!wallet && <Link href="/me">Sign in with your passkey</Link>}
+          </div>
+        )}
+
+        {held.length > 0 && (
+          <section className="stack" aria-labelledby="held-h">
+            <h2 id="held-h">
+              {held.length === 1 ? "A bill is waiting for the family" : `${held.length} bills are waiting`}
+            </h2>
+            {held.map((b) => (
+              <BillCard
+                key={b.id}
+                bill={b}
+                pot={p}
+                me={me}
+                name={name}
+                currency={currency}
+                rates={r}
+                run={run}
+                busy={busy}
+              />
+            ))}
+          </section>
+        )}
+
+        <div className="grid-2">
+          <div className="stack">
+            <KoloPanel pot={p} currency={currency} rates={r} />
+            {me?.role === ROLE.Sibling && share && (
+              <section className="card stack" aria-labelledby="share-h">
+                <h3 id="share-h">Your share</h3>
+                <p>
+                  You agreed to {(share.agreedBps / 100).toFixed(1).replace(/\.0$/, "")}% of what{" "}
+                  {p.members.find((m) => m.role === ROLE.Parent)?.name ?? "your parent"} needs. You've put in{" "}
+                  <b className="num">{show(share.given, currency, r)}</b> so far; your fair part of everything
+                  given is <b className="num">{show(share.fair, currency, r)}</b>.
+                </p>
+                <Link href={`/pot/${id}/add`} className="btn secondary">
+                  Add money or get your deposit address
+                </Link>
+              </section>
+            )}
+          </div>
+          <section className="card stack" aria-labelledby="feed-h">
+            <div className="spread">
+              <h2 id="feed-h">What happened</h2>
+              <Link href={`/pot/${id}/ledger`} className="small">
+                Full ledger
+              </Link>
+            </div>
+            <Feed rows={(ledger.data ?? []).slice(0, 8)} pot={p} name={name} currency={currency} rates={r} />
+          </section>
+        </div>
+
+        <section className="card stack" aria-labelledby="family-h">
+          <h2 id="family-h">The family</h2>
+          <p className="muted small">
+            {siblings(p).length} siblings share the cost. A bill over someone's limit needs{" "}
+            {p.config.approvalsNeeded} {p.config.approvalsNeeded === 1 ? "sibling" : "siblings"} other than
+            the one asking to approve it. Nobody can change these rules alone.
+          </p>
+          <ul className="legend">
+            {p.members.map((m) => (
+              <li key={m.addr} style={{ gridTemplateColumns: "1fr auto" }}>
+                <span className="who">
+                  <b>{m.name}</b>
+                  <span>
+                    {["Sibling", "Parent", "Carer at home"][m.role]} · {m.city}
+                  </span>
+                </span>
+                <span className="rule num">
+                  {m.role === ROLE.Sibling
+                    ? "bills go to the family"
+                    : `${show(m.dayLimit, currency, r)} a day · ${show(m.periodLimit, currency, r)} a month`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+      {sheet}
+    </Shell>
+  );
+}

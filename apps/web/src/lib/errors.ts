@@ -1,0 +1,33 @@
+/**
+ * Plain words for what the pot contract or the network said. Contract errors
+ * arrive inside simulation messages as "Error(Contract, #24)".
+ */
+const CONTRACT: Record<number, string> = {
+  20: "You're not a member of this pot.",
+  21: "Only a brother or sister can approve bills.",
+  22: "Enter an amount above zero.",
+  23: "Pick one of the categories.",
+  24: "There isn't enough in the pot for this. Ask the family to top it up.",
+  25: "That bill doesn't exist.",
+  26: "This bill has already been settled.",
+  27: "You can't approve your own bill. Another sibling has to.",
+  28: "You've already approved this bill.",
+  29: "Only the person who asked can cancel this bill.",
+  30: "The pot can't pay itself.",
+  31: "Your role can't spend from the pot.",
+  9: "That note is too long. Keep it under 140 characters.",
+};
+
+export function plainError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  const code = /Error\(Contract, #(\d+)\)/.exec(msg)?.[1];
+  if (code && CONTRACT[Number(code)]) return CONTRACT[Number(code)] as string;
+  if (/trustline|TrustlineMissing|#13\b/i.test(msg))
+    return "This person can't receive USDC yet. They need to accept USDC first.";
+  if (/NotAllowedError|cancel|abort/i.test(msg)) return "The passkey prompt was closed. Nothing was sent.";
+  if (/Failed to fetch|NetworkError|ECONN/i.test(msg))
+    return "Can't reach the network right now. Check your connection and try again.";
+  if (/too many requests/i.test(msg)) return "Too many tries in a minute. Wait a moment and try again.";
+  if (/balance|insufficient/i.test(msg)) return "There isn't enough USDC in your account for this.";
+  return "Something went wrong and nothing was sent. Try again.";
+}

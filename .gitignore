@@ -19,3 +19,4 @@ contracts/**/test_snapshots/
 coverage/
 playwright-report/
 test-results/
+dist-e2e
