@@ -702,3 +702,79 @@ fieldset.chips {
     transition: none !important;
   }
 }
+
+/* ---- Demo mode ---------------------------------------------------------- */
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s2) var(--s4);
+  background: var(--ochre);
+  color: var(--indigo);
+  font-size: 15px;
+}
+.demo-banner p {
+  margin: 0;
+  flex: 1 1 220px;
+}
+.demo-as {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.demo-as select {
+  font: inherit;
+  min-height: 40px;
+  padding: 0 var(--s2);
+  border: 1.5px solid var(--indigo);
+  border-radius: var(--r-control);
+  background: var(--base);
+  color: var(--indigo);
+}
+.demo-leave {
+  font: inherit;
+  min-height: 40px;
+  padding: 0 var(--s3);
+  border: 0;
+  background: transparent;
+  color: var(--indigo);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.demo-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--s4);
+}
+.demo-person {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  text-align: left;
+  font: inherit;
+  color: var(--indigo);
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-card);
+  cursor: pointer;
+}
+.demo-person:hover,
+.demo-person:focus-visible {
+  border-color: var(--indigo);
+}
+.demo-person.is-parent {
+  border-color: var(--clay);
+  background: var(--clay-soft);
+}
+.demo-name {
+  font-family: var(--font-head);
+  font-size: 26px;
+  font-weight: 700;
+}

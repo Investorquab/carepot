@@ -6,8 +6,10 @@ import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
 import { Loading, Problem, Shell } from "../components/Shell";
 import { BILL, ROLE } from "../lib/api";
+import { unitsToDecimal } from "../lib/demo";
 import { CATEGORIES, namer, payeeName, useMember, usePot, useRefresh } from "../lib/hooks";
 import { nairaSource, show, toUsdcUnits, usableCurrency } from "../lib/money";
+import { useSession } from "../lib/session";
 import { allowance, send } from "../lib/wallet";
 import { recentPayees } from "./ParentHome";
 
@@ -20,6 +22,8 @@ const HELD_WHY: Record<number, string> = {
 export function Pay({ id }: { id: string }) {
   const { pot, bills, rates } = usePot(id);
   const me = useMember(pot.data);
+  const { demo, demoAs } = useSession();
+  const inDemo = !!demo && !!demoAs && demo.pot === id;
   const refresh = useRefresh(id);
   const params = new URLSearchParams(useSearch());
   const [to, setTo] = useState(params.get("to") ?? "");
@@ -62,7 +66,11 @@ export function Pay({ id }: { id: string }) {
   const r = rates.data;
   const currency = usableCurrency(me.city, r);
   const name = namer(p, bills.data);
-  const payees = recentPayees(p, bills.data);
+  const payees = recentPayees(p, bills.data, inDemo ? 10 : 6);
+  // In the demo, payments go only to the demo payees.
+  if (inDemo)
+    for (const x of demo.payees)
+      if (!payees.some((y) => y.addr === x.addr)) payees.push({ addr: x.addr, note: "", category: "" });
   const known = payees.some((x) => x.addr === to);
   const validTo = StrKey.isValidEd25519PublicKey(to) || StrKey.isValidContract(to);
   const units =
@@ -78,6 +86,7 @@ export function Pay({ id }: { id: string }) {
       const res = await send(
         (c) => c.pay({ spender: me.addr, to, amount: units, category, note, receipt: undefined }),
         id,
+        { method: "pay", to, amount: unitsToDecimal(units), category, note },
       );
       const o = res.result;
       if (o.status === BILL.Paid)
@@ -128,7 +137,8 @@ export function Pay({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {!known && (
+          {!known && inDemo && <p className="small muted">In the demo, choose one of the people above.</p>}
+          {!known && !inDemo && (
             <>
               <label className="field">
                 <span>Name</span>
@@ -156,7 +166,7 @@ export function Pay({ id }: { id: string }) {
               </p>
             </>
           )}
-          {known && (
+          {known && !inDemo && (
             <button type="button" className="btn quiet" onClick={() => setTo("")}>
               Pay someone else
             </button>

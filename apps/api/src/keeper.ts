@@ -25,8 +25,8 @@ const FOOD = [
 export interface KeeperState {
   /** The pot's balance. */
   balance: bigint;
-  /** How many bills are waiting for the family. */
-  held: number;
+  /** Bills waiting for the family, oldest first. */
+  held: { id: bigint; requester: string }[];
   /** What Mama can still spend today. */
   parentDayLeft: bigint;
   /** Each sibling's own USDC. */
@@ -81,7 +81,13 @@ export function planKeeper(s: KeeperState, demo: DemoInfo): KeeperPlan {
     }
   }
 
-  if (s.held === 0 && parent && clinic) {
+  // Visitors raise held bills and may leave them; the requester withdraws the
+  // oldest so the family's list stays short.
+  const MAX_HELD = 3;
+  for (const b of s.held.slice(0, Math.max(0, s.held.length - MAX_HELD)))
+    calls.push({ method: "cancel", signer: b.requester, billId: b.id });
+
+  if (s.held.length === 0 && parent && clinic) {
     // Over Mama's day limit, so the pot holds it for a sibling to approve.
     let amount = dayLeft + toUnits("10");
     if (amount > toUnits("50")) amount = toUnits("50");

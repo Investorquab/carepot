@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useSession } from "../lib/session";
+import { DemoBanner } from "./DemoBanner";
 import { Mark } from "./Kolo";
 
 export function Shell({
@@ -13,7 +14,7 @@ export function Shell({
   children: ReactNode;
 }) {
   const [loc] = useLocation();
-  const { me, ready } = useSession();
+  const { me, ready, demoAs } = useSession();
   const nav = potId
     ? [
         { href: `/pot/${potId}`, label: "Home" },
@@ -22,6 +23,7 @@ export function Shell({
     : [];
   return (
     <>
+      <DemoBanner />
       <header className="shell-header">
         <div className="shell-bar">
           <Link href="/" className="brand" aria-label="Carepot home">
@@ -35,7 +37,7 @@ export function Shell({
                 {n.label}
               </Link>
             ))}
-            {ready && (
+            {ready && !demoAs && (
               <Link href="/me" aria-current={loc === "/me" ? "page" : undefined}>
                 {me ? "Me" : "Sign in"}
               </Link>

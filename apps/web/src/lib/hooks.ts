@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, type BillView, type MemberView, type PotView, type Rates, ROLE } from "./api";
+import { payeeBook } from "./demo";
 import { usableCurrency } from "./money";
 import { useSession } from "./session";
 
@@ -36,6 +37,7 @@ export const viewerCurrency = (member: MemberView | null, rates?: Rates) =>
 export function namer(pot: PotView | undefined, bills: BillView[] | undefined) {
   const names = new Map<string, string>();
   for (const b of bills ?? []) if (b.note) names.set(b.to, payeeName(b.note));
+  for (const [addr, name] of payeeBook) names.set(addr, name);
   for (const m of pot?.members ?? []) names.set(m.addr, m.name);
   return (addr: string) => names.get(addr) ?? short(addr);
 }

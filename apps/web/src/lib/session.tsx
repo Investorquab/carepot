@@ -1,9 +1,16 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { createAccount, restore, signIn, signOut } from "./wallet";
+import { type DemoInfo, fetchDemo, payeeBook, saveDemo, savedDemo } from "./demo";
+import { createAccount, restore, setDemoActor, signIn, signOut } from "./wallet";
 
 interface Session {
-  /** The signed-in wallet address on this device, null when signed out. */
+  /** Who the app acts as: the demo member chosen in this tab, else the signed-in wallet. */
   me: string | null;
+  /** The passkey wallet on this device, if any. */
+  wallet: string | null;
+  /** The demo family, once loaded, and the member chosen in this tab. */
+  demo: DemoInfo | null;
+  demoAs: string | null;
+  actAs(addr: string | null): void;
   ready: boolean;
   create(name: string): Promise<string>;
   signIn(): Promise<string>;
@@ -14,13 +21,43 @@ const Ctx = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const [walletReady, setWalletReady] = useState(false);
+  const [demoReady, setDemoReady] = useState(false);
+  const ready = walletReady && demoReady;
+  const [demo, setDemo] = useState<DemoInfo | null>(null);
+  const [demoAs, setDemoAs] = useState<string | null>(() => savedDemo()?.as ?? null);
   useEffect(() => {
     restore().then((addr) => {
       setMe(addr);
-      setReady(true);
+      setWalletReady(true);
     });
+    fetchDemo()
+      .then((d) => {
+        setDemo(d);
+        if (d) for (const p of d.payees) payeeBook.set(p.addr, p.name);
+        const saved = savedDemo();
+        if (!d || !saved || saved.pot !== d.pot || !d.members.some((m) => m.addr === saved.as)) {
+          saveDemo(null);
+          setDemoAs(null);
+        }
+      })
+      .catch(() => setDemo(null))
+      .finally(() => setDemoReady(true));
   }, []);
+  // Keep the wallet module's demo actor in step (send() reads it).
+  useEffect(() => {
+    setDemoActor(demo && demoAs ? { pot: demo.pot, as: demoAs } : null);
+  }, [demo, demoAs]);
+  const actAs = useCallback(
+    (addr: string | null) => {
+      if (!demo) return;
+      saveDemo(addr ? { pot: demo.pot, as: addr } : null);
+      setDemoActor(addr ? { pot: demo.pot, as: addr } : null);
+      setDemoAs(addr);
+    },
+    [demo],
+  );
+  const acting = demo && demoAs ? demoAs : me;
   const create = useCallback(async (name: string) => {
     const a = await createAccount(name);
     setMe(a);
@@ -36,7 +73,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(null);
   }, []);
   return (
-    <Ctx.Provider value={{ me, ready, create, signIn: doSignIn, signOut: doSignOut }}>
+    <Ctx.Provider
+      value={{
+        me: acting,
+        wallet: me,
+        demo,
+        demoAs: demo ? demoAs : null,
+        actAs,
+        ready,
+        create,
+        signIn: doSignIn,
+        signOut: doSignOut,
+      }}
+    >
       {children}
     </Ctx.Provider>
   );

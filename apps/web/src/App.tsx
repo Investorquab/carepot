@@ -2,6 +2,7 @@ import { Route, Switch } from "wouter";
 import { Shell } from "./components/Shell";
 import { Bill } from "./pages/Bill";
 import { Contribute } from "./pages/Contribute";
+import { Demo } from "./pages/Demo";
 import { Landing } from "./pages/Landing";
 import { Ledger } from "./pages/Ledger";
 import { Me } from "./pages/Me";
@@ -13,6 +14,7 @@ export function App() {
     <Switch>
       <Route path="/" component={Landing} />
       <Route path="/me" component={Me} />
+      <Route path="/demo" component={Demo} />
       <Route path="/pot/:id">{(p) => <PotHome id={p.id} />}</Route>
       <Route path="/pot/:id/add">{(p) => <Contribute id={p.id} />}</Route>
       <Route path="/pot/:id/pay">{(p) => <Pay id={p.id} />}</Route>

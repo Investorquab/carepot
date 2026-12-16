@@ -17,7 +17,7 @@ const demo: DemoInfo = {
 };
 const base = {
   balance: toUnits("200"),
-  held: 1,
+  held: [{ id: 9n, requester: "GM" }],
   parentDayLeft: toUnits("15"),
   siblings: [
     { addr: "GT", usdc: toUnits("100") },
@@ -40,7 +40,7 @@ describe("demo keeper", () => {
   });
 
   it("raises a held bill over Mama's day limit when none is waiting", () => {
-    const p = planKeeper({ ...base, held: 0 }, demo);
+    const p = planKeeper({ ...base, held: [] }, demo);
     expect(p.calls).toEqual([
       {
         method: "pay",
@@ -69,8 +69,16 @@ describe("demo keeper", () => {
     expect(p.refill).toEqual(["GT"]);
   });
 
+  it("withdraws the oldest held bills when more than three wait", () => {
+    const held = [1n, 2n, 3n, 4n, 5n].map((id) => ({ id, requester: id === 2n ? "GD" : "GM" }));
+    expect(planKeeper({ ...base, held }, demo).calls).toEqual([
+      { method: "cancel", signer: "GM", billId: 1n },
+      { method: "cancel", signer: "GD", billId: 2n },
+    ]);
+  });
+
   it("never asks for more than the pot holds", () => {
-    const p = planKeeper({ ...base, balance: toUnits("3"), held: 0, lastRoutine: null, siblings: [] }, demo);
+    const p = planKeeper({ ...base, balance: toUnits("3"), held: [], lastRoutine: null, siblings: [] }, demo);
     expect(p.calls).toEqual([]);
   });
 });

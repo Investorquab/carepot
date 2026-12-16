@@ -47,7 +47,10 @@ export function BillCard({
 
   const approve = () =>
     run("Approving", async () => {
-      const r = await send((p) => p.approve({ approver: me?.addr ?? "", bill_id: id }), pot.id);
+      const r = await send((p) => p.approve({ approver: me?.addr ?? "", bill_id: id }), pot.id, {
+        method: "approve",
+        billId: bill.id,
+      });
       const paid = r.result === BILL.Paid;
       return {
         title: paid ? "Approved and paid" : "Approved",
@@ -59,7 +62,10 @@ export function BillCard({
     });
   const decline = () =>
     run("Declining", async () => {
-      const r = await send((p) => p.decline({ by: me?.addr ?? "", bill_id: id }), pot.id);
+      const r = await send((p) => p.decline({ by: me?.addr ?? "", bill_id: id }), pot.id, {
+        method: "decline",
+        billId: bill.id,
+      });
       return {
         title: "Declined",
         detail: `${name(bill.requester)} will see that the family said no.`,
@@ -69,7 +75,10 @@ export function BillCard({
     });
   const cancel = () =>
     run("Cancelling", async () => {
-      const r = await send((p) => p.cancel({ by: me?.addr ?? "", bill_id: id }), pot.id);
+      const r = await send((p) => p.cancel({ by: me?.addr ?? "", bill_id: id }), pot.id, {
+        method: "cancel",
+        billId: bill.id,
+      });
       return { title: "Cancelled", hash: r.hash, tone: "held" };
     });
 

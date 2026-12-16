@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { DemoBanner } from "../components/DemoBanner";
 import { Mark } from "../components/Kolo";
 import { BILL, type MemberView, type PotView, ROLE } from "../lib/api";
 import { ago, categoryLabel, namer, usePot } from "../lib/hooks";
@@ -7,13 +8,13 @@ import { nairaSource, show, usableCurrency } from "../lib/money";
 import { allowance } from "../lib/wallet";
 
 /** People this pot has paid before, newest first: the big tiles on Mama's screen. */
-export function recentPayees(pot: PotView, bills: ReturnType<typeof usePot>["bills"]["data"]) {
+export function recentPayees(pot: PotView, bills: ReturnType<typeof usePot>["bills"]["data"], max = 6) {
   const members = new Set(pot.members.map((m) => m.addr));
   const seen = new Map<string, { addr: string; note: string; category: string }>();
   for (const b of [...(bills ?? [])].reverse())
     if (!members.has(b.to) && !seen.has(b.to))
       seen.set(b.to, { addr: b.to, note: b.note, category: b.category });
-  return [...seen.values()].slice(0, 6);
+  return [...seen.values()].slice(0, max);
 }
 
 /**
@@ -38,6 +39,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
 
   return (
     <div className="parent">
+      <DemoBanner />
       <header className="shell-header">
         <div className="shell-bar">
           <span className="brand">

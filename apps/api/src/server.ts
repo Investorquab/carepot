@@ -199,7 +199,7 @@ export async function start(cfg: Config) {
     const plan = planKeeper(
       {
         balance: (await pot.balance()).result,
-        held: bills.filter((b) => b.status === 0).length,
+        held: bills.filter((b) => b.status === 0).map((b) => ({ id: b.id, requester: b.requester })),
         parentDayLeft: await pot
           .allowance({ who: parent.addr })
           .then(({ result: a }) => (a.day_left < a.period_left ? a.day_left : a.period_left)),

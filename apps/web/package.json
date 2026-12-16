@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "e2e": "NODE_USE_ENV_PROXY=1 tsx e2e/live.ts"
+    "e2e": "NODE_USE_ENV_PROXY=1 tsx e2e/live.ts",
+    "e2e:demo": "NODE_USE_ENV_PROXY=1 tsx e2e/demo.ts"
   },
   "dependencies": {
     "@carepot/core": "workspace:*",

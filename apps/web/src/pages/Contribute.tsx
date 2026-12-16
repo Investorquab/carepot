@@ -6,6 +6,7 @@ import { useAction } from "../components/Action";
 import { AddressBox } from "../components/AddressBox";
 import { Loading, Problem, Shell } from "../components/Shell";
 import { ROLE } from "../lib/api";
+import { unitsToDecimal } from "../lib/demo";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
 import { nairaSource, show, toUsdcUnits, usableCurrency } from "../lib/money";
 import { tokenBalance } from "../lib/token";
@@ -52,7 +53,10 @@ export function Contribute({ id }: { id: string }) {
     e.preventDefault();
     if (units <= 0n || tooMuch) return;
     run("Adding to the pot", async () => {
-      const res = await send((c) => c.contribute({ from: me.addr, amount: units }), id);
+      const res = await send((c) => c.contribute({ from: me.addr, amount: units }), id, {
+        method: "contribute",
+        amount: unitsToDecimal(units),
+      });
       return {
         title: "Added",
         detail: `${show(units, currency, r)} is in the pot for ${parent?.name ?? "the family"}.`,
