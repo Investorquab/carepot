@@ -8,6 +8,10 @@ Needs Docker with the compose plugin, ports 80 and 443 open, and a domain name
 (for example `api.example.com`) whose A record points at the VPS. Caddy gets the
 HTTPS certificate on its own.
 
+No domain? Use the free [sslip.io](https://sslip.io) name for the server's IP: for
+`203.0.113.7` that is `203-0-113-7.sslip.io`. It resolves to the IP and Caddy can
+get a certificate for it.
+
 ```bash
 git clone <this repository> carepot && cd carepot
 cp apps/api/.env.example deploy/api.env
