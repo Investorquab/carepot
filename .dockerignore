@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/dist-e2e
+**/data
+**/.env*
+!**/.env.example
+private
+contracts/target
+.git
+*.sqlite
+*.pem
+keys.json
