@@ -1,0 +1,69 @@
+import {
+  Asset,
+  BASE_FEE,
+  Horizon,
+  type Keypair,
+  Networks,
+  Operation,
+  rpc,
+  TransactionBuilder,
+} from "@stellar/stellar-sdk";
+
+export const TESTNET = {
+  rpcUrl: process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org",
+  horizonUrl: process.env.HORIZON_URL ?? "https://horizon-testnet.stellar.org",
+  friendbot: "https://friendbot.stellar.org",
+  passphrase: Networks.TESTNET,
+};
+
+/** Circle's testnet USDC on Stellar. */
+export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
+export const USDC_SAC = USDC.contractId(Networks.TESTNET);
+export const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
+
+export const server = new rpc.Server(TESTNET.rpcUrl);
+export const horizon = new Horizon.Server(TESTNET.horizonUrl);
+
+export async function friendbot(publicKey: string): Promise<void> {
+  const r = await fetch(`${TESTNET.friendbot}/?addr=${encodeURIComponent(publicKey)}`);
+  if (!r.ok && r.status !== 400) throw new Error(`friendbot ${r.status}`);
+}
+
+/** Submits classic operations from `kp` through Horizon and waits. Returns the tx hash. */
+export async function classic(kp: Keypair, ops: ReturnType<typeof Operation.payment>[]): Promise<string> {
+  const account = await horizon.loadAccount(kp.publicKey());
+  const b = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: TESTNET.passphrase });
+  for (const op of ops) b.addOperation(op);
+  const tx = b.setTimeout(60).build();
+  tx.sign(kp);
+  const res = await horizon.submitTransaction(tx);
+  return res.hash;
+}
+
+/** Trustline for USDC, then buy `usdc` USDC with XLM on the testnet DEX. */
+export async function getUsdc(kp: Keypair, usdc: string): Promise<string> {
+  await classic(kp, [Operation.changeTrust({ asset: USDC })]);
+  return classic(kp, [
+    Operation.pathPaymentStrictReceive({
+      sendAsset: Asset.native(),
+      sendMax: "5000",
+      destination: kp.publicKey(),
+      destAsset: USDC,
+      destAmount: usdc,
+    }),
+  ]);
+}
+
+export async function trustUsdc(kp: Keypair): Promise<string> {
+  return classic(kp, [Operation.changeTrust({ asset: USDC })]);
+}
+
+export async function waitFor(hash: string): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
+  for (let i = 0; i < 40; i++) {
+    const r = await server.getTransaction(hash);
+    if (r.status === rpc.Api.GetTransactionStatus.SUCCESS) return r;
+    if (r.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error(`tx failed ${hash}`);
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+  throw new Error(`tx timeout ${hash}`);
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@carepot/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "live:pot": "NODE_USE_ENV_PROXY=1 tsx scripts/live-pot-e2e.ts"
+  },
+  "dependencies": {
+    "@carepot/core": "workspace:*",
+    "@carepot/pot-client": "workspace:*",
+    "@openzeppelin/relayer-plugin-channels": "0.21.1",
+    "@stellar/stellar-sdk": "17.5.0",
+    "smart-account-kit": "0.11.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16"
+  }
+}
