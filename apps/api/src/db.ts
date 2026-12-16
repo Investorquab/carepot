@@ -1,0 +1,261 @@
+import { DatabaseSync } from "node:sqlite";
+import type { Activity } from "./decode.js";
+
+/** The parts of a pot's on-chain info the API needs, stored as JSON. */
+export interface PotRecord {
+  id: string;
+  token: string;
+  name: string;
+  members: {
+    addr: string;
+    name: string;
+    city: string;
+    role: number;
+    weight: number;
+    muxId: number;
+    /** Token units as strings; 0 means "always asks the family". */
+    dayLimit: string;
+    periodLimit: string;
+  }[];
+  config: { daySecs: number; periodSecs: number; approvalsNeeded: number };
+  startedAt: number;
+}
+
+export interface LedgerRow {
+  eventId: string;
+  ledger: number;
+  at: string;
+  tx: string;
+  kind: Activity["kind"];
+  actor: string;
+  /** For deposits: the member credited (by W id, or the sender if a member), else null. */
+  member: string | null;
+  /** For deposits: how the money came in. */
+  via: "w" | "app" | "direct" | null;
+  to: string | null;
+  amount: string | null;
+  billId: number | null;
+  category: string | null;
+  detail: number | boolean | null;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS pots (
+  id TEXT PRIMARY KEY,
+  token TEXT NOT NULL,
+  info TEXT NOT NULL,
+  next_ledger INTEGER NOT NULL,
+  added_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity (
+  event_id TEXT PRIMARY KEY,
+  pot TEXT NOT NULL,
+  ledger INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  tx TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  mux_id INTEGER,
+  to_addr TEXT,
+  amount TEXT,
+  bill_id INTEGER,
+  category TEXT,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS activity_pot ON activity (pot, ledger, event_id);
+CREATE INDEX IF NOT EXISTS activity_tx ON activity (tx);
+CREATE TABLE IF NOT EXISTS relayed (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  target TEXT,
+  fn TEXT,
+  hash TEXT,
+  ok INTEGER NOT NULL
+);
+`;
+
+/**
+ * Who a deposit counts for: the member whose W id it was sent to, otherwise
+ * the sender if they are a member. Money from outsiders to the plain pot
+ * address counts for nobody (shown as "from outside the family").
+ */
+export function creditedMember(pot: PotRecord, from: string, muxId: number | null): string | null {
+  if (muxId !== null) return pot.members.find((m) => m.muxId === Number(muxId))?.addr ?? null;
+  return pot.members.some((m) => m.addr === from) ? from : null;
+}
+
+export class Store {
+  readonly db: DatabaseSync;
+
+  constructor(path = ":memory:") {
+    this.db = new DatabaseSync(path);
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db.exec(SCHEMA);
+  }
+
+  addPot(p: PotRecord, fromLedger: number): void {
+    this.db
+      .prepare(
+        "INSERT INTO pots (id, token, info, next_ledger, added_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET info = excluded.info",
+      )
+      .run(p.id, p.token, JSON.stringify(p), fromLedger, new Date().toISOString());
+  }
+
+  pots(): (PotRecord & { nextLedger: number })[] {
+    const rows = this.db.prepare("SELECT info, next_ledger FROM pots ORDER BY added_at").all() as {
+      info: string;
+      next_ledger: number;
+    }[];
+    return rows.map((r) => ({ ...(JSON.parse(r.info) as PotRecord), nextLedger: r.next_ledger }));
+  }
+
+  pot(id: string): PotRecord | null {
+    const r = this.db.prepare("SELECT info FROM pots WHERE id = ?").get(id) as { info: string } | undefined;
+    return r ? (JSON.parse(r.info) as PotRecord) : null;
+  }
+
+  setNextLedger(id: string, ledger: number): void {
+    this.db.prepare("UPDATE pots SET next_ledger = ? WHERE id = ?").run(ledger, id);
+  }
+
+  /** Stores decoded events; repeats (same event id) are ignored. Returns rows added. */
+  insert(rows: Activity[]): number {
+    const st = this.db.prepare(
+      `INSERT OR IGNORE INTO activity
+       (event_id, pot, ledger, at, tx, kind, actor, mux_id, to_addr, amount, bill_id, category, detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    let added = 0;
+    this.db.exec("BEGIN");
+    try {
+      for (const a of rows) {
+        const r = st.run(
+          a.eventId,
+          a.pot,
+          a.ledger,
+          a.at,
+          a.tx,
+          a.kind,
+          a.actor,
+          a.muxId === null ? null : Number(a.muxId),
+          a.to,
+          a.amount === null ? null : a.amount.toString(),
+          a.billId === null ? null : Number(a.billId),
+          a.category,
+          a.detail === null ? null : JSON.stringify(a.detail),
+        );
+        added += Number(r.changes);
+      }
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+    return added;
+  }
+
+  /**
+   * The family ledger, newest first: deposits (with the member credited) and
+   * bills paid or held, approved, declined, cancelled. In-app contributions
+   * appear once, as the deposit they caused.
+   */
+  ledger(potId: string, limit = 50, before?: string): LedgerRow[] {
+    const pot = this.pot(potId);
+    if (!pot) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT a.*, EXISTS (SELECT 1 FROM activity c WHERE c.tx = a.tx AND c.pot = a.pot AND c.kind = 'contributed') AS app
+         FROM activity a
+         WHERE a.pot = ? AND a.kind != 'contributed' AND (? IS NULL OR a.event_id < ?)
+         ORDER BY a.event_id DESC LIMIT ?`,
+      )
+      .all(potId, before ?? null, before ?? null, Math.min(Math.max(limit, 1), 200)) as Record<
+      string,
+      unknown
+    >[];
+    return rows.map((r) => {
+      const deposit = r.kind === "deposit";
+      const mux = r.mux_id === null ? null : Number(r.mux_id);
+      let member: string | null = null;
+      let via: LedgerRow["via"] = null;
+      if (deposit) {
+        member = creditedMember(pot, String(r.actor), mux);
+        via = mux !== null ? "w" : r.app ? "app" : "direct";
+      }
+      return {
+        eventId: String(r.event_id),
+        ledger: Number(r.ledger),
+        at: String(r.at),
+        tx: String(r.tx),
+        kind: r.kind as Activity["kind"],
+        actor: String(r.actor),
+        member,
+        via,
+        to: (r.to_addr as string | null) ?? null,
+        amount: (r.amount as string | null) ?? null,
+        billId: r.bill_id === null ? null : Number(r.bill_id),
+        category: (r.category as string | null) ?? null,
+        detail: r.detail === null ? null : (JSON.parse(String(r.detail)) as number | boolean),
+      };
+    });
+  }
+
+  /** Totals for the home screen: money in per member, money out per category. */
+  totals(potId: string): {
+    given: Map<string, bigint>;
+    unattributed: bigint;
+    inTotal: bigint;
+    outTotal: bigint;
+    byCategory: Map<string, bigint>;
+  } {
+    const given = new Map<string, bigint>();
+    let unattributed = 0n;
+    let inTotal = 0n;
+    for (const r of this.deposits(potId)) {
+      inTotal += r.amount;
+      if (r.member) given.set(r.member, (given.get(r.member) ?? 0n) + r.amount);
+      else unattributed += r.amount;
+    }
+    const byCategory = new Map<string, bigint>();
+    let outTotal = 0n;
+    const out = this.db
+      .prepare("SELECT category, amount FROM activity WHERE pot = ? AND kind = 'paid'")
+      .all(potId) as { category: string; amount: string }[];
+    for (const r of out) {
+      const a = BigInt(r.amount);
+      outTotal += a;
+      byCategory.set(r.category, (byCategory.get(r.category) ?? 0n) + a);
+    }
+    return { given, unattributed, inTotal, outTotal, byCategory };
+  }
+
+  private deposits(potId: string): { member: string | null; amount: bigint }[] {
+    const pot = this.pot(potId);
+    if (!pot) return [];
+    const rows = this.db
+      .prepare("SELECT actor, mux_id, amount FROM activity WHERE pot = ? AND kind = 'deposit'")
+      .all(potId) as { actor: string; mux_id: number | null; amount: string }[];
+    return rows.map((r) => ({ member: creditedMember(pot, r.actor, r.mux_id), amount: BigInt(r.amount) }));
+  }
+
+  logRelay(kind: string, target: string | null, fn: string | null, hash: string | null, ok: boolean): void {
+    this.db
+      .prepare("INSERT INTO relayed (at, kind, target, fn, hash, ok) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(new Date().toISOString(), kind, target, fn, hash, ok ? 1 : 0);
+  }
+
+  /** Live counts for the landing page's proof strip. */
+  proof(): Record<string, number> {
+    const one = (sql: string) => Number((this.db.prepare(sql).get() as { n: number }).n);
+    return {
+      pots: one("SELECT COUNT(*) AS n FROM pots"),
+      deposits: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'deposit'"),
+      wDeposits: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'deposit' AND mux_id IS NOT NULL"),
+      payments: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'paid'"),
+      held: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'held'"),
+      approvals: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'approved'"),
+      sponsored: one("SELECT COUNT(*) AS n FROM relayed WHERE ok = 1"),
+    };
+  }
+}

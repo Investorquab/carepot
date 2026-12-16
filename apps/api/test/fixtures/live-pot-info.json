@@ -1,0 +1,63 @@
+{
+  "id": "CDC7R7OFU5Z57YZ6DDZJBCAZ2XFRDRFUZARU2BZ2EGYHPO6U7E2IURIU",
+  "token": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "name": "Adeyemi family (live test)",
+  "members": [
+    {
+      "addr": "GB5RRCH4X2D6C6O73VV7FS22IF252YIESDBHY7YGDBRGS3JYQCUQR24H",
+      "name": "Tunde",
+      "city": "London",
+      "role": 0,
+      "weight": 3,
+      "muxId": 1,
+      "dayLimit": "0",
+      "periodLimit": "0"
+    },
+    {
+      "addr": "GBS2JUZ2BIUCP6Y4SP4JYMOTQQDZPJB6TSRCCCCMRCL5AJD7L7OHCY5X",
+      "name": "Bisi",
+      "city": "Houston",
+      "role": 0,
+      "weight": 3,
+      "muxId": 2,
+      "dayLimit": "0",
+      "periodLimit": "0"
+    },
+    {
+      "addr": "GCKYPXZECXE47WPWTZNC77TWZHCT7BTLIDGRIHVLR4TTDR5VAJYY3RCL",
+      "name": "Kemi",
+      "city": "Toronto",
+      "role": 0,
+      "weight": 2,
+      "muxId": 3,
+      "dayLimit": "0",
+      "periodLimit": "0"
+    },
+    {
+      "addr": "GDGERPC2AOUN5GYGNMPG7PITIIM64BUSM5GJHC73HDLFJ6OLIRHUZCNO",
+      "name": "Dayo",
+      "city": "Lagos",
+      "role": 2,
+      "weight": 1,
+      "muxId": 4,
+      "dayLimit": "200000000",
+      "periodLimit": "1000000000"
+    },
+    {
+      "addr": "CDA4GI6LJJ5EVUWF5DUCPBSCIZZRT3LAL4ULBMUMQC6UBDWWWVJU7IGD",
+      "name": "Mama",
+      "city": "Ibadan",
+      "role": 1,
+      "weight": 0,
+      "muxId": 5,
+      "dayLimit": "100000000",
+      "periodLimit": "600000000"
+    }
+  ],
+  "config": {
+    "daySecs": 86400,
+    "periodSecs": 2592000,
+    "approvalsNeeded": 1
+  },
+  "startedAt": 1797344208
+}
