@@ -36,6 +36,29 @@ curl https://api.example.com/health
 
 The database lives in `deploy/data/carepot.sqlite`.
 
+### If the server already runs a reverse proxy
+
+The compose file starts its own Caddy on ports 80 and 443. On a server where
+another proxy already holds those ports, start only the API on a localhost port
+and add a site to your proxy:
+
+```bash
+CAREPOT_DATA=/opt/carepot-data API_DOMAIN=unused docker compose \
+  -f deploy/docker-compose.yml -f deploy/docker-compose.local-port.yml up -d --build api
+```
+
+For an existing Caddy, the site is:
+
+```
+api.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8802
+}
+```
+
+Validate the config and reload Caddy (`caddy validate`, `systemctl reload caddy`)
+so the other sites keep running.
+
 ### The demo family (optional)
 
 The demo needs the demo members' testnet keys in `deploy/data/demo-keys.json`.
