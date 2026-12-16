@@ -1,0 +1,30 @@
+use soroban_sdk::contracterror;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum Error {
+    // Setup
+    TooFewMembers = 1,
+    TooManyMembers = 2,
+    DuplicateMember = 3,
+    BadLimits = 4,
+    BadPeriods = 5,
+    BadApprovals = 6,
+    BadWeight = 7,
+    NoParent = 8,
+    TextTooLong = 9,
+    // Use
+    NotMember = 20,
+    NotSibling = 21,
+    BadAmount = 22,
+    BadCategory = 23,
+    InsufficientFunds = 24,
+    BillNotFound = 25,
+    BillNotHeld = 26,
+    OwnBill = 27,
+    AlreadyApproved = 28,
+    NotRequester = 29,
+    PayToPot = 30,
+    CannotSpend = 31,
+}
