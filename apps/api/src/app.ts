@@ -1,0 +1,160 @@
+import { fairShare, isContractId, wAddress } from "@carepot/core";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { secureHeaders } from "hono/secure-headers";
+import type { Store } from "./db.js";
+import { checkRelay, type Limiter } from "./forwarder.js";
+import type { Rates } from "./fx.js";
+import { type ChainReader, registerPot } from "./indexer.js";
+
+export interface SubmitResult {
+  hash?: string;
+  status?: string;
+  transactionId?: string;
+}
+
+export interface BillView {
+  id: string;
+  requester: string;
+  to: string;
+  amount: string;
+  category: string;
+  note: string;
+  receipt: string | null;
+  status: number;
+  reason: number;
+  approvals: string[];
+  createdAt: number;
+  settledAt: number;
+}
+
+export interface Deps {
+  store: Store;
+  chain: ChainReader;
+  rates: Rates;
+  /** Reads bills straight from the pot (they carry the note and approvals). */
+  bills(pot: string, fromId: bigint, limit: number): Promise<BillView[]>;
+  /** Passes a checked request to OZ Channels. */
+  submit(func: string, auth: string[]): Promise<SubmitResult>;
+  accountWasmHash: string;
+  potWasmHashes: string[];
+  relayLimiter: Limiter;
+  writeLimiter: Limiter;
+  maxPots: number;
+  allowedOrigins: string[];
+  ipOf(c: Context): string;
+}
+
+const json = (v: unknown) =>
+  JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)));
+
+export function createApp(d: Deps): Hono {
+  const app = new Hono();
+  app.use("*", secureHeaders());
+  app.use(
+    "*",
+    cors({ origin: (o) => (d.allowedOrigins.includes(o) ? o : null), allowMethods: ["GET", "POST"] }),
+  );
+  app.use(
+    "*",
+    bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }),
+  );
+  app.onError((err, c) => {
+    console.error("[api]", err.message);
+    return c.json({ error: "something went wrong" }, 500);
+  });
+
+  app.get("/health", (c) => c.json({ ok: true }));
+  app.get("/fx", async (c) => c.json(await d.rates.get()));
+  app.get("/proof", (c) => c.json(d.store.proof()));
+
+  app.post("/pots", async (c) => {
+    if (!d.writeLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    const body = (await c.req.json().catch(() => null)) as { id?: unknown; fromLedger?: unknown } | null;
+    const id = body?.id;
+    if (typeof id !== "string" || !isContractId(id))
+      return c.json({ error: "expected a pot contract id" }, 400);
+    if (d.store.pot(id)) return c.json(json(d.store.pot(id)));
+    if (d.store.pots().length >= d.maxPots) return c.json({ error: "this server is full" }, 503);
+    const from = typeof body?.fromLedger === "number" && body.fromLedger > 0 ? body.fromLedger : undefined;
+    try {
+      return c.json(json(await registerPot(d.store, d.chain, id, d.potWasmHashes, from)), 201);
+    } catch (e) {
+      return c.json(
+        {
+          error:
+            (e as Error).message === "not a Carepot pot" ? "not a Carepot pot" : "could not read the pot",
+        },
+        400,
+      );
+    }
+  });
+
+  app.get("/pots/:id", (c) => {
+    const pot = d.store.pot(c.req.param("id"));
+    if (!pot) return c.json({ error: "unknown pot" }, 404);
+    const t = d.store.totals(pot.id);
+    const shares = fairShare(
+      pot.members.filter((m) => m.role !== 1).map((m) => ({ addr: m.addr, weight: m.weight })),
+      t.given,
+    );
+    return c.json(
+      json({
+        ...pot,
+        members: pot.members.map((m) => ({
+          ...m,
+          wAddress: wAddress(pot.id, m.muxId),
+          given: t.given.get(m.addr) ?? 0n,
+        })),
+        totals: {
+          in: t.inTotal,
+          out: t.outTotal,
+          balance: t.inTotal - t.outTotal,
+          fromOutside: t.unattributed,
+          byCategory: Object.fromEntries(t.byCategory),
+        },
+        shares,
+      }),
+    );
+  });
+
+  app.get("/pots/:id/ledger", (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    const limit = Number(c.req.query("limit") ?? 50) || 50;
+    const before = c.req.query("before");
+    return c.json(d.store.ledger(id, limit, before && /^[0-9-]{1,40}$/.test(before) ? before : undefined));
+  });
+
+  app.get("/pots/:id/bills", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    const from = BigInt(Math.max(1, Number(c.req.query("from") ?? 1) || 1));
+    return c.json(await d.bills(id, from, 50));
+  });
+
+  app.post("/relay", async (c) => {
+    if (!d.relayLimiter.take(d.ipOf(c))) return c.json({ success: false, error: "too many requests" }, 429);
+    const body = await c.req.json().catch(() => null);
+    const check = checkRelay(body, {
+      isPot: (id) => d.store.pot(id) !== null,
+      accountWasmHash: d.accountWasmHash,
+    });
+    if (!check.ok) return c.json({ success: false, error: check.error }, 400);
+    const { func, auth } = body as { func: string; auth: string[] };
+    try {
+      const r = await d.submit(func, auth);
+      d.store.logRelay(check.kind, check.target, check.fn, r.hash ?? null, true);
+      return c.json({
+        success: true,
+        data: { transactionId: r.transactionId, hash: r.hash, status: r.status },
+      });
+    } catch (e) {
+      d.store.logRelay(check.kind, check.target, check.fn, null, false);
+      return c.json({ success: false, error: String((e as Error).message).slice(0, 300) }, 502);
+    }
+  });
+
+  return app;
+}
