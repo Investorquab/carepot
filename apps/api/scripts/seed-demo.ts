@@ -7,6 +7,8 @@
 //
 //   pnpm --filter @carepot/api seed:demo          (refuses if the file exists)
 //   pnpm --filter @carepot/api seed:demo --fresh  (replaces it)
+//   ... --wasm <file>   deploy this pot wasm, e.g. a release built and attested by
+//                       .github/workflows/release.yml, instead of the local build
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -19,7 +21,11 @@ import type { DemoSecrets } from "../src/demo.js";
 import { KEEPER_PAYEES } from "../src/keeper.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const WASM = `${root}contracts/target/wasm32v1-none/release/carepot_pot.wasm`;
+const wasmArg = process.argv.indexOf("--wasm");
+const WASM =
+  wasmArg > 0 && process.argv[wasmArg + 1]
+    ? (process.argv[wasmArg + 1] as string)
+    : `${root}contracts/target/wasm32v1-none/release/carepot_pot.wasm`;
 const OUT = fileURLToPath(new URL("../data/demo-keys.json", import.meta.url));
 const EVIDENCE = `${root}private/evidence/demo-seed.json`;
 const log = (...a: unknown[]) => console.log("[seed]", ...a);
@@ -62,6 +68,7 @@ log("siblings bought test USDC on the testnet DEX; payees trust USDC");
 // --- The pot ---------------------------------------------------------------------
 const wasm = readFileSync(WASM);
 const wasmHash = createHash("sha256").update(wasm).digest("hex");
+log(`pot wasm ${WASM} (sha256 ${wasmHash})`);
 {
   const acct = await server.getAccount(deployer.publicKey());
   let tx = new TransactionBuilder(acct, { fee: "1000000", networkPassphrase: TESTNET.passphrase })
