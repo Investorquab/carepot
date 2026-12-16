@@ -1,9 +1,10 @@
 import type { Currency } from "@carepot/core";
+import { Link } from "wouter";
 import type { LedgerRow, PotView, Rates } from "../lib/api";
 import { txLink } from "../lib/config";
 import { ago, careLabel, categoryLabel, changeKindLabel, minutesLabel } from "../lib/hooks";
 import { show } from "../lib/money";
-import { BAND_COLORS } from "./Kolo";
+import { memberColor } from "./Kolo";
 
 const HOLD_WHY: Record<number, string> = {
   1: "over the daily limit",
@@ -68,7 +69,10 @@ export function Feed({
   name,
   currency,
   rates,
+  receiptOf,
 }: {
+  /** The bill page of a paid bill that has a receipt photo, if any. */
+  receiptOf?: (billId: number | null) => string | null;
   rows: LedgerRow[];
   pot: PotView;
   name: (a: string) => string;
@@ -82,8 +86,7 @@ export function Feed({
       </p>
     );
   const color = (addr: string | null) => {
-    const i = pot.members.findIndex((m) => m.addr === addr);
-    return i < 0 ? "#5D6275" : (BAND_COLORS[i % BAND_COLORS.length] as string);
+    return pot.members.some((m) => m.addr === addr) ? memberColor(pot.members, addr) : "#5D6275";
   };
   return (
     <ul className="feed">
@@ -100,6 +103,11 @@ export function Feed({
               <a className="when" href={txLink(r.tx)} target="_blank" rel="noreferrer">
                 {ago(r.at)} · see on Stellar
               </a>
+              {r.kind === "paid" && receiptOf?.(r.billId) && (
+                <Link className="when" href={receiptOf(r.billId) ?? ""}>
+                  receipt
+                </Link>
+              )}
             </span>
             {r.amount && r.kind !== "care" && (
               <span className={`amt num ${r.kind === "deposit" ? "in" : r.kind === "held" ? "held" : ""}`}>

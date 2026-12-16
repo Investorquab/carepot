@@ -4,6 +4,7 @@ import { ago, categoryLabel } from "../lib/hooks";
 import { show } from "../lib/money";
 import { send } from "../lib/wallet";
 import type { Outcome } from "./Action";
+import { Receipt } from "./Receipt";
 
 const WHY: Record<number, string> = {
   [HOLD.OverDayLimit]: "It's over today's limit.",
@@ -109,6 +110,7 @@ export function BillCard({
           {categoryLabel(bill.category).toLowerCase()}.
         </p>
         {bill.note && <p className="muted">“{bill.note}”</p>}
+        {bill.receipt && <Receipt pot={pot.id} hash={bill.receipt} />}
       </div>
       {held && <p>{WHY[bill.reason] ?? "The family has been asked."}</p>}
       {held && (

@@ -11,6 +11,7 @@ import { Me } from "./pages/Me";
 import { Pay } from "./pages/Pay";
 import { PotHome } from "./pages/PotHome";
 import { Rules } from "./pages/Rules";
+import { Year } from "./pages/Year";
 
 export function App() {
   return (
@@ -25,6 +26,9 @@ export function App() {
       <Route path="/pot/:id/rules">{(p) => <Rules id={p.id} />}</Route>
       <Route path="/pot/:id/emergency">{(p) => <Emergency id={p.id} />}</Route>
       <Route path="/pot/:id/care">{(p) => <Care id={p.id} />}</Route>
+      <Route path="/pot/:id/year/:year">
+        {(p) => <Year id={p.id} year={/^\d{4}$/.test(p.year) ? Number(p.year) : new Date().getFullYear()} />}
+      </Route>
       <Route path="/pot/:id/bill/:billId">{(p) => <Bill id={p.id} billId={p.billId} />}</Route>
       <Route>
         <Shell>

@@ -13,6 +13,7 @@ RUN pnpm install --frozen-lockfile --filter @carepot/api... --ignore-scripts
 COPY packages/core packages/core
 COPY packages/pot-client packages/pot-client
 COPY apps/api/src apps/api/src
+COPY apps/api/demo-receipts apps/api/demo-receipts
 COPY apps/api/tsconfig.json apps/api/
 RUN mkdir -p /app/apps/api/data && chown -R node:node /app/apps/api/data
 USER node

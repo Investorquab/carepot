@@ -10,6 +10,7 @@ import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
 import { show } from "../lib/money";
 import { useSession } from "../lib/session";
+import { monthSummary, shareReminder, whatsappLink } from "../lib/share";
 import { ParentHome } from "./ParentHome";
 import { rememberPot } from "./recent";
 
@@ -153,6 +154,43 @@ export function PotHome({ id }: { id: string }) {
               </section>
             )}
             <CareCard pot={p} />
+            {me && (
+              <section className="card stack" aria-labelledby="share-wa-h">
+                <h3 id="share-wa-h">Keep the family in the loop</h3>
+                <p className="small muted">
+                  Opens WhatsApp with the message written. You choose who gets it; Carepot sends nothing
+                  itself.
+                </p>
+                <a
+                  className="btn secondary"
+                  href={whatsappLink(monthSummary(p, currency, r, name))}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Share this month
+                </a>
+                {p.shares
+                  .filter((s) => BigInt(s.diff) < 0n && s.addr !== me.addr)
+                  .map((s) => {
+                    const m = p.members.find((x) => x.addr === s.addr);
+                    if (!m) return null;
+                    return (
+                      <a
+                        key={s.addr}
+                        className="btn quiet"
+                        href={whatsappLink(shareReminder(p, m, s, viewerCurrency(m, r), r))}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Remind {m.name} about their share
+                      </a>
+                    );
+                  })}
+                <Link href={`/pot/${id}/year/${new Date().getFullYear()}`} className="small">
+                  See the family's {new Date().getFullYear()}
+                </Link>
+              </section>
+            )}
           </div>
           <section className="card stack" aria-labelledby="feed-h">
             <div className="spread">
@@ -161,7 +199,18 @@ export function PotHome({ id }: { id: string }) {
                 Full ledger
               </Link>
             </div>
-            <Feed rows={(ledger.data ?? []).slice(0, 8)} pot={p} name={name} currency={currency} rates={r} />
+            <Feed
+              rows={(ledger.data ?? []).slice(0, 8)}
+              pot={p}
+              name={name}
+              currency={currency}
+              rates={r}
+              receiptOf={(b) =>
+                b !== null && bills.data?.some((x) => x.id === String(b) && x.receipt)
+                  ? `/pot/${id}/bill/${b}`
+                  : null
+              }
+            />
           </section>
         </div>
 

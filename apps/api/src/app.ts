@@ -8,6 +8,7 @@ import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
 import { checkRelay, type Limiter } from "./forwarder.js";
 import type { Rates } from "./fx.js";
 import { type ChainReader, registerPot } from "./indexer.js";
+import { MAX_RECEIPT_BYTES, type Receipts } from "./receipts.js";
 
 export interface SubmitResult {
   hash?: string;
@@ -56,7 +57,7 @@ export interface Deps {
   chain: ChainReader;
   rates: Rates;
   /** Reads bills straight from the pot (they carry the note and approvals). */
-  bills(pot: string, fromId: bigint, limit: number): Promise<BillView[]>;
+  bills(pot: string, fromId: bigint | null, limit: number): Promise<BillView[]>;
   /** The pot's most recent rule-change proposals, read from the pot. */
   proposals(pot: string): Promise<ProposalView[]>;
   /** Passes a checked request to OZ Channels. */
@@ -64,6 +65,9 @@ export interface Deps {
   accountWasmHash: string;
   potWasmHashes: string[];
   relayLimiter: Limiter;
+  /** Receipt photos, and how often one address may send them. */
+  receipts: Receipts;
+  receiptLimiter: Limiter;
   writeLimiter: Limiter;
   maxPots: number;
   allowedOrigins: string[];
@@ -78,15 +82,27 @@ const json = (v: unknown) =>
 
 export function createApp(d: Deps): Hono {
   const app = new Hono();
-  app.use("*", secureHeaders());
+  // Receipt photos are shown in <img> on the web app's origin, so they alone may
+  // be loaded cross-origin; everything else keeps the default same-origin policy.
+  const headers = secureHeaders();
+  const receiptHeaders = secureHeaders({ crossOriginResourcePolicy: "cross-origin" });
+  app.use("*", (c, next) =>
+    (c.req.method === "GET" && /^\/pots\/[^/]+\/receipts\/[^/]+$/.test(c.req.path)
+      ? receiptHeaders
+      : headers)(c, next),
+  );
   app.use(
     "*",
     cors({ origin: (o) => (d.allowedOrigins.includes(o) ? o : null), allowMethods: ["GET", "POST"] }),
   );
-  app.use(
-    "*",
-    bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }),
-  );
+  app.use("*", async (c, next) => {
+    // Receipt photos are bigger than any other request; they get their own limit below.
+    if (c.req.method === "POST" && /^\/pots\/[^/]+\/receipts$/.test(c.req.path)) return next();
+    return bodyLimit({ maxSize: 32 * 1024, onError: (x) => x.json({ error: "request too large" }, 413) })(
+      c,
+      next,
+    );
+  });
   app.onError((err, c) => {
     console.error("[api]", err.message);
     return c.json({ error: "something went wrong" }, 500);
@@ -160,6 +176,37 @@ export function createApp(d: Deps): Hono {
     );
   });
 
+  app.get("/pots/:id/year/:year", (c) => {
+    const pot = d.store.pot(c.req.param("id"));
+    if (!pot) return c.json({ error: "unknown pot" }, 404);
+    const y = Number(c.req.param("year"));
+    if (!Number.isInteger(y) || y < 2024 || y > 2100) return c.json({ error: "which year?" }, 400);
+    const t = d.store.year(pot.id, Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1));
+    return c.json(
+      json({
+        year: y,
+        pot: { id: pot.id, name: pot.name },
+        members: pot.members.map((m) => ({
+          addr: m.addr,
+          name: m.name,
+          role: m.role,
+          city: m.city,
+          weight: m.weight,
+          given: t.given.get(m.addr) ?? 0n,
+          care: t.care.get(m.addr) ?? 0n,
+        })),
+        in: t.inTotal,
+        out: t.outTotal,
+        fromOutside: t.fromOutside,
+        byCategory: Object.fromEntries(t.byCategory),
+        byMonth: t.byMonth,
+        careByKind: Object.fromEntries(t.careByKind),
+        counts: t.counts,
+        firstActivity: t.first,
+      }),
+    );
+  });
+
   app.get("/pots/:id/ledger", (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
@@ -171,7 +218,9 @@ export function createApp(d: Deps): Hono {
   app.get("/pots/:id/bills", async (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
-    const from = BigInt(Math.max(1, Number(c.req.query("from") ?? 1) || 1));
+    // Without ?from, the latest 50 bills.
+    const q = c.req.query("from");
+    const from = q === undefined ? null : BigInt(Math.max(1, Number(q) || 1));
     return c.json(await d.bills(id, from, 50));
   });
 
@@ -179,6 +228,31 @@ export function createApp(d: Deps): Hono {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
     return c.json(await d.proposals(id));
+  });
+
+  app.post(
+    "/pots/:id/receipts",
+    bodyLimit({
+      maxSize: MAX_RECEIPT_BYTES,
+      onError: (c) => c.json({ error: "the photo is too large" }, 413),
+    }),
+    async (c) => {
+      const id = c.req.param("id");
+      if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+      if (!d.receiptLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      const r = d.receipts.put(id, Buffer.from(await c.req.arrayBuffer()));
+      return r.ok ? c.json({ hash: r.hash }) : c.json({ error: r.error }, r.status);
+    },
+  );
+
+  app.get("/pots/:id/receipts/:hash", (c) => {
+    const bytes = d.receipts.get(c.req.param("id"), c.req.param("hash"));
+    if (!bytes) return c.json({ error: "no such receipt" }, 404);
+    return c.body(new Uint8Array(bytes), 200, {
+      "content-type": "image/jpeg",
+      "cache-control": "public, max-age=31536000, immutable",
+      "content-security-policy": "default-src 'none'",
+    });
   });
 
   app.post("/relay", async (c) => {
@@ -208,7 +282,9 @@ export function createApp(d: Deps): Hono {
   app.post("/demo/act", async (c) => {
     const demo = d.demo;
     if (!demo) return c.json({ success: false, error: "no demo here" }, 404);
-    const check = checkDemoAct(await c.req.json().catch(() => null), demo.info);
+    const check = checkDemoAct(await c.req.json().catch(() => null), demo.info, (h) =>
+      d.receipts.has(demo.info.pot, h),
+    );
     if (!check.ok) return c.json({ success: false, error: check.error }, 400);
     if (!demo.limiter.take(d.ipOf(c)))
       return c.json({ success: false, error: "too many demo actions, try again in a minute" }, 429);

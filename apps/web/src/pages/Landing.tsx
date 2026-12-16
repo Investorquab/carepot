@@ -12,8 +12,8 @@ const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 
 const SIBLINGS = [
   { key: "tunde", name: "Tunde", city: "London", color: "#C4572E", value: 30n },
-  { key: "bisi", name: "Bisi", city: "Houston", color: "#D99A2B", value: 30n },
-  { key: "kemi", name: "Kemi", city: "Toronto", color: "#3E7A5A", value: 20n },
+  { key: "bisi", name: "Bisi", city: "Houston", color: "#2F7FC8", value: 30n },
+  { key: "kemi", name: "Kemi", city: "Toronto", color: "#C9922A", value: 20n },
 ];
 const LAST_STEP = 7;
 

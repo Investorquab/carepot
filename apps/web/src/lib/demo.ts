@@ -14,7 +14,7 @@ export interface DemoInfo {
 
 export type DemoBody =
   | { method: "contribute"; amount: string }
-  | { method: "pay"; to: string; amount: string; category: string; note: string }
+  | { method: "pay"; to: string; amount: string; category: string; note: string; receipt?: string }
   | { method: "approve" | "decline" | "cancel"; billId: string }
   | { method: "emergency"; to: string; amount: string; note: string }
   | { method: "log_care"; kind: string; minutes: number; note: string }

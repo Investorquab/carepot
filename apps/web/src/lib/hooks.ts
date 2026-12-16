@@ -103,3 +103,11 @@ const CHANGE_KIND: Record<string, string> = {
   remove: "removing a member",
 };
 export const changeKindLabel = (k: string | null) => CHANGE_KIND[k ?? ""] ?? "a rule";
+
+/** Whole hours for big totals: "17 hours", "1 hour", "45 min". */
+export function hoursLabel(m: number | string | bigint): string {
+  const n = Number(m);
+  if (n < 60) return `${n} min`;
+  const h = Math.round(n / 60);
+  return `${h} ${h === 1 ? "hour" : "hours"}`;
+}

@@ -39,6 +39,12 @@ describe("demo keeper", () => {
     expect(p.calls[0]).toMatchObject({ method: "pay", signer: "GM", to: "GK", category: "food" });
   });
 
+  it("attaches the day's made-up receipt to the food run", () => {
+    const foodReceipts = Array.from({ length: 7 }, (_, i) => String(i).repeat(64));
+    const p = planKeeper({ ...base, lastRoutine: "2026-12-15", foodReceipts }, demo);
+    expect(p.calls[0]).toMatchObject({ method: "pay", receipt: expect.stringMatching(/^\d{64}$/) });
+  });
+
   it("has the carer log a visit with the food run", () => {
     const withCarer = { ...demo, members: [...demo.members, { name: "Dayo", addr: "GD", role: 2 }] };
     const p = planKeeper({ ...base, lastRoutine: "2026-12-15" }, withCarer);

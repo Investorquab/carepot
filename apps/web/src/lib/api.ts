@@ -116,6 +116,31 @@ export interface ProposalView {
   settledAt: number;
 }
 
+export interface YearView {
+  year: number;
+  pot: { id: string; name: string };
+  members: {
+    addr: string;
+    name: string;
+    role: number;
+    city: string;
+    weight: number;
+    given: string;
+    care: string;
+  }[];
+  in: string;
+  out: string;
+  fromOutside: string;
+  byCategory: Record<string, string>;
+  byMonth: { in: string; out: string }[];
+  careByKind: Record<string, string>;
+  counts: Record<
+    "payments" | "held" | "approvals" | "declined" | "emergencies" | "rulesChanged" | "votes",
+    number
+  >;
+  firstActivity: string | null;
+}
+
 export interface BillView {
   id: string;
   requester: string;
@@ -150,6 +175,7 @@ export const api = {
   ledger: (id: string, limit = 100) => get<LedgerRow[]>(`/pots/${id}/ledger?limit=${limit}`),
   bills: (id: string) => get<BillView[]>(`/pots/${id}/bills`),
   proposals: (id: string) => get<ProposalView[]>(`/pots/${id}/proposals`),
+  year: (id: string, y: number) => get<YearView>(`/pots/${id}/year/${y}`),
   rates: () => get<Rates>("/fx"),
   proof: () => get<Record<string, number>>("/proof"),
 };

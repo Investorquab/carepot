@@ -56,7 +56,16 @@ const RESERVE_MAX = toUnits("100");
 
 export type DemoCall =
   | { method: "contribute"; signer: string; amount: bigint }
-  | { method: "pay"; signer: string; to: string; amount: bigint; category: string; note: string }
+  | {
+      method: "pay";
+      signer: string;
+      to: string;
+      amount: bigint;
+      category: string;
+      note: string;
+      /** sha256 of a receipt photo already sent for the demo pot, as hex. */
+      receipt?: string;
+    }
   | { method: "approve" | "decline" | "cancel"; signer: string; billId: bigint }
   | { method: "emergency"; signer: string; to: string; amount: bigint; note: string }
   | { method: "log_care"; signer: string; kind: string; minutes: number; note: string }
@@ -76,7 +85,11 @@ function amountOf(v: unknown, cap: bigint): bigint | string {
 }
 
 /** Checks a demo request against the demo family's roles and the demo caps. */
-export function checkDemoAct(body: unknown, demo: DemoInfo): DemoCheck {
+export function checkDemoAct(
+  body: unknown,
+  demo: DemoInfo,
+  hasReceipt: (hash: string) => boolean = () => false,
+): DemoCheck {
   if (!body || typeof body !== "object") return no("expected a JSON body");
   const b = body as Record<string, unknown>;
   const method = b.method;
@@ -100,9 +113,22 @@ export function checkDemoAct(body: unknown, demo: DemoInfo): DemoCheck {
     if (typeof b.category !== "string" || !CATEGORIES.includes(b.category)) return no("unknown category");
     const note = typeof b.note === "string" ? b.note.trim() : "";
     if (note.length > MAX_NOTE) return no("the note is too long");
+    let receipt: string | undefined;
+    if (b.receipt !== undefined && b.receipt !== null) {
+      if (typeof b.receipt !== "string" || !hasReceipt(b.receipt)) return no("send the receipt photo first");
+      receipt = b.receipt;
+    }
     return {
       ok: true,
-      call: { method, signer: me.addr, to: payee.addr, amount, category: b.category, note },
+      call: {
+        method,
+        signer: me.addr,
+        to: payee.addr,
+        amount,
+        category: b.category,
+        note,
+        ...(receipt ? { receipt } : {}),
+      },
     };
   }
   if (method === "emergency") {
@@ -250,7 +276,7 @@ function buildDemoCall(client: Client, call: DemoCall) {
         amount: call.amount,
         category: call.category,
         note: call.note,
-        receipt: undefined,
+        receipt: call.receipt ? Buffer.from(call.receipt, "hex") : undefined,
       });
     case "approve":
       return client.approve({ approver: call.signer, bill_id: call.billId });

@@ -2,7 +2,7 @@ import type { Currency } from "@carepot/core";
 import type { PotView, Rates } from "../lib/api";
 import { siblings } from "../lib/hooks";
 import { show } from "../lib/money";
-import { BAND_COLORS, Kolo } from "./Kolo";
+import { Kolo, memberColor } from "./Kolo";
 
 /**
  * This month's kolo: each sibling's band is what they put in since the month
@@ -23,7 +23,7 @@ export function KoloPanel({
   const bands = sibs.map((m, i) => ({
     key: m.addr,
     value: BigInt(pot.period.given[m.addr] ?? "0"),
-    color: BAND_COLORS[i % BAND_COLORS.length] as string,
+    color: memberColor(pot.members, m.addr),
   }));
   const inThisMonth = bands.reduce((a, b) => a + b.value, 0n);
   const shares = new Map(pot.shares.map((s) => [s.addr, s]));
@@ -50,7 +50,7 @@ export function KoloPanel({
               const tenth = BigInt(s?.fair ?? "0") / 10n || 1n;
               return (
                 <li key={m.addr}>
-                  <span className="swatch" style={{ background: BAND_COLORS[i % BAND_COLORS.length] }} />
+                  <span className="swatch" style={{ background: memberColor(pot.members, m.addr) }} />
                   <span className="who">
                     <b>{m.name}</b>
                     <span>

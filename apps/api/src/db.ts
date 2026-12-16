@@ -214,6 +214,98 @@ export class Store {
    * Totals for the home screen: money in per member (all time and since
    * `periodStartMs`, the start of the pot's current month), money out per category.
    */
+  /**
+   * A family's year: who gave what, where it went, care given, and how the
+   * family decided, between startMs and endMs (UTC).
+   */
+  year(
+    potId: string,
+    startMs: number,
+    endMs: number,
+  ): {
+    given: Map<string, bigint>;
+    fromOutside: bigint;
+    inTotal: bigint;
+    outTotal: bigint;
+    byCategory: Map<string, bigint>;
+    byMonth: { in: bigint; out: bigint }[];
+    care: Map<string, bigint>;
+    careByKind: Map<string, bigint>;
+    counts: Record<
+      "payments" | "held" | "approvals" | "declined" | "emergencies" | "rulesChanged" | "votes",
+      number
+    >;
+    first: string | null;
+  } {
+    const inside = (at: string) => {
+      const t = Date.parse(at);
+      return t >= startMs && t < endMs;
+    };
+    const month = (at: string) => new Date(at).getUTCMonth();
+    const byMonth = Array.from({ length: 12 }, () => ({ in: 0n, out: 0n }));
+    const given = new Map<string, bigint>();
+    let fromOutside = 0n;
+    let inTotal = 0n;
+    for (const r of this.deposits(potId)) {
+      if (!inside(r.at)) continue;
+      inTotal += r.amount;
+      (byMonth[month(r.at)] as { in: bigint }).in += r.amount;
+      if (r.member) given.set(r.member, (given.get(r.member) ?? 0n) + r.amount);
+      else fromOutside += r.amount;
+    }
+    const rows = (
+      this.db
+        .prepare(
+          "SELECT kind, actor, amount, category, detail, at FROM activity WHERE pot = ? AND kind != 'deposit'",
+        )
+        .all(potId) as {
+        kind: string;
+        actor: string;
+        amount: string | null;
+        category: string | null;
+        detail: string | null;
+        at: string;
+      }[]
+    ).filter((r) => inside(r.at));
+    const byCategory = new Map<string, bigint>();
+    const care = new Map<string, bigint>();
+    const careByKind = new Map<string, bigint>();
+    const counts = {
+      payments: 0,
+      held: 0,
+      approvals: 0,
+      declined: 0,
+      emergencies: 0,
+      rulesChanged: 0,
+      votes: 0,
+    };
+    let outTotal = 0n;
+    for (const r of rows) {
+      const a = BigInt(r.amount ?? 0);
+      if (r.kind === "paid") {
+        outTotal += a;
+        counts.payments++;
+        (byMonth[month(r.at)] as { out: bigint }).out += a;
+        const c = r.category ?? "other";
+        byCategory.set(c, (byCategory.get(c) ?? 0n) + a);
+      } else if (r.kind === "care") {
+        care.set(r.actor, (care.get(r.actor) ?? 0n) + a);
+        const k = r.category ?? "other";
+        careByKind.set(k, (careByKind.get(k) ?? 0n) + a);
+      } else if (r.kind === "held") {
+        counts.held++;
+        if (r.detail === "6") counts.emergencies++;
+      } else if (r.kind === "approved") counts.approvals++;
+      else if (r.kind === "declined") counts.declined++;
+      else if (r.kind === "voted") counts.votes++;
+      else if (r.kind === "decided" && r.detail === "true") counts.rulesChanged++;
+    }
+    const first = (
+      this.db.prepare("SELECT MIN(at) AS at FROM activity WHERE pot = ?").get(potId) as { at: string | null }
+    ).at;
+    return { given, fromOutside, inTotal, outTotal, byCategory, byMonth, care, careByKind, counts, first };
+  }
+
   totals(
     potId: string,
     periodStartMs = Number.POSITIVE_INFINITY,

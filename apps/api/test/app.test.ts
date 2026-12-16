@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createApp, type Deps } from "../src/app.js";
 import { Store } from "../src/db.js";
@@ -5,6 +6,7 @@ import { activityFromEvent } from "../src/decode.js";
 import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
 import type { ChainReader } from "../src/indexer.js";
+import { Receipts } from "../src/receipts.js";
 import { member, potEvents, potInfo, relay } from "./helpers.js";
 
 function setup(over: Partial<Deps> = {}) {
@@ -32,6 +34,8 @@ function setup(over: Partial<Deps> = {}) {
     accountWasmHash: relay.accountWasmHash,
     potWasmHashes: ["pot"],
     relayLimiter: new Limiter(100, 1000),
+    receipts: new Receipts(null, 3_000_000),
+    receiptLimiter: new Limiter(100, 1000),
     writeLimiter: new Limiter(100, 1000),
     maxPots: 3,
     allowedOrigins: ["https://carepot.example"],
@@ -144,5 +148,66 @@ describe("API", () => {
     expect(ok.headers.get("access-control-allow-origin")).toBe("https://carepot.example");
     const bad = await app.request("/health", { headers: { origin: "https://evil.example" } });
     expect(bad.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("receipts", () => {
+  const jpeg = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 7)]);
+  const send = (body: Buffer, pot = potInfo.id) =>
+    new Request(`http://x/pots/${pot}/receipts`, {
+      method: "POST",
+      headers: { "content-type": "image/jpeg" },
+      body: new Uint8Array(body),
+    });
+
+  it("stores a JPEG under its sha256 and serves it back for that pot only", async () => {
+    const { app } = setup();
+    const photo = jpeg(100_000); // bigger than the 32 KB limit on other requests
+    const res = await app.request(send(photo));
+    expect(res.status).toBe(200);
+    const { hash } = await res.json();
+    expect(hash).toBe(createHash("sha256").update(photo).digest("hex"));
+    const got = await app.request(`/pots/${potInfo.id}/receipts/${hash}`);
+    expect(got.status).toBe(200);
+    expect(got.headers.get("content-type")).toBe("image/jpeg");
+    expect(got.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+    expect((await app.request("/fx")).headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(Buffer.from(await got.arrayBuffer()).equals(photo)).toBe(true);
+    expect((await app.request(`/pots/${relay.pot}/receipts/${hash}`)).status).toBe(404);
+    expect((await app.request(`/pots/${potInfo.id}/receipts/../../etc`)).status).toBe(404);
+  });
+
+  it("refuses other files, oversized photos, unknown pots and a full store", async () => {
+    const { app } = setup();
+    expect((await app.request(send(Buffer.from("<svg onload=alert(1)>")))).status).toBe(400);
+    expect((await app.request(send(jpeg(1_600_000)))).status).toBe(413);
+    expect((await app.request(send(jpeg(10), "CUNKNOWN"))).status).toBe(404);
+    const full = setup({ receipts: new Receipts(null, 50) }).app;
+    expect((await full.request(send(jpeg(100)))).status).toBe(507);
+  });
+
+  it("keeps the 32 KB limit on everything else", async () => {
+    const res = await setup().app.request(post("/relay", "x".repeat(40_000)));
+    expect(res.status).toBe(413);
+  });
+});
+
+describe("year in review", () => {
+  it("sums the year's money in, out, by category and by month, per member", async () => {
+    const res = await setup().app.request(`/pots/${potInfo.id}/year/2026`);
+    expect(res.status).toBe(200);
+    const y = await res.json();
+    expect(y).toMatchObject({ year: 2026, in: "650000000", out: "290000000" });
+    expect(y.members.find((m: { name: string }) => m.name === "Kemi")).toMatchObject({ given: "150000000" });
+    expect(y.byMonth[11]).toEqual({ in: "650000000", out: "290000000" });
+    expect(y.byCategory.medicine).toBe("290000000");
+    expect(y.counts).toMatchObject({ payments: 2, held: 1, approvals: 1 });
+  });
+
+  it("is empty for a year with no activity, and refuses nonsense", async () => {
+    const { app } = setup();
+    const y = await (await app.request(`/pots/${potInfo.id}/year/2025`)).json();
+    expect(y).toMatchObject({ in: "0", out: "0", counts: { payments: 0 } });
+    expect((await app.request(`/pots/${potInfo.id}/year/abc`)).status).toBe(400);
   });
 });

@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type Change, Client } from "@carepot/pot-client";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
@@ -13,6 +14,7 @@ import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, reflectorReader } from "./fx.js";
 import { pollOnce, registerPot, rpcChain } from "./indexer.js";
 import { planKeeper } from "./keeper.js";
+import { Receipts } from "./receipts.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
 export function readConfig(env = process.env) {
@@ -46,13 +48,18 @@ export function readConfig(env = process.env) {
 
 export type Config = ReturnType<typeof readConfig>;
 
-function readBills(pot: string, fromId: bigint, limit: number): Promise<BillView[]> {
+async function readBills(pot: string, fromId: bigint | null, limit: number): Promise<BillView[]> {
   const client = new Client({
     contractId: pot,
     rpcUrl: TESTNET.rpcUrl,
     networkPassphrase: TESTNET.passphrase,
   });
-  return client.bills({ from_id: fromId, limit }).then((r) =>
+  let from = fromId;
+  if (from === null) {
+    const next = (await client.info()).result.next_bill_id;
+    from = next > BigInt(limit) ? next - BigInt(limit) : 1n;
+  }
+  return client.bills({ from_id: from, limit }).then((r) =>
     r.result.map((b) => ({
       id: b.id.toString(),
       requester: b.requester,
@@ -120,9 +127,12 @@ async function readProposals(pot: string): Promise<ProposalView[]> {
   }));
 }
 
+const DEMO_RECEIPTS = fileURLToPath(new URL("../demo-receipts/", import.meta.url));
+
 export async function start(cfg: Config) {
   if (cfg.dbPath !== ":memory:") mkdirSync(dirname(cfg.dbPath), { recursive: true });
   const store = new Store(cfg.dbPath);
+  const receipts = new Receipts(cfg.dbPath === ":memory:" ? null : join(dirname(cfg.dbPath), "receipts"));
   const chain = rpcChain(server, TESTNET.rpcUrl, TESTNET.passphrase);
   if (!cfg.channelsKey) throw new Error("CHANNELS_API_KEY is not set");
   const channels = new ChannelsClient({ baseUrl: cfg.channelsUrl, apiKey: cfg.channelsKey });
@@ -145,6 +155,8 @@ export async function start(cfg: Config) {
   };
 
   let demo: LoadedDemo | null = null;
+  // Made-up receipts for the keeper's food runs, stored for the demo pot.
+  const foodReceipts: (string | undefined)[] = [];
   if (cfg.demoFile && existsSync(cfg.demoFile)) {
     try {
       const d = await loadDemo(cfg.demoFile, async (pot) => (await chain.potInfo(pot)).members);
@@ -152,6 +164,10 @@ export async function start(cfg: Config) {
       if (!store.pot(d.info.pot))
         await registerPot(store, chain, d.info.pot, cfg.potWasmHashes, d.fromLedger);
       console.log(`[api] demo family pot ${d.info.pot}`);
+      for (let i = 0; existsSync(join(DEMO_RECEIPTS, `food-${i}.jpg`)); i++) {
+        const r = receipts.put(d.info.pot, readFileSync(join(DEMO_RECEIPTS, `food-${i}.jpg`)));
+        foodReceipts.push(r.ok ? r.hash : undefined);
+      }
     } catch (e) {
       console.error("[api] demo off:", (e as Error).message);
     }
@@ -189,6 +205,8 @@ export async function start(cfg: Config) {
     accountWasmHash: cfg.accountWasmHash,
     potWasmHashes: cfg.potWasmHashes,
     relayLimiter: new Limiter(20, 2000),
+    receipts,
+    receiptLimiter: new Limiter(10, 500),
     writeLimiter: new Limiter(5, 200),
     maxPots: cfg.maxPots,
     allowedOrigins: cfg.allowedOrigins,
@@ -257,6 +275,7 @@ export async function start(cfg: Config) {
         siblings,
         day: new Date().toISOString().slice(0, 10),
         lastRoutine,
+        foodReceipts,
       },
       demo.info,
     );

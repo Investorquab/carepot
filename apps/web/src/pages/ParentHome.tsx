@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { DemoBanner } from "../components/DemoBanner";
+import { DisplayPrefs } from "../components/DisplayPrefs";
 import { Wordmark } from "../components/Kolo";
 import { BILL, type MemberView, type PotView, ROLE } from "../lib/api";
 import { ago, categoryLabel, namer, usePot } from "../lib/hooks";
+import { useI18n } from "../lib/i18n";
 import { nairaSource, show, usableCurrency } from "../lib/money";
 import { allowance } from "../lib/wallet";
 
@@ -39,9 +41,11 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
   const mine = (bills.data ?? []).filter((b) => b.requester === me.addr);
   const waiting = mine.filter((b) => b.status === BILL.Held);
   const helpers = pot.members.filter((m) => m.role === ROLE.Sibling).map((m) => m.name);
+  const { t, lang } = useI18n();
+  const cat = (id: string) => t(`cat_${id}` as Parameters<typeof t>[0]) || categoryLabel(id);
 
   return (
-    <div className="parent">
+    <div className="parent" lang={lang}>
       <DemoBanner />
       <header className="shell-header">
         <div className="shell-bar">
@@ -50,44 +54,44 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
           </span>
           <span className="shell-pot">{pot.name}</span>
           <nav className="shell-nav" aria-label="Main">
-            <Link href={`/pot/${pot.id}/ledger`}>Ledger</Link>
-            <Link href={`/pot/${pot.id}/rules`}>Rules</Link>
+            <Link href={`/pot/${pot.id}/ledger`}>{t("ledger")}</Link>
+            <Link href={`/pot/${pot.id}/rules`}>{t("rules")}</Link>
           </nav>
         </div>
       </header>
       <main className="shell-main narrow stack-lg">
+        <DisplayPrefs />
         <section className="stack">
           <p className="eyebrow" style={{ fontSize: 19 }}>
-            Hello {me.name}. You can spend today:
+            {t("hello_spend", { name: me.name })}
           </p>
           <div className="available num" data-testid="available">
             {today === null ? "…" : show(today, currency, r)}
           </div>
           {left.data && (
             <p className="muted">
-              {show(left.data.period_left < balance ? left.data.period_left : balance, currency, r)} left this
-              month. Bigger bills go to {helpers.join(", ")} to approve.
+              {t("left_month", {
+                amount: show(left.data.period_left < balance ? left.data.period_left : balance, currency, r),
+                names: helpers.join(", "),
+              })}
             </p>
           )}
           <Link href={`/pot/${pot.id}/pay`} className="btn clay big block">
-            Pay someone
+            {t("pay_someone")}
           </Link>
           <Link href={`/pot/${pot.id}/emergency`} className="btn urgent block">
-            Emergency: hospital now
+            {t("emergency_now")}
           </Link>
         </section>
 
         {waiting.length > 0 && (
           <section className="stack" aria-labelledby="wait-h">
-            <h2 id="wait-h">Waiting for your children</h2>
+            <h2 id="wait-h">{t("waiting_children")}</h2>
             {waiting.map((b) => (
               <div key={b.id} className="bill held stack">
-                <span className="tag">Asked {ago(b.createdAt)}</span>
+                <span className="tag">{ago(b.createdAt)}</span>
                 <div className="big num">{show(b.amount, currency, r)}</div>
-                <p>
-                  To {name(b.to)} for {categoryLabel(b.category).toLowerCase()}. They have been asked to
-                  approve.
-                </p>
+                <p>{t("to_for", { payee: name(b.to), cat: cat(b.category).toLowerCase() })}</p>
               </div>
             ))}
           </section>
@@ -95,12 +99,12 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
 
         {recentPayees(pot, bills.data).length > 0 && (
           <section className="stack" aria-labelledby="payees-h">
-            <h2 id="payees-h">Pay again</h2>
+            <h2 id="payees-h">{t("pay_again")}</h2>
             <div className="payees">
               {recentPayees(pot, bills.data).map((p) => (
                 <Link key={p.addr} href={`/pot/${pot.id}/pay?to=${p.addr}`} className="payee">
                   <b>{name(p.addr)}</b>
-                  <span>{p.category ? categoryLabel(p.category) : "Trusted"}</span>
+                  <span>{p.category ? cat(p.category) : t("trusted")}</span>
                 </Link>
               ))}
             </div>
@@ -110,9 +114,11 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
         {currency === "NGN" && <p className="small muted">{nairaSource(r)}</p>}
 
         <section className="stack" aria-labelledby="last-h">
-          <h2 id="last-h">Your last payments</h2>
-          {mine.filter((b) => b.status === BILL.Paid).length === 0 ? (
-            <p className="muted">No payments yet.</p>
+          <h2 id="last-h">{t("last_payments")}</h2>
+          {!bills.data ? (
+            <p className="muted">…</p>
+          ) : mine.filter((b) => b.status === BILL.Paid).length === 0 ? (
+            <p className="muted">{t("no_payments")}</p>
           ) : (
             <ul className="feed">
               {mine
@@ -124,7 +130,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
                     <span className="what">
                       <b>{name(b.to)}</b>
                       <span className="when">
-                        {categoryLabel(b.category)} · {ago(b.settledAt || b.createdAt)}
+                        {cat(b.category)} · {ago(b.settledAt || b.createdAt)}
                       </span>
                     </span>
                     <span className="amt num">{show(b.amount, currency, r)}</span>

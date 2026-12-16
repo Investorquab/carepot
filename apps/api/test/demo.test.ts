@@ -5,6 +5,7 @@ import { Store } from "../src/db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "../src/demo.js";
 import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
+import { Receipts } from "../src/receipts.js";
 
 const [tunde, mama, dayo, pharmacy, stranger] = Array.from({ length: 5 }, () => Keypair.random().publicKey());
 const demo: DemoInfo = {
@@ -59,6 +60,17 @@ describe("demo checks", () => {
     expect(checkDemoAct({ ...pay, amount: "0" }, demo)).toMatchObject({ ok: false });
     expect(checkDemoAct({ ...pay, amount: 5 }, demo)).toMatchObject({ ok: false });
     expect(checkDemoAct({ ...pay, note: "x".repeat(141) }, demo)).toMatchObject({ ok: false });
+  });
+
+  it("attaches a receipt only when its photo was sent first", () => {
+    const pay = { method: "pay", as: mama, to: pharmacy, amount: "5", category: "medicine", note: "" };
+    const h = "ab".repeat(32);
+    expect(checkDemoAct({ ...pay, receipt: h }, demo, (x) => x === h)).toMatchObject({
+      ok: true,
+      call: { receipt: h },
+    });
+    expect(checkDemoAct({ ...pay, receipt: h }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...pay, receipt: 5 }, demo, () => true)).toMatchObject({ ok: false });
   });
 
   it("lets anyone raise an emergency to a demo payee, within the cap", () => {
@@ -153,6 +165,8 @@ function setup(withDemo = true) {
     accountWasmHash: "x",
     potWasmHashes: [],
     relayLimiter: new Limiter(100, 1000),
+    receipts: new Receipts(null, 3_000_000),
+    receiptLimiter: new Limiter(100, 1000),
     writeLimiter: new Limiter(100, 1000),
     maxPots: 3,
     allowedOrigins: [],

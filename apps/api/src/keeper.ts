@@ -12,7 +12,7 @@ export const KEEPER_PAYEES = { clinic: "Ring Road Clinic", market: "Bodija marke
 const LOW_POT = toUnits("60");
 const TOP_UP = toUnits("25");
 const SIBLING_LOW = toUnits("30");
-const FOOD = [
+export const FOOD = [
   ["Tomatoes, pepper and onions", "4"],
   ["Rice and beans", "6"],
   ["Bread, eggs and milk", "3.5"],
@@ -41,6 +41,8 @@ export interface KeeperState {
   /** UTC day, as YYYY-MM-DD, and the last day the food run happened. */
   day: string;
   lastRoutine: string | null;
+  /** sha256 (hex) of the made-up receipt for each FOOD item, when the server has them. */
+  foodReceipts?: (string | undefined)[];
 }
 
 export interface KeeperPlan {
@@ -72,6 +74,7 @@ export function planKeeper(s: KeeperState, demo: DemoInfo): KeeperPlan {
   if (s.lastRoutine !== s.day && parent && market) {
     const dayNo = Math.floor(Date.parse(`${s.day}T00:00:00Z`) / 86_400_000);
     const [note, amount] = FOOD[dayNo % FOOD.length] as readonly [string, string];
+    const receipt = s.foodReceipts?.[dayNo % FOOD.length];
     const units = toUnits(amount);
     if (units <= dayLeft && units <= balance) {
       calls.push({
@@ -81,6 +84,7 @@ export function planKeeper(s: KeeperState, demo: DemoInfo): KeeperPlan {
         amount: units,
         category: "food",
         note,
+        ...(receipt ? { receipt } : {}),
       });
       balance -= units;
       dayLeft -= units;

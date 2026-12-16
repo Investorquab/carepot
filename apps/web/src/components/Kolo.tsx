@@ -10,7 +10,18 @@ const TOP = 30;
 const BOTTOM = 222;
 const H = BOTTOM - TOP;
 
-export const BAND_COLORS = ["#C4572E", "#D99A2B", "#3E7A5A", "#6A3E6E", "#3B4A7A", "#8A6A3A"];
+/**
+ * One colour per family member, in this fixed order (checked for colour-blind
+ * separation with the dataviz palette validator). Members past the sixth share
+ * a neutral gray and are always named next to it. The logo keeps its own colours.
+ */
+export const BAND_COLORS = ["#C4572E", "#2F7FC8", "#C9922A", "#2E8B5A", "#9A4FB0", "#14A0A0"];
+const OTHER = "#8A8F9E";
+export const bandColor = (i: number) =>
+  i >= 0 && i < BAND_COLORS.length ? (BAND_COLORS[i] as string) : OTHER;
+/** A member's colour, by their place in the pot, so it is the same on every screen. */
+export const memberColor = (members: { addr: string }[], addr: string | null) =>
+  bandColor(members.findIndex((m) => m.addr === addr));
 
 export interface Band {
   key: string;

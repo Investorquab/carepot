@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { describe, Feed } from "../components/Feed";
 import { Loading, Shell } from "../components/Shell";
 import { txLink } from "../lib/config";
@@ -39,6 +40,10 @@ export function Ledger({ id }: { id: string }) {
     if (who !== "all" && (row.kind === "deposit" ? row.member : row.actor) !== who) return false;
     return true;
   });
+  const receiptOf = (billId: number | null) =>
+    billId !== null && bills.data?.some((b) => b.id === String(billId) && b.receipt)
+      ? `/pot/${id}/bill/${billId}`
+      : null;
   const cats = Object.entries(p.totals.byCategory).sort((a, b) => Number(BigInt(b[1]) - BigInt(a[1])));
   const maxCat = cats.reduce((a, [, v]) => (BigInt(v) > a ? BigInt(v) : a), 1n);
 
@@ -46,7 +51,12 @@ export function Ledger({ id }: { id: string }) {
     <Shell potId={id} potName={p.name}>
       <div className="stack-lg">
         <div className="spread" style={{ flexWrap: "wrap" }}>
-          <h1>Ledger</h1>
+          <div className="stack" style={{ gap: 4 }}>
+            <h1>Ledger</h1>
+            <Link href={`/pot/${id}/year/${new Date().getFullYear()}`} className="small">
+              {new Date().getFullYear()} in review
+            </Link>
+          </div>
           <p className="num">
             In <b>{show(p.totals.in, currency, r)}</b> · Out <b>{show(p.totals.out, currency, r)}</b> · Left{" "}
             <b>{show(p.totals.balance, currency, r)}</b>
@@ -114,7 +124,7 @@ export function Ledger({ id }: { id: string }) {
           ) : (
             <>
               <div className="ledger-list">
-                <Feed rows={rows} pot={p} name={name} currency={currency} rates={r} />
+                <Feed rows={rows} pot={p} name={name} currency={currency} rates={r} receiptOf={receiptOf} />
               </div>
               <div className="ledger-table">
                 <table className="table">
@@ -136,7 +146,15 @@ export function Ledger({ id }: { id: string }) {
                             minute: "2-digit",
                           })}
                         </td>
-                        <td>{describe(row, name).text}</td>
+                        <td>
+                          {describe(row, name).text}
+                          {row.kind === "paid" && receiptOf(row.billId) && (
+                            <>
+                              {" · "}
+                              <Link href={receiptOf(row.billId) ?? ""}>receipt</Link>
+                            </>
+                          )}
+                        </td>
                         <td className="r num" style={{ whiteSpace: "nowrap" }}>
                           {row.amount && row.kind !== "care"
                             ? `${row.kind === "deposit" ? "+" : row.kind === "paid" ? "−" : ""}${show(row.amount, currency, r)}`

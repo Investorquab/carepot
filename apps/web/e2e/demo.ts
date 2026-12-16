@@ -115,6 +115,22 @@ const avail = (await page.getByTestId("available").textContent()) ?? "";
 check("Mama sees what she can spend today", /^₦[\d,]+$/.test(avail), avail);
 await page.screenshot({ path: `${SHOTS}/demo-mama-home.png`, fullPage: true });
 
+// Mama's screen in Yoruba and with bigger text, then back to English.
+await page.getByLabel("Language").selectOption({ label: "Yorùbá" });
+await page.getByText("Iye tí ẹ lè ná lónìí").waitFor();
+await page.getByRole("button", { name: "Ọ̀rọ̀ ńlá" }).click();
+check(
+  "Mama's screen switches to Yoruba with bigger text",
+  (await page.locator("html.big-text").count()) === 1,
+);
+await page.screenshot({ path: `${SHOTS}/demo-mama-yoruba-big.png`, fullPage: true });
+await page.getByLabel("Èdè").selectOption({ label: "Pidgin" });
+await page.getByText("Wetin you fit spend today").waitFor();
+await page.screenshot({ path: `${SHOTS}/demo-mama-pidgin.png` });
+await page.getByRole("button", { name: "Make writing big" }).click();
+await page.getByLabel("Language").selectOption({ label: "English" });
+await page.getByText("Hello Mama. You can spend today:").waitFor();
+
 const left = Number(avail.replace(/[₦,]/g, ""));
 await page.getByRole("link", { name: "Pay someone" }).click();
 await page.getByRole("button", { name: /Oja Pharmacy/ }).click();
@@ -139,6 +155,18 @@ if (left >= 1500) {
 await page.locator(".amount-input input").fill("30000");
 await page.getByRole("button", { name: "Hospital" }).click();
 await page.getByLabel("Note (optional)").fill("Blood test at the lab");
+// A made-up lab invoice as the receipt photo.
+const shot = await ctx.newPage();
+await shot.setViewportSize({ width: 420, height: 300 });
+await shot.setContent(
+  `<body style="margin:0;font:16px monospace;padding:24px;background:#fffdf7">RING ROAD LAB<br>Full blood count<br>TOTAL N30,000<br><br><b style="color:#a33">DEMO RECEIPT, MADE UP</b></body>`,
+);
+const invoice = await shot.screenshot({ type: "jpeg", quality: 80 });
+await shot.close();
+await page
+  .locator('input[type="file"]')
+  .setInputFiles({ name: "lab.jpg", mimeType: "image/jpeg", buffer: invoice });
+await page.locator(".receipt-preview img").waitFor();
 await page.getByRole("button", { name: /^Pay ₦30,000$/ }).click();
 await done("Sent to the family");
 check("Mama's ₦30,000 bill was held for the family", true);
@@ -154,7 +182,20 @@ await page
   .first()
   .waitFor({ timeout: 60_000 });
 await page.screenshot({ path: `${SHOTS}/demo-tunde-home.png`, fullPage: true });
-await page.getByRole("button", { name: "Approve" }).first().click();
+const labBill = page.locator("article.bill").filter({ hasText: "Blood test at the lab" }).last();
+await labBill.getByRole("button", { name: "See the receipt" }).click();
+await labBill.getByText("Checked: this photo matches").waitFor({ timeout: 30_000 });
+await page.waitForFunction(
+  () =>
+    [...document.querySelectorAll<HTMLImageElement>(".receipt img")].some(
+      (i) => i.complete && i.naturalWidth > 0,
+    ),
+  undefined,
+  { timeout: 30_000 },
+);
+check("the receipt photo matches the hash recorded on Stellar", true);
+await labBill.screenshot({ path: `${SHOTS}/demo-receipt.png` });
+await labBill.getByRole("button", { name: "Approve" }).click();
 await done("Approved and paid");
 check("Tunde approved a held bill in the demo", true);
 await page.screenshot({ path: `${SHOTS}/demo-tunde-approved.png` });
@@ -234,6 +275,23 @@ await page.locator(".bill.urgent").first().getByRole("button", { name: "Approve"
 await done("Approved and paid");
 check("one approval paid the emergency", true);
 await close();
+
+// The family's year, and the WhatsApp share links.
+await page.goto(potUrl);
+const wa = await page.getByRole("link", { name: "Share this month" }).getAttribute("href");
+check(
+  "this month's summary opens WhatsApp with the text filled in",
+  !!wa?.startsWith("https://wa.me/?text="),
+  wa?.slice(0, 60),
+);
+await page.goto(`${potUrl}/year/2026`);
+await page.getByRole("heading", { name: "Mama's 2026" }).waitFor({ timeout: 60_000 });
+await page.waitForTimeout(1000);
+check(
+  "the year in review shows what was sent home",
+  /\d/.test((await page.locator(".stat b").first().textContent()) ?? ""),
+);
+await page.screenshot({ path: `${SHOTS}/demo-year.png`, fullPage: true });
 
 // Screens for the landing page: adding money and the shared ledger.
 await page.goto(`${potUrl}/add`);

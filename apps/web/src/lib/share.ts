@@ -1,0 +1,81 @@
+import type { Currency } from "@carepot/core";
+import type { MemberView, PotView, Rates, ShareView } from "./api";
+import { categoryLabel, hoursLabel, minutesLabel } from "./hooks";
+import { show } from "./money";
+
+/**
+ * Messages for the family WhatsApp group. Carepot never sends anything itself:
+ * it opens WhatsApp (or the phone's share sheet) with the text filled in, and
+ * the person chooses who gets it.
+ */
+export const whatsappLink = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+export const potLink = (potId: string, path = "") => `${window.location.origin}/pot/${potId}${path}`;
+
+const MONTH = (s: number) =>
+  new Date(s * 1000).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+
+/** This month in a few lines: what came in from whom, what went out, care given. */
+export function monthSummary(
+  pot: PotView,
+  currency: Currency,
+  rates: Rates | undefined,
+  name: (a: string) => string,
+): string {
+  const parent = pot.members.find((m) => m.role === 1)?.name ?? "Mama";
+  const given = Object.entries(pot.period.given)
+    .filter(([, v]) => BigInt(v) > 0n)
+    .map(([a, v]) => `${name(a)} ${show(v, currency, rates)}`);
+  const care = Object.entries(pot.period.care ?? {})
+    .filter(([, v]) => Number(v) > 0)
+    .map(([a, v]) => `${name(a)} ${minutesLabel(v)}`);
+  return [
+    `${parent}'s pot, ${MONTH(pot.period.start)}`,
+    given.length ? `In: ${given.join(", ")}` : "Nothing added yet this month.",
+    `Out: ${show(pot.period.out, currency, rates)}`,
+    care.length ? `Care: ${care.join(", ")}` : "",
+    `In the pot now: ${show(pot.totals.balance, currency, rates)}`,
+    `Every payment, with receipts: ${potLink(pot.id, "/ledger")}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** A friendly nudge to a sibling who is behind their agreed share. */
+export function shareReminder(
+  pot: PotView,
+  m: MemberView,
+  share: ShareView,
+  currency: Currency,
+  rates: Rates | undefined,
+): string {
+  const parent = pot.members.find((x) => x.role === 1)?.name ?? "Mama";
+  const behind = -BigInt(share.diff);
+  return [
+    `Hi ${m.name}, a quick one about ${parent}'s pot.`,
+    `You agreed to ${(share.agreedBps / 100).toFixed(0)}% of what ${parent} needs, and you're ${show(behind, currency, rates)} behind so far.`,
+    `You can add from your deposit address (${m.wAddress}) or in the app: ${potLink(pot.id, "/add")}`,
+  ].join("\n");
+}
+
+export function yearSummary(y: {
+  year: number;
+  potName: string;
+  parent: string;
+  in: string;
+  out: string;
+  topCategory: string | null;
+  careMinutes: number;
+  givers: number;
+  currency: Currency;
+  rates: Rates | undefined;
+  link: string;
+}): string {
+  return [
+    `Our ${y.year} for ${y.parent}, on Carepot`,
+    `${y.givers} of us sent ${show(y.in, y.currency, y.rates)} home and ${show(y.out, y.currency, y.rates)} was spent on ${y.parent}${y.topCategory ? `, most of it on ${categoryLabel(y.topCategory).toLowerCase()}` : ""}.`,
+    y.careMinutes > 0 ? `We gave ${hoursLabel(y.careMinutes)} of care.` : "",
+    `See it all: ${y.link}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

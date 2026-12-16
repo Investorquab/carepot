@@ -4,22 +4,17 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
+import { DisplayPrefs } from "../components/DisplayPrefs";
 import { Loading, Problem, Shell } from "../components/Shell";
 import { BILL, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { CATEGORIES, namer, payeeName, useMember, usePot, useRefresh } from "../lib/hooks";
+import { type Key, useI18n } from "../lib/i18n";
 import { nairaSource, show, toUsdcUnits, usableCurrency } from "../lib/money";
+import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
 import { allowance, send } from "../lib/wallet";
 import { recentPayees } from "./ParentHome";
-
-const HELD_WHY: Record<number, string> = {
-  1: "It's more than you can pay alone today.",
-  2: "It's more than you can pay alone this month.",
-  3: "It pays a family member.",
-  4: "The family hasn't trusted this payee yet.",
-  5: "It would dip into the emergency reserve.",
-};
 
 export function Pay({ id }: { id: string }) {
   const { pot, bills, rates } = usePot(id);
@@ -34,6 +29,9 @@ export function Pay({ id }: { id: string }) {
   const [category, setCategory] = useState("medicine");
   const [what, setWhat] = useState("");
   const [done, setDone] = useState(false);
+  const [photo, setPhoto] = useState<PreparedReceipt | null>(null);
+  const [photoError, setPhotoError] = useState("");
+  const { t, lang } = useI18n();
   const { run, sheet, busy } = useAction(() => {
     refresh();
     setDone(true);
@@ -85,20 +83,36 @@ export function Pay({ id }: { id: string }) {
     e.preventDefault();
     if (!ready) return;
     run("Paying", async () => {
+      const receipt = photo ? await uploadReceipt(id, photo) : undefined;
       const res = await send(
-        (c) => c.pay({ spender: me.addr, to, amount: units, category, note, receipt: undefined }),
+        (c) =>
+          c.pay({
+            spender: me.addr,
+            to,
+            amount: units,
+            category,
+            note,
+            receipt: receipt ? receiptBytes(receipt) : undefined,
+          }),
         id,
-        { method: "pay", to, amount: unitsToDecimal(units), category, note },
+        { method: "pay", to, amount: unitsToDecimal(units), category, note, ...(receipt ? { receipt } : {}) },
       );
       const o = res.result;
       if (o.status === BILL.Paid)
-        return { title: "Paid", detail: `${show(units, currency, r)} went to ${payee}.`, hash: res.hash };
+        return {
+          title: t("paid"),
+          detail: t("paid_detail", { amount: show(units, currency, r), payee }),
+          hash: res.hash,
+        };
       return {
-        title: "Sent to the family",
-        detail: `${HELD_WHY[o.reason] ?? ""} ${p.members
-          .filter((m) => m.role === ROLE.Sibling)
-          .map((m) => m.name)
-          .join(", ")} can approve it. It pays as soon as one does.`,
+        title: t("sent_family"),
+        detail: t("sent_family_detail", {
+          why: t(`held_${o.reason}` as Key),
+          names: p.members
+            .filter((m) => m.role === ROLE.Sibling)
+            .map((m) => m.name)
+            .join(", "),
+        }),
         hash: res.hash,
         tone: "held",
       };
@@ -107,20 +121,22 @@ export function Pay({ id }: { id: string }) {
 
   return (
     <Shell potId={id} potName={p.name}>
-      <form className={`narrow stack-lg ${me.role === ROLE.Parent ? "parent" : ""}`} onSubmit={submit}>
+      <form
+        className={`narrow stack-lg ${me.role === ROLE.Parent ? "parent" : ""}`}
+        onSubmit={submit}
+        lang={lang}
+      >
+        {me.role === ROLE.Parent && <DisplayPrefs />}
         <div className="stack">
-          <h1>Pay someone</h1>
+          <h1>{t("pay_someone")}</h1>
           {left.data && (
-            <p className="muted">
-              You can pay up to <b className="num">{show(left.data.day_left, currency, r)}</b> today without
-              asking. Above that, the family is asked first.
-            </p>
+            <p className="muted">{t("can_pay_up_to", { amount: show(left.data.day_left, currency, r) })}</p>
           )}
         </div>
 
         <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend>
-            <h2>Who</h2>
+            <h2>{t("who")}</h2>
           </legend>
           {payees.length > 0 && (
             <div className="payees">
@@ -178,7 +194,7 @@ export function Pay({ id }: { id: string }) {
         </fieldset>
 
         <label className="field">
-          <span>How much</span>
+          <span>{t("how_much")}</span>
           <div className="amount-input">
             <b>{CURRENCY[currency].symbol}</b>
             <input
@@ -196,7 +212,7 @@ export function Pay({ id }: { id: string }) {
 
         <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend>
-            <h2>What for</h2>
+            <h2>{t("what_for")}</h2>
           </legend>
           <div className="chips">
             {CATEGORIES.map((c) => (
@@ -207,12 +223,12 @@ export function Pay({ id }: { id: string }) {
                 aria-pressed={category === c.id}
                 onClick={() => setCategory(c.id)}
               >
-                {c.label}
+                {t(`cat_${c.id}` as Key) || c.label}
               </button>
             ))}
           </div>
           <label className="field">
-            <span>Note (optional)</span>
+            <span>{t("note_optional")}</span>
             <input
               className="input"
               value={what}
@@ -223,13 +239,50 @@ export function Pay({ id }: { id: string }) {
           </label>
         </fieldset>
 
+        <div className="field">
+          <span>{t("receipt_optional")}</span>
+          {photo ? (
+            <div className="row receipt-preview">
+              <img src={photo.preview} alt="The receipt you chose" />
+              <button type="button" className="btn quiet" onClick={() => setPhoto(null)}>
+                {t("remove")}
+              </button>
+            </div>
+          ) : (
+            <label className="btn secondary block">
+              {t("take_photo")}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="visually-hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  setPhotoError("");
+                  if (!f) return;
+                  try {
+                    setPhoto(await prepareReceipt(f));
+                  } catch (err) {
+                    setPhotoError((err as Error).message);
+                  }
+                }}
+              />
+            </label>
+          )}
+          {photoError && <p className="note error">{photoError}</p>}
+          <span className="small muted" style={{ fontWeight: 400 }}>
+            Its fingerprint is saved with the payment, so it can't be swapped later. On this testnet demo,
+            anyone with the pot's link can see it.
+          </span>
+        </div>
+
         {currency === "NGN" && <p className="small muted">{nairaSource(r)}</p>}
         <button type="submit" className="btn clay big block" disabled={!ready}>
-          {units > 0n ? `Pay ${show(units, currency, r)}` : "Pay"}
+          {units > 0n ? t("pay_amount", { amount: show(units, currency, r) }) : t("pay")}
         </button>
         {done && (
           <Link href={`/pot/${id}`} className="btn secondary block">
-            Back to the pot
+            {t("back")}
           </Link>
         )}
         {sheet}

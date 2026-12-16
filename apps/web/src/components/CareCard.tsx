@@ -1,14 +1,14 @@
 import type { PotView } from "../lib/api";
 import { ROLE } from "../lib/api";
 import { minutesLabel } from "../lib/hooks";
-import { BAND_COLORS } from "./Kolo";
+import { bandColor } from "./Kolo";
 
 /** Everyone's care, this month and all time, in the same colours as their money. */
 export function CareCard({ pot }: { pot: PotView }) {
   const people = pot.members
     .map((m, i) => ({
       ...m,
-      color: BAND_COLORS[i % BAND_COLORS.length] as string,
+      color: bandColor(i),
       month: Number(pot.period.care?.[m.addr] ?? 0),
       total: Number(m.care ?? 0),
     }))
