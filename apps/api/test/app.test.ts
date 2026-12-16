@@ -7,7 +7,10 @@ import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
 import type { ChainReader } from "../src/indexer.js";
 import { Receipts } from "../src/receipts.js";
+import { RecoveryBoard } from "../src/recovery.js";
 import { member, potEvents, potInfo, relay } from "./helpers.js";
+
+const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 
 function setup(over: Partial<Deps> = {}) {
   const store = new Store();
@@ -34,6 +37,10 @@ function setup(over: Partial<Deps> = {}) {
     accountWasmHash: relay.accountWasmHash,
     potWasmHashes: ["pot"],
     relayLimiter: new Limiter(100, 1000),
+    recovery: new RecoveryBoard(store.db),
+    webauthnVerifier: VERIFIER,
+    latestLedger: async () => 1000,
+    recoveryLimiter: new Limiter(100, 1000),
     receipts: new Receipts(null, 3_000_000),
     receiptLimiter: new Limiter(100, 1000),
     writeLimiter: new Limiter(100, 1000),

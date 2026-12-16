@@ -19,6 +19,6 @@ contracts/**/test_snapshots/
 coverage/
 playwright-report/
 test-results/
-dist-e2e
+dist-e2e*
 deploy/api.env
 deploy/data

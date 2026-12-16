@@ -10,6 +10,8 @@ import { type DemoBody, demoAct } from "./demo";
  * nobody needs XLM.
  */
 let kit: SmartAccountKit | null = null;
+/** Where the kit keeps this phone's passkeys (also used to set up a recovered phone). */
+export const walletStorage = new IndexedDBStorage();
 
 export function getKit(): SmartAccountKit {
   kit ??= new SmartAccountKit({
@@ -18,7 +20,7 @@ export function getKit(): SmartAccountKit {
     accountWasmHash: config.accountWasmHash,
     webauthnVerifierAddress: config.webauthnVerifier,
     relayerUrl: `${config.apiUrl}/relay`,
-    storage: new IndexedDBStorage(),
+    storage: walletStorage,
     rpId: window.location.hostname,
     rpName: "Carepot",
   });

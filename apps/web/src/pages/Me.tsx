@@ -89,6 +89,11 @@ export function Me() {
               <button type="button" className="btn secondary block" onClick={go(signIn)} disabled={busy}>
                 Sign in with my passkey
               </button>
+              <p className="muted small">
+                Lost your phone? Don't make a new account. Ask your family for the pot's link, open it, and
+                choose "If a phone is lost". Two of your brothers or sisters can put this phone on your
+                account.
+              </p>
             </div>
           </>
         )}

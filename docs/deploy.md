@@ -20,12 +20,12 @@ mkdir -p deploy/data && sudo chown 1000:1000 deploy/data   # or set CAREPOT_DATA
 
 Fill in `deploy/api.env`:
 
-| Setting            | Value                                                                                                                                                                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHANNELS_API_KEY` | a testnet key from https://channels.openzeppelin.com/testnet/gen                                                                                                                                                                  |
-| `POT_WASM_HASHES`  | `9b9a09d8a7b4eea96f2d08a905bbe7e20c83a27e01f7bb3cdc65cb46147ed79a` (the pot contract in this repo). Comma-separate older hashes to keep serving pots made with them, e.g. `ab90dc9b…a678c0` from before trusted payees and votes. |
-| `ALLOWED_ORIGINS`  | the web app's address, e.g. `https://carepot.vercel.app`                                                                                                                                                                          |
-| `DEMO_FILE`        | `data/demo-keys.json` (optional, see below)                                                                                                                                                                                       |
+| Setting            | Value                                                                                                                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHANNELS_API_KEY` | a testnet key from https://channels.openzeppelin.com/testnet/gen                                                                                                                                                                                                              |
+| `POT_WASM_HASHES`  | `e4d108e69437989c087f2ec12880cb72cd7468b9c6476e498c4584985ab53e85` (the pot contract in this repo). Comma-separate older hashes to keep serving pots made with them: `9b9a09d8…47ed79a` from before recovery helpers, `ab90dc9b…a678c0` from before trusted payees and votes. |
+| `ALLOWED_ORIGINS`  | the web app's address, e.g. `https://carepot.vercel.app`                                                                                                                                                                                                                      |
+| `DEMO_FILE`        | `data/demo-keys.json` (optional, see below)                                                                                                                                                                                                                                   |
 
 Then start it:
 
@@ -34,7 +34,7 @@ API_DOMAIN=api.example.com docker compose -f deploy/docker-compose.yml up -d --b
 curl https://api.example.com/health
 ```
 
-The database lives in `deploy/data/carepot.sqlite`.
+The database lives in `deploy/data/carepot.sqlite`, and receipt photos in `deploy/data/receipts/`.
 
 ### If the server already runs a reverse proxy
 

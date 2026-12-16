@@ -36,4 +36,5 @@ pub enum Error {
     NotVoter = 38,
     BadChange = 39,
     BadCare = 40,
+    BadHelperKey = 41,
 }

@@ -79,6 +79,15 @@ pub struct CareLogged {
     pub period: u64,
 }
 
+/// A sibling set (or, with `key` None, cleared) their recovery helper key.
+#[contractevent(topics = ["helper"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HelperSet {
+    #[topic]
+    pub by: Address,
+    pub key: Option<Address>,
+}
+
 /// Someone asked the family to change a rule.
 #[contractevent(topics = ["proposed"])]
 #[derive(Clone, Debug, Eq, PartialEq)]

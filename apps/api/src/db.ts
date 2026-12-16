@@ -122,6 +122,27 @@ export class Store {
     return r ? (JSON.parse(r.info) as PotRecord) : null;
   }
 
+  /** Is `addr` a member of any pot this server indexes? */
+  isMemberAnywhere(addr: string): boolean {
+    return this.pots().some((p) => p.members.some((m) => m.addr === addr));
+  }
+
+  /** Each sibling's current recovery helper key, from the pot's helper events. */
+  helpers(potId: string): { member: string; key: string }[] {
+    const rows = this.db
+      .prepare(
+        "SELECT actor, to_addr FROM activity WHERE pot = ? AND kind = 'helper' ORDER BY ledger, event_id",
+      )
+      .all(potId) as { actor: string; to_addr: string | null }[];
+    const latest = new Map<string, string | null>();
+    for (const r of rows) latest.set(r.actor, r.to_addr);
+    const order = this.pot(potId)?.members.map((m) => m.addr) ?? [];
+    return order.flatMap((m) => {
+      const key = latest.get(m);
+      return key ? [{ member: m, key }] : [];
+    });
+  }
+
   setNextLedger(id: string, ledger: number): void {
     this.db.prepare("UPDATE pots SET next_ledger = ? WHERE id = ?").run(ledger, id);
   }

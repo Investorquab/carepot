@@ -46,6 +46,7 @@ const S = {
   no_payments: ["No payments yet.", "You never pay anything yet.", "Kò sí owó tí ẹ ti san síbẹ̀."],
   ledger: ["Ledger", "Account book", "Ìwé ìṣirò"],
   rules: ["Rules", "Rules", "Òfin"],
+  lostPhone: ["If my phone is lost", "If my phone lost", "Bí fóònù mi bá sọnù"],
   big_text: ["Bigger text", "Make writing big", "Ọ̀rọ̀ ńlá"],
   language: ["Language", "Language", "Èdè"],
   can_pay_up_to: [

@@ -9,6 +9,15 @@ import { checkRelay, type Limiter } from "./forwarder.js";
 import type { Rates } from "./fx.js";
 import { type ChainReader, registerPot } from "./indexer.js";
 import { MAX_RECEIPT_BYTES, type Receipts } from "./receipts.js";
+import {
+  assemble,
+  checkBirth,
+  checkHelp,
+  checkNewRequest,
+  publicView,
+  type RecoveryBoard,
+  readyRule,
+} from "./recovery.js";
 
 export interface SubmitResult {
   hash?: string;
@@ -64,6 +73,11 @@ export interface Deps {
   submit(func: string, auth: string[]): Promise<SubmitResult>;
   accountWasmHash: string;
   potWasmHashes: string[];
+  /** Lost-phone recovery requests, and the WebAuthn verifier new passkeys must use. */
+  recovery: RecoveryBoard;
+  webauthnVerifier: string;
+  latestLedger(): Promise<number>;
+  recoveryLimiter: Limiter;
   relayLimiter: Limiter;
   /** Receipt photos, and how often one address may send them. */
   receipts: Receipts;
@@ -230,6 +244,111 @@ export function createApp(d: Deps): Hono {
     return c.json(await d.proposals(id));
   });
 
+  // ------------------------------------------------------------ lost phones
+
+  const isMemberOf = (pot: string) => (addr: string) =>
+    d.store.pot(pot)?.members.some((m) => m.addr === addr) ?? false;
+  const withStatus = async (pot: string) => {
+    const ledger = await d.latestLedger();
+    return d.recovery.list(pot).map((r) => {
+      if (r.status === "open" && ledger > r.expiration) {
+        r.status = "expired";
+        d.recovery.save(r);
+      }
+      return publicView(r);
+    });
+  };
+
+  app.get("/pots/:id/recovery", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    return c.json({ helpers: d.store.helpers(id), requests: await withStatus(id) });
+  });
+
+  app.post("/pots/:id/recovery", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    const check = checkNewRequest(await c.req.json().catch(() => null), {
+      isMember: isMemberOf(id),
+      verifier: d.webauthnVerifier,
+      ledger: await d.latestLedger(),
+    });
+    if (!check.ok) return c.json({ error: check.error }, 400);
+    const r = d.recovery.open(id, check.value, d.now());
+    return r.ok ? c.json(publicView(r.req), 201) : c.json({ error: r.error }, 429);
+  });
+
+  // Where a member's passkey account was born, posted by their own phone when
+  // they set up helpers; a new phone needs it to sign in.
+  app.post("/pots/:id/recovery/birth", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    const body = (await c.req.json().catch(() => null)) as { account?: unknown; birth?: unknown } | null;
+    const account = body?.account;
+    const birth = checkBirth(body?.birth);
+    if (typeof account !== "string" || !isMemberOf(id)(account) || !account.startsWith("C"))
+      return c.json({ error: "not a member's passkey account" }, 400);
+    if (!birth) return c.json({ error: "bad birth record" }, 400);
+    return d.recovery.addBirth(account, birth, d.now())
+      ? c.json({ ok: true })
+      : c.json({ error: "too many records for this account" }, 429);
+  });
+
+  app.get("/pots/:id/recovery/birth/:account", (c) => {
+    const id = c.req.param("id");
+    const account = c.req.param("account");
+    if (!isMemberOf(id)(account)) return c.json({ error: "not a member" }, 404);
+    return c.json(d.recovery.births(account));
+  });
+
+  // Requests being sent right now, so two helpers signing at once send it once.
+  const sending = new Set<string>();
+  app.post("/pots/:id/recovery/:rid/help", async (c) => {
+    const id = c.req.param("id");
+    const req = d.recovery.get(id, c.req.param("rid"));
+    if (!req) return c.json({ error: "no such request" }, 404);
+    if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    if (req.status !== "open") return c.json({ error: `this request is ${req.status}` }, 409);
+    if ((await d.latestLedger()) > req.expiration) return c.json({ error: "this request is expired" }, 409);
+    const keys = new Set(d.store.helpers(id).map((h) => h.key));
+    const check = checkHelp(await c.req.json().catch(() => null), req, keys);
+    if (!check.ok) return c.json({ error: check.error }, 400);
+    if (sending.has(req.id)) return c.json({ error: "already being sent; try again in a minute" }, 409);
+    sending.add(req.id);
+    try {
+      req.helps[check.value.helper] = { ...req.helps[check.value.helper], ...check.value.sigs };
+      const rule = readyRule(req);
+      if (rule) {
+        try {
+          for (const tx of assemble(req, rule)) {
+            const r = await d.submit(tx.func, tx.auth);
+            req.done++;
+            req.hashes.push(r.hash ?? "");
+            d.store.logRelay(
+              "recovery",
+              req.account,
+              req.done === 1 ? "add_signer" : "remove_signer",
+              r.hash ?? null,
+              true,
+            );
+          }
+          req.status = "recovered";
+          req.error = null;
+        } catch (e) {
+          // Keep it open: another pair of helpers may still finish it.
+          d.store.logRelay("recovery", req.account, null, null, false);
+          req.error = (e as Error).message.slice(0, 200);
+        }
+      }
+      d.recovery.save(req);
+      return c.json(publicView(req));
+    } finally {
+      sending.delete(req.id);
+    }
+  });
+
   app.post(
     "/pots/:id/receipts",
     bodyLimit({
@@ -260,6 +379,7 @@ export function createApp(d: Deps): Hono {
     const body = await c.req.json().catch(() => null);
     const check = checkRelay(body, {
       isPot: (id) => d.store.pot(id) !== null,
+      isMember: (addr) => d.store.isMemberAnywhere(addr),
       accountWasmHash: d.accountWasmHash,
     });
     if (!check.ok) return c.json({ success: false, error: check.error }, 400);

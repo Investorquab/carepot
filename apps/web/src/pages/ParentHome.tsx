@@ -139,6 +139,9 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
             </ul>
           )}
         </section>
+        <p>
+          <Link href={`/pot/${pot.id}/recovery`}>{t("lostPhone")}</Link>
+        </p>
       </main>
     </div>
   );

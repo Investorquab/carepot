@@ -3,9 +3,12 @@ import { Address, xdr } from "@stellar/stellar-sdk";
 /**
  * The sponsored-fee forwarder. Wallets send a host function and its signed
  * auth entries; we check them and pass them to OZ Channels, which pays the fee.
- * Only two things are sponsored:
- *  - creating a passkey smart account from the approved account wasm, and
- *  - calling a family action on a pot this server indexes.
+ * Only three things are sponsored:
+ *  - creating a passkey smart account from the approved account wasm,
+ *  - calling a family action on a pot this server indexes, and
+ *  - a pot member's account managing its own signers and rules (to set up
+ *    lost-phone recovery), where the only other signatures allowed are
+ *    helpers vouching for that same account.
  * Everything else is refused, so the fee budget can't be spent on other contracts.
  */
 export const POT_FUNCTIONS = new Set([
@@ -18,6 +21,14 @@ export const POT_FUNCTIONS = new Set([
   "log_care",
   "propose",
   "vote",
+  "set_helper_key",
+]);
+/** What a member's own account may be sponsored to do to itself. */
+export const ACCOUNT_FUNCTIONS = new Set([
+  "add_context_rule",
+  "remove_context_rule",
+  "add_signer",
+  "remove_signer",
 ]);
 const MAX_AUTH = 4;
 const MAX_FUNC_BYTES = 16 * 1024;
@@ -25,12 +36,19 @@ const MAX_FUNC_BYTES = 16 * 1024;
 export interface RelayRules {
   /** Is this a pot the server indexes? */
   isPot(id: string): boolean;
+  /** Is this account a member of a pot the server indexes? */
+  isMember(addr: string): boolean;
   /** Hex sha256 of the smart account wasm wallets may be created from. */
   accountWasmHash: string;
 }
 
 export type RelayCheck =
-  | { ok: true; kind: "create-wallet" | "pot-call"; target: string | null; fn: string | null }
+  | {
+      ok: true;
+      kind: "create-wallet" | "pot-call" | "account-call";
+      target: string | null;
+      fn: string | null;
+    }
   | { ok: false; error: string };
 
 const refuse = (error: string): RelayCheck => ({ ok: false, error });
@@ -108,9 +126,16 @@ export function checkRelay(body: unknown, rules: RelayRules): RelayCheck {
   if (!call) return refuse("this kind of call is not sponsored");
   if (call.kind === "create-wallet" && call.wasm !== rules.accountWasmHash)
     return refuse("only Carepot passkey wallets are sponsored");
+  let kind: "create-wallet" | "pot-call" | "account-call" = call.kind;
   if (call.kind === "pot-call") {
-    if (!rules.isPot(call.contract)) return refuse("not a Carepot pot");
-    if (!POT_FUNCTIONS.has(call.fn)) return refuse(`${call.fn} is not sponsored`);
+    if (rules.isPot(call.contract)) {
+      if (!POT_FUNCTIONS.has(call.fn)) return refuse(`${call.fn} is not sponsored`);
+    } else if (rules.isMember(call.contract)) {
+      if (!ACCOUNT_FUNCTIONS.has(call.fn)) return refuse(`${call.fn} is not sponsored`);
+      kind = "account-call";
+    } else {
+      return refuse("not a Carepot pot");
+    }
   }
 
   for (const raw of b.auth) {
@@ -125,11 +150,19 @@ export function checkRelay(body: unknown, rules: RelayRules): RelayCheck {
     if (entry.credentials.type === "sorobanCredentialsSourceAccount")
       return refuse("auth entries must be signed by an address");
     const root = describeAuthFn(entry.rootInvocation.function);
-    if (!root || !same(root, call)) return refuse("auth entry does not match the call");
+    if (!root) return refuse("auth entry does not match the call");
+    // A helper's nested signature vouches for the same account's own check.
+    const vouches =
+      kind === "account-call" &&
+      call.kind === "pot-call" &&
+      root.kind === "pot-call" &&
+      root.contract === call.contract &&
+      root.fn === "__check_auth";
+    if (!vouches && !same(root, call)) return refuse("auth entry does not match the call");
   }
   return call.kind === "create-wallet"
     ? { ok: true, kind: call.kind, target: null, fn: null }
-    : { ok: true, kind: call.kind, target: call.contract, fn: call.fn };
+    : { ok: true, kind, target: call.contract, fn: call.fn };
 }
 
 /** A small fixed-window limiter per key (client IP), plus a daily cap for everyone. */

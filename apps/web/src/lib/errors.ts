@@ -36,6 +36,8 @@ export function plainError(e: unknown): string {
   if (/NotAllowedError|cancel|abort/i.test(msg)) return "The passkey prompt was closed. Nothing was sent.";
   if (/Failed to fetch|NetworkError|ECONN/i.test(msg))
     return "Can't reach the network right now. Check your connection and try again.";
+  if (/not one exact live signer|immutable primary signer|no longer exists on wallet/i.test(msg))
+    return "This passkey is no longer on the account. If the family put a new phone on it, use that phone.";
   if (/too many/i.test(msg)) return "Too many tries in a minute. Wait a moment and try again.";
   if (/balance|insufficient/i.test(msg)) return "There isn't enough USDC in your account for this.";
   return "Something went wrong and nothing was sent. Try again.";

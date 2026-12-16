@@ -10,6 +10,7 @@ import { Ledger } from "./pages/Ledger";
 import { Me } from "./pages/Me";
 import { Pay } from "./pages/Pay";
 import { PotHome } from "./pages/PotHome";
+import { Recovery } from "./pages/Recovery";
 import { Rules } from "./pages/Rules";
 import { Year } from "./pages/Year";
 
@@ -26,6 +27,7 @@ export function App() {
       <Route path="/pot/:id/rules">{(p) => <Rules id={p.id} />}</Route>
       <Route path="/pot/:id/emergency">{(p) => <Emergency id={p.id} />}</Route>
       <Route path="/pot/:id/care">{(p) => <Care id={p.id} />}</Route>
+      <Route path="/pot/:id/recovery">{(p) => <Recovery id={p.id} />}</Route>
       <Route path="/pot/:id/year/:year">
         {(p) => <Year id={p.id} year={/^\d{4}$/.test(p.year) ? Number(p.year) : new Date().getFullYear()} />}
       </Route>

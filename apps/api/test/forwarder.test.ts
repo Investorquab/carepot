@@ -1,9 +1,14 @@
-import { Operation, xdr } from "@stellar/stellar-sdk";
+import { Address, Operation, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { checkRelay, Limiter } from "../src/forwarder.js";
 import { relay } from "./helpers.js";
 
-const rules = { isPot: (id: string) => id === relay.pot, accountWasmHash: relay.accountWasmHash };
+const MAMA = "CAX3I64E7LM62CD6RXDLHBY2NLTB3RD7ZSFJG4HVEOOKXO4KGYBWVA5I";
+const rules = {
+  isPot: (id: string) => id === relay.pot,
+  isMember: (a: string) => a === MAMA,
+  accountWasmHash: relay.accountWasmHash,
+};
 const [createWallet, pay1, pay2] = relay.relayed as [
   (typeof relay.relayed)[0],
   (typeof relay.relayed)[0],
@@ -16,6 +21,71 @@ const funcFor = (contract: string, fn: string) => {
   };
   return op.body.invokeHostFunctionOp.hostFunction.toXDR("base64");
 };
+
+const entryFor = (contract: string, fn: string, signer: string = contract) =>
+  new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: Address.fromString(signer).toScAddress(),
+        nonce: xdr.Int64.fromString("1"),
+        signatureExpirationLedger: 100,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(contract).toScAddress(),
+          functionName: fn,
+          args: [],
+        }),
+      ),
+      subInvocations: [],
+    }),
+  }).toXDR("base64");
+
+describe("checkRelay for a member's own account", () => {
+  const helper = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
+  it("sponsors adding a recovery rule, with helpers vouching for the account", () => {
+    const auth = [entryFor(MAMA, "add_signer"), entryFor(MAMA, "__check_auth", helper)];
+    expect(checkRelay({ func: funcFor(MAMA, "add_signer"), auth }, rules)).toEqual({
+      ok: true,
+      kind: "account-call",
+      target: MAMA,
+      fn: "add_signer",
+    });
+    expect(
+      checkRelay(
+        { func: funcFor(MAMA, "add_context_rule"), auth: [entryFor(MAMA, "add_context_rule")] },
+        rules,
+      ),
+    ).toMatchObject({ ok: true, kind: "account-call" });
+  });
+
+  it("refuses anything else an account can do, and other accounts", () => {
+    const auth = [entryFor(MAMA, "upgrade")];
+    expect(checkRelay({ func: funcFor(MAMA, "upgrade"), auth }, rules)).toEqual({
+      ok: false,
+      error: "upgrade is not sponsored",
+    });
+    expect(checkRelay({ func: funcFor(MAMA, "execute"), auth }, rules)).toMatchObject({ ok: false });
+    const other = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+    expect(
+      checkRelay({ func: funcFor(other, "add_signer"), auth: [entryFor(other, "add_signer")] }, rules),
+    ).toEqual({ ok: false, error: "not a Carepot pot" });
+  });
+
+  it("refuses vouching for a different account, or on a pot call", () => {
+    const other = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+    const auth = [entryFor(MAMA, "add_signer"), entryFor(other, "__check_auth", helper)];
+    expect(checkRelay({ func: funcFor(MAMA, "add_signer"), auth }, rules)).toEqual({
+      ok: false,
+      error: "auth entry does not match the call",
+    });
+    const potAuth = [...pay1.auth, entryFor(relay.pot, "__check_auth", helper)];
+    expect(checkRelay({ func: pay1.func, auth: potAuth }, rules)).toMatchObject({ ok: false });
+  });
+});
 
 describe("checkRelay with the requests a real passkey wallet sent", () => {
   it("sponsors creating the wallet and paying from the pot", () => {

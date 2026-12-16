@@ -6,6 +6,7 @@ import { checkDemoAct, type DemoCall, type DemoInfo } from "../src/demo.js";
 import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
 import { Receipts } from "../src/receipts.js";
+import { RecoveryBoard } from "../src/recovery.js";
 
 const [tunde, mama, dayo, pharmacy, stranger] = Array.from({ length: 5 }, () => Keypair.random().publicKey());
 const demo: DemoInfo = {
@@ -145,6 +146,8 @@ describe("demo checks", () => {
   });
 });
 
+const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
+
 function setup(withDemo = true) {
   const store = new Store();
   const acted: DemoCall[] = [];
@@ -165,6 +168,10 @@ function setup(withDemo = true) {
     accountWasmHash: "x",
     potWasmHashes: [],
     relayLimiter: new Limiter(100, 1000),
+    recovery: new RecoveryBoard(store.db),
+    webauthnVerifier: VERIFIER,
+    latestLedger: async () => 1000,
+    recoveryLimiter: new Limiter(100, 1000),
     receipts: new Receipts(null, 3_000_000),
     receiptLimiter: new Limiter(100, 1000),
     writeLimiter: new Limiter(100, 1000),

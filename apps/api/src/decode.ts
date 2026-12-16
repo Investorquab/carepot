@@ -19,7 +19,8 @@ export interface Activity {
     | "care"
     | "proposed"
     | "voted"
-    | "decided";
+    | "decided"
+    | "helper";
   /** deposit: sender; contributed: member; paid/held: requester; decided: empty; others: who acted. */
   actor: string;
   muxId: bigint | null;
@@ -31,7 +32,7 @@ export interface Activity {
   category: string | null;
   /**
    * held: hold reason; paid: whether it needed approval; approved: approvals so far;
-   * voted: yes or no; decided: whether the change passed.
+   * voted: yes or no; decided: whether the change passed; helper: whether a key is set.
    */
   detail: number | boolean | null;
   /** care: the note the carer wrote. */
@@ -50,6 +51,7 @@ const POT_EVENTS = new Set([
   "proposed",
   "voted",
   "decided",
+  "helper",
 ]);
 
 /**
@@ -134,6 +136,16 @@ export function activityFromEvent(e: RawEvent, pot: string, token: string): Acti
         billId: big(topics[1]),
         category: String(v.kind),
         detail: Boolean(v.passed),
+      };
+    case "helper":
+      // A sibling's recovery helper key (`to`), or null when they cleared it.
+      return {
+        ...base,
+        ...none,
+        kind: name,
+        actor: String(topics[1]),
+        to: v.key ? String(v.key) : null,
+        detail: Boolean(v.key),
       };
     case "approved":
       return {

@@ -21,7 +21,8 @@ pub use error::Error;
 pub use types::*;
 
 use events::{
-    Approved, Cancelled, CareLogged, Contributed, Decided, Declined, Held, Paid, Proposed, Voted,
+    Approved, Cancelled, CareLogged, Contributed, Decided, Declined, Held, HelperSet, Paid,
+    Proposed, Voted,
 };
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, symbol_short, token, Address, BytesN, Env, String,
@@ -451,6 +452,57 @@ impl Pot {
             period,
         }
         .publish(&env);
+    }
+
+    // ----------------------------------------------------------------- recovery
+
+    /// A sibling names the key on their phone that can help restore a family
+    /// member's account after a lost phone (or clears it with None). The pot
+    /// only records who vouches for which key; each member's own account decides
+    /// which pairs of helpers may restore it.
+    pub fn set_helper_key(env: Env, by: Address, key: Option<Address>) {
+        by.require_auth();
+        let me = member_of(&env, &by);
+        if me.role != Role::Sibling {
+            panic_with_error!(&env, Error::NotSibling);
+        }
+        let p = env.storage().persistent();
+        let dkey = DataKey::HelperKey(by.clone());
+        match &key {
+            Some(k) => {
+                if k == &by || is_member(&env, k) || k == &env.current_contract_address() {
+                    panic_with_error!(&env, Error::BadHelperKey);
+                }
+                if members(&env).iter().any(|m| {
+                    m.addr != by
+                        && p.get::<_, Address>(&DataKey::HelperKey(m.addr.clone()))
+                            .as_ref()
+                            == Some(k)
+                }) {
+                    panic_with_error!(&env, Error::BadHelperKey);
+                }
+                p.set(&dkey, k);
+                bump(&env, &dkey);
+            }
+            None => p.remove(&dkey),
+        }
+        bump_instance(&env);
+        HelperSet { by, key }.publish(&env);
+    }
+
+    /// Every sibling's helper key, in member order.
+    pub fn helpers(env: Env) -> Vec<Helper> {
+        let p = env.storage().persistent();
+        let mut out = Vec::new(&env);
+        for m in members(&env).iter() {
+            if let Some(key) = p.get::<_, Address>(&DataKey::HelperKey(m.addr.clone())) {
+                out.push_back(Helper {
+                    member: m.addr,
+                    key,
+                });
+            }
+        }
+        out
     }
 
     // -------------------------------------------------------------------- votes

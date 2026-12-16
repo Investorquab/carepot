@@ -97,6 +97,15 @@ describe("activityFromEvent on vote and care events", () => {
     });
   });
 
+  it("reads a recovery helper key being set and cleared", () => {
+    const tunde = member("Tunde");
+    const key = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
+    const set = decodeOne([sym("helper"), addr(tunde)], map({ key: addr(key) }));
+    expect(set).toMatchObject({ kind: "helper", actor: tunde, to: key, detail: true });
+    const cleared = decodeOne([sym("helper"), addr(tunde)], map({ key: xdr.ScVal.scvVoid() }));
+    expect(cleared).toMatchObject({ kind: "helper", actor: tunde, to: null, detail: false });
+  });
+
   it("reads proposals, votes and decisions", () => {
     expect(decodeOne([sym("proposed"), u64(3), addr(dayo)], map({ kind: sym("trust") }))).toMatchObject({
       kind: "proposed",

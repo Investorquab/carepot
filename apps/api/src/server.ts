@@ -15,6 +15,7 @@ import { cbnReader, Rates, reflectorReader } from "./fx.js";
 import { pollOnce, registerPot, rpcChain } from "./indexer.js";
 import { planKeeper } from "./keeper.js";
 import { Receipts } from "./receipts.js";
+import { RecoveryBoard } from "./recovery.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
 export function readConfig(env = process.env) {
@@ -31,6 +32,7 @@ export function readConfig(env = process.env) {
     accountWasmHash:
       env.ACCOUNT_WASM_HASH ?? "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
     potWasmHashes: list(env.POT_WASM_HASHES),
+    webauthnVerifier: env.WEBAUTHN_VERIFIER ?? "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
     ngnPerUsd: env.NGN_PER_USD ? Number(env.NGN_PER_USD) : null,
     /** Read the naira rate from the Central Bank of Nigeria (set CBN_RATES=0 to turn off). */
     cbnRates: env.CBN_RATES !== "0",
@@ -183,6 +185,7 @@ export async function start(cfg: Config) {
     // The same checks a wallet's request gets.
     const check = checkRelay(signed, {
       isPot: (id) => id === demo?.info.pot,
+      isMember: () => false,
       accountWasmHash: cfg.accountWasmHash,
     });
     if (!check.ok) throw new Error(check.error);
@@ -205,6 +208,10 @@ export async function start(cfg: Config) {
     accountWasmHash: cfg.accountWasmHash,
     potWasmHashes: cfg.potWasmHashes,
     relayLimiter: new Limiter(20, 2000),
+    recovery: new RecoveryBoard(store.db),
+    webauthnVerifier: cfg.webauthnVerifier,
+    latestLedger: async () => (await server.getLatestLedger()).sequence,
+    recoveryLimiter: new Limiter(6, 300),
     receipts,
     receiptLimiter: new Limiter(10, 500),
     writeLimiter: new Limiter(5, 200),

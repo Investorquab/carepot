@@ -15,6 +15,8 @@ interface Session {
   create(name: string): Promise<string>;
   signIn(): Promise<string>;
   signOut(): Promise<void>;
+  /** Signs in as `addr` once a new phone's passkey has been added to it. */
+  adopt(addr: string): void;
 }
 
 const Ctx = createContext<Session | null>(null);
@@ -84,6 +86,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         create,
         signIn: doSignIn,
         signOut: doSignOut,
+        adopt: setMe,
       }}
     >
       {children}

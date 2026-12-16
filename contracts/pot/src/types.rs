@@ -40,6 +40,15 @@ pub struct Payee {
     pub name: String,
 }
 
+/// A sibling's recovery helper key: a plain Stellar key kept on their phone.
+/// A member's own account can name pairs of these keys as able to restore it.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Helper {
+    pub member: Address,
+    pub key: Address,
+}
+
 /// One person as given at creation.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -224,4 +233,6 @@ pub enum DataKey {
     /// Minutes of care by member and period, and in all.
     CareGiven(Address, u64),
     CareTotal(Address),
+    /// A sibling's recovery helper key, held on their phone.
+    HelperKey(Address),
 }

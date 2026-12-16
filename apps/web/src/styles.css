@@ -133,6 +133,8 @@ h1 .num,
   gap: var(--s4);
 }
 .brand {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -167,8 +169,20 @@ h1 .num,
   display: flex;
   gap: var(--s1);
 }
+@media (max-width: 420px) {
+  .shell-bar {
+    gap: var(--s2);
+  }
+  .shell-nav {
+    gap: 0;
+  }
+  .shell-nav a {
+    padding: var(--s2) var(--s2);
+  }
+}
 .shell-nav a {
   text-decoration: none;
+  white-space: nowrap;
   padding: var(--s2) var(--s3);
   border-radius: var(--r-control);
   font-weight: 700;
@@ -1191,4 +1205,25 @@ details p {
 html.big-text .parent .shell-main,
 html.big-text form.parent {
   zoom: 1.22;
+}
+
+/* Lost-phone recovery: the code read out over a call. */
+.big-code {
+  font-family: var(--font-head);
+  font-variant-numeric: tabular-nums;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.check input {
+  margin-top: 4px;
+  width: 20px;
+  height: 20px;
+  flex: none;
 }

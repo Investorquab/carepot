@@ -82,7 +82,8 @@ export interface LedgerRow {
     | "care"
     | "proposed"
     | "voted"
-    | "decided";
+    | "decided"
+    | "helper";
   actor: string;
   member: string | null;
   via: "w" | "app" | "direct" | null;

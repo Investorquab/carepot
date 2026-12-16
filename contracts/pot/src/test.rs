@@ -815,3 +815,57 @@ fn votes_and_care_need_real_signatures() {
         .try_emergency(&f.mama, &f.clinic, &10, &s(&f.env, ""))
         .is_err());
 }
+
+#[test]
+fn siblings_name_their_recovery_helper_keys() {
+    let f = setup();
+    let tk = Address::generate(&f.env);
+    let bk = Address::generate(&f.env);
+    f.pot.set_helper_key(&f.tunde, &Some(tk.clone()));
+    f.pot.set_helper_key(&f.bisi, &Some(bk.clone()));
+    let hs = f.pot.helpers();
+    assert_eq!(hs.len(), 2);
+    assert_eq!(
+        hs.get(0).unwrap(),
+        Helper {
+            member: f.tunde.clone(),
+            key: tk.clone()
+        }
+    );
+    assert_eq!(hs.get(1).unwrap().key, bk);
+    // A new phone replaces the key; None clears it.
+    let tk2 = Address::generate(&f.env);
+    f.pot.set_helper_key(&f.tunde, &Some(tk2.clone()));
+    assert_eq!(f.pot.helpers().get(0).unwrap().key, tk2);
+    f.pot.set_helper_key(&f.bisi, &None);
+    assert_eq!(f.pot.helpers().len(), 1);
+    // Only siblings help; a key can't be a member, the pot, or another sibling's key.
+    let other = Address::generate(&f.env);
+    assert!(f
+        .pot
+        .try_set_helper_key(&f.mama, &Some(other.clone()))
+        .is_err());
+    assert!(f
+        .pot
+        .try_set_helper_key(&f.dayo, &Some(other.clone()))
+        .is_err());
+    assert!(f
+        .pot
+        .try_set_helper_key(&f.kemi, &Some(f.mama.clone()))
+        .is_err());
+    assert!(f
+        .pot
+        .try_set_helper_key(&f.kemi, &Some(f.kemi.clone()))
+        .is_err());
+    assert!(f
+        .pot
+        .try_set_helper_key(&f.kemi, &Some(f.pot.address.clone()))
+        .is_err());
+    assert!(f
+        .pot
+        .try_set_helper_key(&f.kemi, &Some(tk2.clone()))
+        .is_err());
+    // And it needs the sibling's own signature.
+    f.env.set_auths(&[]);
+    assert!(f.pot.try_set_helper_key(&f.kemi, &Some(other)).is_err());
+}

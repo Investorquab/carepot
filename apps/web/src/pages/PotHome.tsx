@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
@@ -9,6 +10,7 @@ import { Loading, Problem, Shell } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
 import { show } from "../lib/money";
+import { helperKeypair, recoveryApi } from "../lib/recovery";
 import { useSession } from "../lib/session";
 import { monthSummary, shareReminder, whatsappLink } from "../lib/share";
 import { ParentHome } from "./ParentHome";
@@ -21,6 +23,16 @@ export function PotHome({ id }: { id: string }) {
   const { me: wallet, ready } = useSession();
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
+  const recovery = useQuery({
+    queryKey: ["recovery", id],
+    queryFn: () => recoveryApi.board(id),
+    refetchInterval: 15_000,
+    enabled: !!me && me.role === ROLE.Sibling,
+  });
+  const asks =
+    me && helperKeypair(id, me.addr)
+      ? (recovery.data?.requests ?? []).filter((r) => r.status === "open" && r.account !== me.addr)
+      : [];
   useEffect(() => {
     if (pot.data && me) rememberPot(id, pot.data.name);
   }, [pot.data, me, id]);
@@ -105,6 +117,14 @@ export function PotHome({ id }: { id: string }) {
               : "You're looking at this pot without signing in."}{" "}
             {!wallet && <Link href="/me">Sign in with your passkey</Link>}
           </div>
+        )}
+
+        {asks.length > 0 && (
+          <Link href={`/pot/${id}/recovery`} className="note vote-note" data-testid="help-note">
+            {asks.length === 1
+              ? `${p.members.find((m) => m.addr === asks[0]?.account)?.name ?? "Someone"} has a new phone and needs your help.`
+              : `${asks.length} family members need your help with a new phone.`}
+          </Link>
         )}
 
         {myVotes.length > 0 && (
@@ -221,6 +241,8 @@ export function PotHome({ id }: { id: string }) {
             {p.config.approvalsNeeded} {p.config.approvalsNeeded === 1 ? "sibling" : "siblings"} other than
             the one asking to approve it. Nobody can change these rules alone.{" "}
             <Link href={`/pot/${id}/rules`}>See the rules and votes</Link>
+            {" · "}
+            <Link href={`/pot/${id}/recovery`}>If a phone is lost</Link>
           </p>
           <ul className="legend">
             {p.members.map((m) => (

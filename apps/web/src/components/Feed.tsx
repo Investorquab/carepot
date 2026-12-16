@@ -53,6 +53,13 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
         who: name(r.actor),
         text: `${name(r.actor)} voted ${r.detail ? "yes" : "no"} on change ${r.billId}`,
       };
+    case "helper":
+      return {
+        who: name(r.actor),
+        text: r.detail
+          ? `${name(r.actor)} became a helper for lost phones`
+          : `${name(r.actor)} stopped being a helper for lost phones`,
+      };
     case "decided":
       return {
         who: "Family",
