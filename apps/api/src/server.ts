@@ -11,7 +11,7 @@ import { getUsdc, horizon, server, TESTNET, USDC } from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type LoadedDemo, loadDemo, signDemoCall } from "./demo.js";
 import { checkRelay, Limiter } from "./forwarder.js";
-import { cbnReader, Rates, reflectorReader } from "./fx.js";
+import { cbnReader, Rates, REFLECTOR_CEX_TESTNET, reflectorReader } from "./fx.js";
 import { pollOnce, registerPot, rpcChain } from "./indexer.js";
 import { planKeeper } from "./keeper.js";
 import { Receipts } from "./receipts.js";
@@ -208,6 +208,9 @@ export async function start(cfg: Config) {
       5 * 60_000,
       Date.now,
       cfg.cbnRates ? cbnReader() : null,
+      12 * 3600_000,
+      reflectorReader(server, TESTNET.passphrase, REFLECTOR_CEX_TESTNET),
+      (m) => console.log(`[fx] ${m}`),
     ),
     bills: readBills,
     proposals: readProposals,

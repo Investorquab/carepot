@@ -6,6 +6,7 @@ import {
   nairaSource,
   potCode,
   potCurrency,
+  rateSource,
   setPotToken,
   show,
   toPotUnits,
@@ -48,6 +49,35 @@ describe("money", () => {
     );
     expect(nairaSource({ NGN: { perUsd: 1500, source: "display rate", at: 0 } })).toContain("display rate");
     expect(nairaSource({})).toBe("");
+  });
+});
+
+describe("rate sources", () => {
+  const guarded: Rates = {
+    ...rates,
+    GBP: { perUsd: 0.78, source: "reflector", at: 0, checks: ["a", "b"] },
+    EUR: {
+      perUsd: 0.8,
+      source: "reflector",
+      at: 0,
+      checks: ["a", "b", "Reflector exchange oracle, EURC/USDC"],
+    },
+  };
+  it("says where each rate comes from, and nothing for the pot's own money", () => {
+    expect(rateSource("USD", guarded)).toBe("");
+    expect(rateSource("GBP", guarded)).toBe(
+      "£1 is $1.2821, from the Reflector price oracle on Stellar, checked against its last 30 minutes. A price that is late, or checks more than 2% apart, is not used.",
+    );
+    expect(rateSource("NGN", guarded)).toContain("Central Bank of Nigeria");
+    setPotToken(EURC);
+    try {
+      expect(rateSource("EUR", guarded)).toBe("");
+      expect(rateSource("USD", guarded)).toContain(
+        "€1 is $1.25, from the Reflector price oracle on Stellar, checked against its last 30 minutes and the EURC market.",
+      );
+    } finally {
+      setPotToken(undefined);
+    }
   });
 });
 

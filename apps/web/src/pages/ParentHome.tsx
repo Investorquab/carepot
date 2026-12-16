@@ -6,7 +6,7 @@ import { Wordmark } from "../components/Kolo";
 import { BILL, type MemberView, type PotView, ROLE } from "../lib/api";
 import { ago, categoryLabel, namer, usePot } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { nairaSource, show, usableCurrency } from "../lib/money";
+import { rateSource, show, usableCurrency } from "../lib/money";
 import { allowance } from "../lib/wallet";
 
 /** People this pot has paid before, newest first: the big tiles on Mama's screen. */
@@ -111,7 +111,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
           </section>
         )}
 
-        {currency === "NGN" && <p className="small muted">{nairaSource(r)}</p>}
+        {rateSource(currency, r) && <p className="small muted">{rateSource(currency, r)}</p>}
 
         <section className="stack" aria-labelledby="last-h">
           <h2 id="last-h">{t("last_payments")}</h2>

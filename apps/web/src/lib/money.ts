@@ -1,4 +1,4 @@
-import { type Currency, formatIn } from "@carepot/core";
+import { CURRENCY, type Currency, formatIn } from "@carepot/core";
 import type { Rates } from "./api";
 
 /** The currency each family member thinks in, from their city. Unknown cities use US dollars. */
@@ -109,4 +109,30 @@ export function nairaSource(rates: Rates | undefined): string {
     return `Naira at the Central Bank of Nigeria's official rate, ${rate} (${d}). The pot holds ${potToken.name} (${potToken.code}).`;
   }
   return `Naira at a display rate of ${rate}. The pot holds ${potToken.name} (${potToken.code}).`;
+}
+
+/** Where an oracle rate comes from, in words. */
+function oracleLine(code: "GBP" | "EUR" | "CAD", rates: Rates | undefined): string {
+  const r = rates?.[code];
+  if (!r || r.source !== "reflector") return "";
+  const market = r.checks?.some((c) => c.includes("EURC")) ? " and the EURC market" : "";
+  const usdPer = (1 / r.perUsd).toLocaleString("en-GB", { maximumFractionDigits: 4 });
+  return `${CURRENCY[code].symbol}1 is $${usdPer}, from the Reflector price oracle on Stellar, checked against its last 30 minutes${market}.`;
+}
+
+/**
+ * Where the rate behind an amount comes from, for someone who thinks in
+ * `currency`. Empty when no rate is involved (they use the pot's own money).
+ */
+export function rateSource(currency: Currency, rates: Rates | undefined): string {
+  if (currency === potToken.base) return "";
+  const parts: string[] = [];
+  if (potToken.base === "EUR") parts.push(oracleLine("EUR", rates));
+  if (currency === "GBP" || currency === "CAD" || currency === "EUR") parts.push(oracleLine(currency, rates));
+  if (currency === "NGN") parts.push(nairaSource(rates));
+  const said = parts.filter(Boolean);
+  if (!said.length) return "";
+  if (said.some((p) => p.includes("Reflector")))
+    said.push("A price that is late, or checks more than 2% apart, is not used.");
+  return said.join(" ");
 }

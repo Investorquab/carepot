@@ -8,7 +8,7 @@ import { Loading, Problem, Shell } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
-import { nairaSource, potCode, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
+import { potCode, potCurrency, rateSource, show, toPotUnits, usableCurrency } from "../lib/money";
 import { useSession } from "../lib/session";
 import { tokenBalance } from "../lib/token";
 import { send } from "../lib/wallet";
@@ -139,7 +139,7 @@ export function Contribute({ id }: { id: string }) {
             yours won't.
           </p>
         </section>
-        {r?.NGN && <p className="small muted">{nairaSource(r)}</p>}
+        {rateSource(currency, r) && <p className="small muted">{rateSource(currency, r)}</p>}
         <Link href={`/pot/${id}`} className="btn secondary block">
           Back to the pot
         </Link>

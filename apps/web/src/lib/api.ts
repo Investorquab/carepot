@@ -162,6 +162,8 @@ export interface Rate {
   source: "base" | "reflector" | "cbn" | "display rate";
   at: number;
   asOf?: string;
+  /** For oracle rates: the checks that agreed (the API's price guard). */
+  checks?: string[];
 }
 export type Rates = Partial<Record<Currency, Rate>>;
 

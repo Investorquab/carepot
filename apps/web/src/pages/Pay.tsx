@@ -10,7 +10,7 @@ import { BILL, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { CATEGORIES, namer, payeeName, useMember, usePot, useRefresh } from "../lib/hooks";
 import { type Key, useI18n } from "../lib/i18n";
-import { nairaSource, potCode, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
+import { potCode, potCurrency, rateSource, show, toPotUnits, usableCurrency } from "../lib/money";
 import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
 import { allowance, send } from "../lib/wallet";
@@ -280,7 +280,7 @@ export function Pay({ id }: { id: string }) {
           </span>
         </div>
 
-        {currency === "NGN" && <p className="small muted">{nairaSource(r)}</p>}
+        {rateSource(currency, r) && <p className="small muted">{rateSource(currency, r)}</p>}
         <button type="submit" className="btn clay big block" disabled={!ready}>
           {units > 0n ? t("pay_amount", { amount: show(units, currency, r) }) : t("pay")}
         </button>

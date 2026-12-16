@@ -7,7 +7,15 @@ import { Account, Contract, rpc, scValToNative, TransactionBuilder, xdr } from "
  * Nigeria's official central rate for the US dollar, read from cbn.gov.ng
  * with its date. If that can't be read, an operator-set NGN_PER_USD is used,
  * labelled "display rate".
- * Rates are for showing amounts only; the pot always holds and moves USDC.
+ * Rates are for showing amounts and turning a typed amount into pot units;
+ * the pot always holds and moves USDC or EURC.
+ *
+ * Price guard: an oracle rate is served only when every fresh check agrees.
+ * The checks are the oracle's latest price, the median of its last 30 minutes,
+ * and for the euro the EURC/USDC market price from Reflector's exchange
+ * oracle. A price more than 15 minutes old is not a check. The rate is the
+ * median of the checks; if any check is more than 2% from it, or none is
+ * fresh, the currency is left out and the app shows the pot's own money.
  */
 export interface Rate {
   perUsd: number;
@@ -16,6 +24,8 @@ export interface Rate {
   at: number;
   /** For the CBN rate: the date the bank published it (YYYY-MM-DD). */
   asOf?: string;
+  /** For oracle rates: the checks that agreed, in words. */
+  checks?: string[];
 }
 
 export type NgnReader = () => Promise<{ perUsd: number; date: string } | null>;
@@ -53,11 +63,25 @@ export function latestUsd(rows: unknown): { perUsd: number; date: string } | nul
 }
 
 export const REFLECTOR_FX_TESTNET = "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W";
+/** Reflector's exchange-price oracle on testnet: has EURC and USDC in US dollars. */
+export const REFLECTOR_CEX_TESTNET = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const ORACLE_CURRENCIES = ["GBP", "EUR", "CAD"] as const;
 const SIM_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const DECIMALS = 14;
+/** Oldest price the guard accepts: three oracle rounds of five minutes. */
+export const MAX_AGE_S = 15 * 60;
+/** Most a check may differ from the median before the rate is withheld. */
+export const MAX_SPREAD = 0.02;
+const HISTORY = 6;
+export const MAX_CBN_AGE_S = 10 * 86_400;
 
-export type PriceReader = (code: string) => Promise<{ price: bigint; timestamp: number } | null>;
+/** One oracle price: US dollars per unit, with 14 decimals. */
+export interface Quote {
+  price: bigint;
+  timestamp: number;
+}
+/** An oracle's recent prices for a symbol, newest first (null if it has none). */
+export type PriceReader = (code: string) => Promise<Quote[] | null>;
 
 export function reflectorReader(
   server: rpc.Server,
@@ -71,13 +95,59 @@ export function reflectorReader(
       fee: "100",
       networkPassphrase: passphrase,
     })
-      .addOperation(contract.call("lastprice", asset))
+      .addOperation(contract.call("prices", asset, xdr.ScVal.scvU32(HISTORY)))
       .setTimeout(30)
       .build();
     const sim = await server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim) || !sim.result) return null;
-    const v = scValToNative(sim.result.retval) as { price: bigint; timestamp: bigint } | null;
-    return v ? { price: BigInt(v.price), timestamp: Number(v.timestamp) } : null;
+    const v = scValToNative(sim.result.retval) as { price: bigint; timestamp: bigint }[] | null;
+    return v?.length ? v.map((q) => ({ price: BigInt(q.price), timestamp: Number(q.timestamp) })) : null;
+  };
+}
+
+const median = (xs: number[]) => {
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? (a[m] as number) : ((a[m - 1] as number) + (a[m] as number)) / 2;
+};
+const usd = (q: Quote) => Number(q.price) / 10 ** DECIMALS;
+
+/**
+ * The guarded rate for one currency, or why it is withheld.
+ * `fx` is the FX oracle's history for it; `market` (euro only) the exchange
+ * oracle's EURC and USDC histories, whose ratio is a second view of the euro.
+ */
+export function guardRate(
+  fx: Quote[] | null,
+  market: { coin: Quote[] | null; usdc: Quote[] | null } | null,
+  nowS: number,
+): { rate: Rate } | { refused: string } {
+  const fresh = (q: Quote | undefined): q is Quote => !!q && q.price > 0n && nowS - q.timestamp <= MAX_AGE_S;
+  const checks: { what: string; value: number; at: number }[] = [];
+  const latest = fx?.[0];
+  if (!fresh(latest)) return { refused: latest ? "stale" : "no price" };
+  checks.push({ what: "Reflector FX oracle, latest", value: usd(latest), at: latest.timestamp });
+  const recent = (fx ?? []).filter((q) => q.price > 0n && nowS - q.timestamp <= 2 * MAX_AGE_S);
+  if (recent.length >= 3)
+    checks.push({ what: "its median over 30 minutes", value: median(recent.map(usd)), at: latest.timestamp });
+  const coin = market?.coin?.[0];
+  const dollar = market?.usdc?.[0];
+  if (fresh(coin) && fresh(dollar))
+    checks.push({
+      what: "Reflector exchange oracle, EURC/USDC",
+      value: usd(coin) / usd(dollar),
+      at: Math.min(coin.timestamp, dollar.timestamp),
+    });
+  const mid = median(checks.map((c) => c.value));
+  const off = checks.find((c) => Math.abs(c.value - mid) / mid > MAX_SPREAD);
+  if (off) return { refused: `${off.what} is ${((Math.abs(off.value - mid) / mid) * 100).toFixed(1)}% off` };
+  return {
+    rate: {
+      perUsd: 1 / mid,
+      source: "reflector",
+      at: latest.timestamp,
+      checks: checks.map((c) => c.what),
+    },
   };
 }
 
@@ -92,7 +162,12 @@ export class Rates {
     private now: () => number = Date.now,
     private readNgn: NgnReader | null = null,
     private ngnTtlMs = 12 * 3600_000,
+    private market: PriceReader | null = null,
+    private log: (msg: string) => void = () => {},
   ) {}
+
+  /** Why each oracle currency was last withheld, if it was. */
+  withheld: Record<string, string> = {};
 
   private async naira(): Promise<Rate | null> {
     if (this.readNgn && (!this.ngn || this.now() - this.ngn.at >= this.ngnTtlMs)) {
@@ -112,7 +187,8 @@ export class Rates {
         // keep the last CBN rate if we had one
       }
     }
-    if (this.ngn) return this.ngn.rate;
+    // The CBN publishes on working days; a rate more than ten days old is not used.
+    if (this.ngn && this.now() / 1000 - this.ngn.rate.at <= MAX_CBN_AGE_S) return this.ngn.rate;
     if (this.ngnPerUsd && this.ngnPerUsd > 0)
       return { perUsd: this.ngnPerUsd, source: "display rate", at: Math.floor(this.now() / 1000) };
     return null;
@@ -123,18 +199,27 @@ export class Rates {
     const rates: Record<string, Rate> = {
       USD: { perUsd: 1, source: "base", at: Math.floor(this.now() / 1000) },
     };
-    const results = await Promise.allSettled(ORACLE_CURRENCIES.map((c) => this.read(c)));
-    results.forEach((r, i) => {
-      const code = ORACLE_CURRENCIES[i] as string;
-      if (r.status === "fulfilled" && r.value && r.value.price > 0n) {
-        // price = USD per one unit of the currency, with 14 decimals
-        rates[code] = {
-          perUsd: 10 ** DECIMALS / Number(r.value.price),
-          source: "reflector",
-          at: r.value.timestamp,
-        };
-      } else if (this.cache?.rates[code]) {
-        rates[code] = this.cache.rates[code];
+    const read = (r: PriceReader | null, code: string) =>
+      r ? r(code).catch(() => null) : Promise.resolve(null);
+    const [fx, coin, usdc] = await Promise.all([
+      Promise.all(ORACLE_CURRENCIES.map((c) => read(this.read, c))),
+      read(this.market, "EURC"),
+      read(this.market, "USDC"),
+    ]);
+    const nowS = Math.floor(this.now() / 1000);
+    this.withheld = {};
+    ORACLE_CURRENCIES.forEach((code, i) => {
+      const g = guardRate(fx[i] ?? null, code === "EUR" ? { coin, usdc } : null, nowS);
+      if ("rate" in g) {
+        rates[code] = g.rate;
+        return;
+      }
+      // Keep the last guarded rate while it is still fresh; otherwise leave the currency out.
+      const last = this.cache?.rates[code];
+      if (last && nowS - last.at <= MAX_AGE_S) rates[code] = last;
+      else {
+        this.withheld[code] = g.refused;
+        this.log(`price guard: ${code} withheld (${g.refused})`);
       }
     });
     const ngn = await this.naira();
