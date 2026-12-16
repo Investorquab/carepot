@@ -24,6 +24,7 @@ function setup(over: Partial<Deps> = {}) {
     chain,
     rates: new Rates(async () => null, 1500),
     bills: async () => [],
+    proposals: async () => [],
     submit: async (func, auth) => {
       submitted.push({ func, auth });
       return { hash: "f".repeat(64), status: "confirmed", transactionId: "t1" };

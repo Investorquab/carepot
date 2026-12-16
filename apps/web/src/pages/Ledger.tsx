@@ -10,9 +10,11 @@ const KINDS = [
   { id: "deposit", label: "Money in" },
   { id: "paid", label: "Money out" },
   { id: "bills", label: "Bills asked and decided" },
+  { id: "care", label: "Care given" },
+  { id: "votes", label: "Votes" },
 ];
 
-/** Every deposit and payment, for everyone in the family to see the same numbers. */
+/** Every deposit, payment, vote and hour of care, for everyone in the family to see the same numbers. */
 export function Ledger({ id }: { id: string }) {
   const { pot, ledger, bills, rates } = usePot(id);
   const me = useMember(pot.data);
@@ -32,6 +34,8 @@ export function Ledger({ id }: { id: string }) {
     if (kind === "deposit" && row.kind !== "deposit") return false;
     if (kind === "paid" && row.kind !== "paid") return false;
     if (kind === "bills" && !["held", "approved", "declined", "cancelled"].includes(row.kind)) return false;
+    if (kind === "care" && row.kind !== "care") return false;
+    if (kind === "votes" && !["proposed", "voted", "decided"].includes(row.kind)) return false;
     if (who !== "all" && (row.kind === "deposit" ? row.member : row.actor) !== who) return false;
     return true;
   });
@@ -134,7 +138,7 @@ export function Ledger({ id }: { id: string }) {
                         </td>
                         <td>{describe(row, name).text}</td>
                         <td className="r num" style={{ whiteSpace: "nowrap" }}>
-                          {row.amount
+                          {row.amount && row.kind !== "care"
                             ? `${row.kind === "deposit" ? "+" : row.kind === "paid" ? "−" : ""}${show(row.amount, currency, r)}`
                             : ""}
                         </td>

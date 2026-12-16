@@ -21,6 +21,13 @@ const FOOD = [
   ["Fruit and vegetables", "3"],
   ["Chicken for Sunday", "6"],
 ] as const;
+/** The carer's daily visit, logged with the food run. */
+const CARE = [
+  ["Morning visit, checked her blood pressure", 90],
+  ["Cooked and cleaned", 120],
+  ["Sat with her through the afternoon", 180],
+  ["Walked with her to the end of the street", 45],
+] as const;
 
 export interface KeeperState {
   /** The pot's balance. */
@@ -78,6 +85,11 @@ export function planKeeper(s: KeeperState, demo: DemoInfo): KeeperPlan {
       balance -= units;
       dayLeft -= units;
       routine = true;
+    }
+    const carer = demo.members.find((m) => m.role === 2);
+    if (routine && carer) {
+      const [careNote, minutes] = CARE[dayNo % CARE.length] as readonly [string, number];
+      calls.push({ method: "log_care", signer: carer.addr, kind: "visit", minutes, note: careNote });
     }
   }
 

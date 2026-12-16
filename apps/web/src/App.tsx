@@ -1,13 +1,16 @@
 import { Route, Switch } from "wouter";
 import { Shell } from "./components/Shell";
 import { Bill } from "./pages/Bill";
+import { Care } from "./pages/Care";
 import { Contribute } from "./pages/Contribute";
 import { Demo } from "./pages/Demo";
+import { Emergency } from "./pages/Emergency";
 import { Landing } from "./pages/Landing";
 import { Ledger } from "./pages/Ledger";
 import { Me } from "./pages/Me";
 import { Pay } from "./pages/Pay";
 import { PotHome } from "./pages/PotHome";
+import { Rules } from "./pages/Rules";
 
 export function App() {
   return (
@@ -19,6 +22,9 @@ export function App() {
       <Route path="/pot/:id/add">{(p) => <Contribute id={p.id} />}</Route>
       <Route path="/pot/:id/pay">{(p) => <Pay id={p.id} />}</Route>
       <Route path="/pot/:id/ledger">{(p) => <Ledger id={p.id} />}</Route>
+      <Route path="/pot/:id/rules">{(p) => <Rules id={p.id} />}</Route>
+      <Route path="/pot/:id/emergency">{(p) => <Emergency id={p.id} />}</Route>
+      <Route path="/pot/:id/care">{(p) => <Care id={p.id} />}</Route>
       <Route path="/pot/:id/bill/:billId">{(p) => <Bill id={p.id} billId={p.billId} />}</Route>
       <Route>
         <Shell>

@@ -1,7 +1,7 @@
 import type { Currency } from "@carepot/core";
 import type { LedgerRow, PotView, Rates } from "../lib/api";
 import { txLink } from "../lib/config";
-import { ago, categoryLabel } from "../lib/hooks";
+import { ago, careLabel, categoryLabel, changeKindLabel, minutesLabel } from "../lib/hooks";
 import { show } from "../lib/money";
 import { BAND_COLORS } from "./Kolo";
 
@@ -9,6 +9,9 @@ const HOLD_WHY: Record<number, string> = {
   1: "over the daily limit",
   2: "over the monthly limit",
   3: "paying a family member",
+  4: "a new payee",
+  5: "it would use the reserve",
+  6: "emergency",
 };
 
 export function describe(r: LedgerRow, name: (a: string) => string) {
@@ -34,6 +37,28 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
       return { who: name(r.actor), text: `${name(r.actor)} declined bill ${r.billId}` };
     case "cancelled":
       return { who: name(r.actor), text: `${name(r.actor)} cancelled bill ${r.billId}` };
+    case "care":
+      return {
+        who: name(r.actor),
+        text: `${name(r.actor)} gave care · ${careLabel(r.category)}, ${minutesLabel(r.amount ?? 0)}${r.note ? ` · “${r.note}”` : ""}`,
+      };
+    case "proposed":
+      return {
+        who: name(r.actor),
+        text: `${name(r.actor)} asked the family to vote on ${changeKindLabel(r.category)}`,
+      };
+    case "voted":
+      return {
+        who: name(r.actor),
+        text: `${name(r.actor)} voted ${r.detail ? "yes" : "no"} on change ${r.billId}`,
+      };
+    case "decided":
+      return {
+        who: "Family",
+        text: r.detail
+          ? `The family agreed: ${changeKindLabel(r.category)} changed`
+          : `The family said no to ${changeKindLabel(r.category)}`,
+      };
   }
 }
 
@@ -64,7 +89,7 @@ export function Feed({
     <ul className="feed">
       {rows.map((r) => {
         const d = describe(r, name);
-        const who = r.kind === "deposit" ? r.member : r.actor;
+        const who = r.kind === "deposit" ? r.member : r.actor || null;
         return (
           <li key={r.eventId}>
             <span className="dot" style={{ background: color(who) }} aria-hidden="true">
@@ -76,7 +101,7 @@ export function Feed({
                 {ago(r.at)} · see on Stellar
               </a>
             </span>
-            {r.amount && (
+            {r.amount && r.kind !== "care" && (
               <span className={`amt num ${r.kind === "deposit" ? "in" : r.kind === "held" ? "held" : ""}`}>
                 {r.kind === "deposit" ? "+" : r.kind === "paid" ? "−" : ""}
                 {show(r.amount, currency, rates)}

@@ -157,7 +157,14 @@ const deployed = await (
   await Client.deploy(
     {
       token: USDC_SAC,
-      config: { name: "Adeyemi family", day_secs: 86_400n, period_secs: 2_592_000n, approvals_needed: 1 },
+      config: {
+        name: "Adeyemi family",
+        day_secs: 86_400n,
+        period_secs: 2_592_000n,
+        approvals_needed: 1,
+        reserve: 0n,
+      },
+      payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy" }],
       members: [
         m(tunde.addr, "Tunde", "London", Role.Sibling, 3, "0", "0"),
         m(bisi.publicKey(), "Bisi", "Houston", Role.Sibling, 3, "0", "0"),

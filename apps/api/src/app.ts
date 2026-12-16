@@ -30,12 +30,35 @@ export interface BillView {
   settledAt: number;
 }
 
+/** A rule change put to the family, flattened for the app. Amounts in stroops as strings. */
+export interface ProposalView {
+  id: string;
+  by: string;
+  change:
+    | { kind: "limits"; member: string; day: string; period: string }
+    | { kind: "weight"; member: string; weight: number }
+    | { kind: "trust"; payee: string; name: string }
+    | { kind: "untrust"; payee: string }
+    | { kind: "reserve"; amount: string }
+    | { kind: "approvals"; n: number }
+    | { kind: "add"; member: string; name: string; role: number }
+    | { kind: "remove"; member: string };
+  yes: string[];
+  no: string[];
+  status: number;
+  createdAt: number;
+  closesAt: number;
+  settledAt: number;
+}
+
 export interface Deps {
   store: Store;
   chain: ChainReader;
   rates: Rates;
   /** Reads bills straight from the pot (they carry the note and approvals). */
   bills(pot: string, fromId: bigint, limit: number): Promise<BillView[]>;
+  /** The pot's most recent rule-change proposals, read from the pot. */
+  proposals(pot: string): Promise<ProposalView[]>;
   /** Passes a checked request to OZ Channels. */
   submit(func: string, auth: string[]): Promise<SubmitResult>;
   accountWasmHash: string;
@@ -115,6 +138,7 @@ export function createApp(d: Deps): Hono {
           ...m,
           wAddress: wAddress(pot.id, m.muxId),
           given: t.given.get(m.addr) ?? 0n,
+          care: t.care.get(m.addr) ?? 0n,
         })),
         totals: {
           in: t.inTotal,
@@ -129,6 +153,7 @@ export function createApp(d: Deps): Hono {
           start: periodStart,
           end: periodStart + pot.config.periodSecs,
           given: Object.fromEntries(t.givenThisPeriod),
+          care: Object.fromEntries(t.careThisPeriod),
           out: t.outThisPeriod,
         },
       }),
@@ -148,6 +173,12 @@ export function createApp(d: Deps): Hono {
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
     const from = BigInt(Math.max(1, Number(c.req.query("from") ?? 1) || 1));
     return c.json(await d.bills(id, from, 50));
+  });
+
+  app.get("/pots/:id/proposals", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    return c.json(await d.proposals(id));
   });
 
   app.post("/relay", async (c) => {

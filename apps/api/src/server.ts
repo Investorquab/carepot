@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { Client } from "@carepot/pot-client";
+import { type Change, Client } from "@carepot/pot-client";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
 import type { Context } from "hono";
-import { type BillView, createApp } from "./app.js";
+import { type BillView, createApp, type ProposalView } from "./app.js";
 import { getUsdc, horizon, server, TESTNET, USDC } from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type LoadedDemo, loadDemo, signDemoCall } from "./demo.js";
@@ -68,6 +68,56 @@ function readBills(pot: string, fromId: bigint, limit: number): Promise<BillView
       settledAt: Number(b.settled_at),
     })),
   );
+}
+
+function changeView(c: Change): ProposalView["change"] {
+  switch (c.tag) {
+    case "SetLimits":
+      return {
+        kind: "limits",
+        member: c.values[0],
+        day: c.values[1].toString(),
+        period: c.values[2].toString(),
+      };
+    case "SetWeight":
+      return { kind: "weight", member: c.values[0], weight: c.values[1] };
+    case "TrustPayee":
+      return { kind: "trust", payee: c.values[0], name: c.values[1] };
+    case "RemovePayee":
+      return { kind: "untrust", payee: c.values[0] };
+    case "SetReserve":
+      return { kind: "reserve", amount: c.values[0].toString() };
+    case "SetApprovals":
+      return { kind: "approvals", n: c.values[0] };
+    case "AddMember":
+      return { kind: "add", member: c.values[0].addr, name: c.values[0].name, role: c.values[0].role };
+    case "RemoveMember":
+      return { kind: "remove", member: c.values[0] };
+  }
+}
+
+/** The last 20 proposals, newest last. */
+async function readProposals(pot: string): Promise<ProposalView[]> {
+  const client = new Client({
+    contractId: pot,
+    rpcUrl: TESTNET.rpcUrl,
+    networkPassphrase: TESTNET.passphrase,
+  });
+  const next = (await client.info()).result.next_proposal_id;
+  if (next <= 1n) return [];
+  const from = next > 20n ? next - 20n : 1n;
+  const r = await client.proposals({ from_id: from, limit: 20 });
+  return r.result.map((p) => ({
+    id: p.id.toString(),
+    by: p.by,
+    change: changeView(p.change),
+    yes: p.yes,
+    no: p.no,
+    status: p.status,
+    createdAt: Number(p.created_at),
+    closesAt: Number(p.closes_at),
+    settledAt: Number(p.settled_at),
+  }));
 }
 
 export async function start(cfg: Config) {
@@ -134,6 +184,7 @@ export async function start(cfg: Config) {
       cfg.cbnRates ? cbnReader() : null,
     ),
     bills: readBills,
+    proposals: readProposals,
     submit,
     accountWasmHash: cfg.accountWasmHash,
     potWasmHashes: cfg.potWasmHashes,

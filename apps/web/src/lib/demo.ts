@@ -15,7 +15,17 @@ export interface DemoInfo {
 export type DemoBody =
   | { method: "contribute"; amount: string }
   | { method: "pay"; to: string; amount: string; category: string; note: string }
-  | { method: "approve" | "decline" | "cancel"; billId: string };
+  | { method: "approve" | "decline" | "cancel"; billId: string }
+  | { method: "emergency"; to: string; amount: string; note: string }
+  | { method: "log_care"; kind: string; minutes: number; note: string }
+  | { method: "propose"; change: DemoChange }
+  | { method: "vote"; id: string; yes: boolean };
+
+/** The rule changes the demo family can vote on. */
+export type DemoChange =
+  | { kind: "trust" | "untrust"; payee: string }
+  | { kind: "limits"; member: string; day: string; period: string }
+  | { kind: "reserve"; amount: string };
 
 const KEY = "carepot.demo";
 

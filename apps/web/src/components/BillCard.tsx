@@ -9,6 +9,9 @@ const WHY: Record<number, string> = {
   [HOLD.OverDayLimit]: "It's over today's limit.",
   [HOLD.OverPeriodLimit]: "It's over this month's limit.",
   [HOLD.ToMember]: "It pays a family member, so the others decide.",
+  [HOLD.NewPayee]: "It pays someone the family hasn't trusted yet.",
+  [HOLD.UsesReserve]: "It would dip into the emergency reserve.",
+  [HOLD.Emergency]: "Emergency. One yes from anyone else pays it at once.",
 };
 const STATUS = ["Waiting for the family", "Paid", "Declined", "Cancelled"];
 
@@ -33,11 +36,13 @@ export function BillCard({
   busy: boolean;
 }) {
   const held = bill.status === BILL.Held;
-  const needed = pot.config.approvalsNeeded;
+  const emergency = bill.reason === HOLD.Emergency;
+  // An emergency pays on the first yes from anyone but the person who raised it.
+  const needed = emergency ? 1 : pot.config.approvalsNeeded;
   const canDecide =
     held &&
     me &&
-    me.role !== ROLE.Parent &&
+    (emergency || me.role !== ROLE.Parent) &&
     me.addr !== bill.requester &&
     me.addr !== bill.to &&
     !bill.approvals.includes(me.addr);
@@ -83,10 +88,13 @@ export function BillCard({
     });
 
   return (
-    <article className={`bill stack ${held ? "held" : ""}`} aria-labelledby={`bill-${bill.id}`}>
+    <article
+      className={`bill stack ${held ? "held" : ""} ${held && emergency ? "urgent" : ""}`}
+      aria-labelledby={`bill-${bill.id}`}
+    >
       <div className="spread">
         <span className={`tag ${["held", "paid", "declined", "cancelled"][bill.status]}`}>
-          {STATUS[bill.status]}
+          {held && emergency ? "Emergency" : STATUS[bill.status]}
         </span>
         <span className="muted small">
           Bill {bill.id} · {ago(bill.createdAt)}

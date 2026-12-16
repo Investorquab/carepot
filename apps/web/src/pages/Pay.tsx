@@ -17,6 +17,8 @@ const HELD_WHY: Record<number, string> = {
   1: "It's more than you can pay alone today.",
   2: "It's more than you can pay alone this month.",
   3: "It pays a family member.",
+  4: "The family hasn't trusted this payee yet.",
+  5: "It would dip into the emergency reserve.",
 };
 
 export function Pay({ id }: { id: string }) {
@@ -162,7 +164,9 @@ export function Pay({ id }: { id: string }) {
               </label>
               {to && !validTo && <p className="note error">That doesn't look like a Stellar address.</p>}
               <p className="small muted">
-                Someone new is fine. Payments to new people still follow your limits.
+                {p.payees
+                  ? "Someone new is fine. The first payment to them waits for the family, until the family votes to trust them."
+                  : "Someone new is fine. Payments to new people still follow your limits."}
               </p>
             </>
           )}

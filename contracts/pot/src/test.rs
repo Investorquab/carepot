@@ -22,6 +22,8 @@ struct Family {
     dayo: Address,
     mama: Address,
     pharmacy: Address,
+    /// Not trusted yet: payments to it always wait for the family.
+    clinic: Address,
 }
 
 fn s(env: &Env, v: &str) -> String {
@@ -54,6 +56,14 @@ fn cfg(env: &Env, approvals: u32) -> Config {
         day_secs: DAY,
         period_secs: MONTH,
         approvals_needed: approvals,
+        reserve: 0,
+    }
+}
+
+fn payee(env: &Env, addr: &Address, name: &str) -> Payee {
+    Payee {
+        addr: addr.clone(),
+        name: s(env, name),
     }
 }
 
@@ -73,6 +83,7 @@ fn setup_with(approvals: u32) -> Family {
     let dayo = Address::generate(&env);
     let mama = Address::generate(&env);
     let pharmacy = Address::generate(&env);
+    let clinic = Address::generate(&env);
 
     let members = vec![
         &env,
@@ -82,7 +93,8 @@ fn setup_with(approvals: u32) -> Family {
         member(&env, &dayo, "Dayo", Role::Carer, 1, 100, 500),
         member(&env, &mama, "Mama", Role::Parent, 0, 50, 300),
     ];
-    let id = env.register(Pot, (sac.address(), cfg(&env, approvals), members));
+    let payees = vec![&env, payee(&env, &pharmacy, "Oja Pharmacy")];
+    let id = env.register(Pot, (sac.address(), cfg(&env, approvals), members, payees));
     let pot = PotClient::new(&env, &id);
 
     for who in [&tunde, &bisi, &kemi] {
@@ -98,6 +110,7 @@ fn setup_with(approvals: u32) -> Family {
         dayo,
         mama,
         pharmacy,
+        clinic,
     }
 }
 
@@ -147,7 +160,8 @@ fn try_create(
     let env2 = env.clone();
     let token2 = token.clone();
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-        env2.register(Pot, (token2, config, members));
+        let none: soroban_sdk::Vec<Payee> = soroban_sdk::Vec::new(&env2);
+        env2.register(Pot, (token2, config, members, none));
     }))
     .is_ok()
 }
@@ -220,6 +234,7 @@ fn creation_rejects_bad_families() {
         day_secs: DAY,
         period_secs: DAY - 1,
         approvals_needed: 1,
+        reserve: 0,
     };
     assert!(!try_create(&env, &token, bad_period, ok));
 }
@@ -318,13 +333,13 @@ fn the_exact_limit_pays_and_one_more_is_held() {
 #[test]
 fn over_limit_bill_waits_for_a_sibling_then_pays() {
     let f = funded();
-    let hospital = Address::generate(&f.env);
+    let hospital = f.pharmacy.clone(); // trusted, so only the limit holds it
     let out = f.pot.pay(
         &f.dayo,
         &hospital,
         &180,
         &symbol_short!("hospital"),
-        &s(&f.env, "LUTH admission"),
+        &s(&f.env, "Admission deposit"),
         &None,
     );
     assert_eq!(out.status, BillStatus::Held);
@@ -596,4 +611,207 @@ fn rules_need_real_signatures() {
     assert!(f.pot.try_approve(&f.kemi, &held.bill_id).is_ok());
     assert!(f.pot.try_contribute(&f.tunde, &10).is_ok());
     assert_eq!(f.token.balance(&f.pharmacy), 410);
+}
+
+// ------------------------------------------------------------- trusted payees
+
+#[test]
+fn new_payees_always_wait_for_the_family() {
+    let f = funded();
+    // Small and within Mama's limits, but the clinic isn't trusted yet.
+    let out = pay(&f, &f.mama, &f.clinic, 5);
+    assert_eq!(out.status, BillStatus::Held);
+    assert_eq!(out.reason, HoldReason::NewPayee);
+    assert_eq!(f.token.balance(&f.clinic), 0);
+    // The family can still approve that one bill.
+    f.pot.approve(&f.tunde, &out.bill_id);
+    assert_eq!(f.token.balance(&f.clinic), 5);
+}
+
+#[test]
+fn trusting_a_payee_takes_a_family_majority() {
+    let f = funded();
+    // Four voters (three siblings and the carer): a majority is three.
+    let change = Change::TrustPayee(f.clinic.clone(), s(&f.env, "Ring Road Clinic"));
+    let id = f.pot.propose(&f.mama, &change);
+    // Mama can ask but doesn't vote.
+    assert!(f.pot.try_vote(&f.mama, &id, &true).is_err());
+    assert_eq!(f.pot.vote(&f.tunde, &id, &true), ProposalStatus::Open);
+    assert_eq!(f.pot.vote(&f.bisi, &id, &true), ProposalStatus::Open);
+    assert!(f.pot.try_vote(&f.bisi, &id, &true).is_err());
+    assert_eq!(f.pot.vote(&f.kemi, &id, &true), ProposalStatus::Passed);
+    assert_eq!(f.pot.info().payees.len(), 2);
+    // Now within her limits, it pays at once.
+    let out = pay(&f, &f.mama, &f.clinic, 5);
+    assert_eq!(out.status, BillStatus::Paid);
+    // A finished vote takes no more votes.
+    assert!(f.pot.try_vote(&f.dayo, &id, &true).is_err());
+}
+
+#[test]
+fn a_majority_against_rejects_the_change() {
+    let f = funded();
+    let id = f
+        .pot
+        .propose(&f.dayo, &Change::SetLimits(f.dayo.clone(), 1_000, 5_000));
+    assert_eq!(f.pot.proposal(&id).yes.len(), 1); // the carer's own yes
+    f.pot.vote(&f.tunde, &id, &false);
+    f.pot.vote(&f.bisi, &id, &false);
+    assert_eq!(f.pot.vote(&f.kemi, &id, &false), ProposalStatus::Rejected);
+    let dayo = f.pot.info().members.get(3).unwrap();
+    assert_eq!((dayo.day_limit, dayo.period_limit), (100, 500));
+}
+
+#[test]
+fn votes_close_after_a_week() {
+    let f = funded();
+    let id = f.pot.propose(&f.tunde, &Change::SetReserve(200));
+    f.env.ledger().with_mut(|l| l.timestamp += 7 * DAY + 1);
+    assert!(f.pot.try_vote(&f.bisi, &id, &true).is_err());
+    assert_eq!(f.pot.info().config.reserve, 0);
+}
+
+#[test]
+fn rule_changes_apply_when_passed() {
+    let f = funded();
+    let pass = |c: Change| {
+        let id = f.pot.propose(&f.tunde, &c);
+        f.pot.vote(&f.bisi, &id, &true);
+        assert_eq!(f.pot.vote(&f.kemi, &id, &true), ProposalStatus::Passed);
+    };
+    pass(Change::SetLimits(f.mama.clone(), 80, 400));
+    pass(Change::SetWeight(f.kemi.clone(), 3));
+    pass(Change::SetApprovals(2));
+    pass(Change::RemovePayee(f.pharmacy.clone()));
+    let aunt = Address::generate(&f.env);
+    pass(Change::AddMember(member(
+        &f.env,
+        &aunt,
+        "Aunt Funmi",
+        Role::Sibling,
+        1,
+        0,
+        0,
+    )));
+    let info = f.pot.info();
+    let mama = info.members.get(4).unwrap();
+    assert_eq!((mama.day_limit, mama.period_limit), (80, 400));
+    assert_eq!(info.members.get(2).unwrap().weight, 3);
+    assert_eq!(info.config.approvals_needed, 2);
+    assert_eq!(info.payees.len(), 0);
+    // A new member gets the next deposit id; ids are never reused.
+    assert_eq!(info.members.get(5).unwrap().mux_id, 6);
+    pass(Change::RemoveMember(aunt.clone()));
+    assert_eq!(f.pot.info().members.len(), 5);
+}
+
+#[test]
+fn impossible_changes_are_refused_up_front() {
+    let f = funded();
+    let bad = [
+        Change::SetLimits(f.mama.clone(), 500, 100),
+        Change::SetLimits(f.tunde.clone(), 10, 10), // siblings don't spend
+        Change::SetWeight(f.tunde.clone(), 0),
+        Change::TrustPayee(f.pharmacy.clone(), s(&f.env, "again")),
+        Change::TrustPayee(f.kemi.clone(), s(&f.env, "a member")),
+        Change::RemovePayee(f.clinic.clone()),
+        Change::SetReserve(-1),
+        Change::SetApprovals(0),
+        Change::SetApprovals(4), // four voters: one asks, three left
+        Change::RemoveMember(f.mama.clone()),
+    ];
+    for c in bad.iter() {
+        assert!(f.pot.try_propose(&f.tunde, c).is_err(), "{c:?}");
+    }
+    let stranger = Address::generate(&f.env);
+    assert!(f
+        .pot
+        .try_propose(&stranger, &Change::SetReserve(1))
+        .is_err());
+}
+
+// ---------------------------------------------------------- reserve and emergency
+
+#[test]
+fn everyday_spending_cannot_touch_the_reserve() {
+    let f = funded(); // 2,000 in the pot
+    let id = f.pot.propose(&f.tunde, &Change::SetReserve(1_980));
+    f.pot.vote(&f.bisi, &id, &true);
+    f.pot.vote(&f.kemi, &id, &true);
+    assert_eq!(pay(&f, &f.mama, &f.pharmacy, 20).status, BillStatus::Paid);
+    // One more would dip below the floor, so it waits for the family.
+    let out = pay(&f, &f.mama, &f.pharmacy, 1);
+    assert_eq!(out.reason, HoldReason::UsesReserve);
+    f.pot.approve(&f.kemi, &out.bill_id);
+    assert_eq!(f.pot.balance(), 1_979);
+}
+
+#[test]
+fn an_emergency_pays_on_the_first_approval() {
+    let f = setup_with(2); // normally two approvals
+    f.pot.contribute(&f.tunde, &1_000);
+    let note = s(&f.env, "Admission deposit");
+    let out = f.pot.emergency(&f.mama, &f.clinic, &900, &note);
+    assert_eq!(out.reason, HoldReason::Emergency);
+    let bill = f.pot.bill(&out.bill_id);
+    assert_eq!(bill.category, symbol_short!("hospital"));
+    assert_eq!(f.pot.approve(&f.bisi, &out.bill_id), BillStatus::Paid);
+    assert_eq!(f.token.balance(&f.clinic), 900);
+    // Not to a family member, and not more than the pot holds.
+    assert!(f.pot.try_emergency(&f.mama, &f.dayo, &10, &note).is_err());
+    assert!(f
+        .pot
+        .try_emergency(&f.mama, &f.clinic, &5_000, &note)
+        .is_err());
+}
+
+// --------------------------------------------------------------------- care
+
+#[test]
+fn care_is_logged_by_the_person_who_gave_it() {
+    let f = setup();
+    let note = s(&f.env, "Took Mama to the clinic");
+    f.pot.log_care(&f.dayo, &symbol_short!("trip"), &180, &note);
+    f.pot
+        .log_care(&f.dayo, &symbol_short!("night"), &600, &s(&f.env, ""));
+    assert_eq!(f.pot.care(&f.dayo, &0), 780);
+    f.env.ledger().with_mut(|l| l.timestamp += MONTH);
+    f.pot
+        .log_care(&f.dayo, &symbol_short!("visit"), &60, &s(&f.env, ""));
+    assert_eq!(f.pot.care(&f.dayo, &1), 60);
+    assert_eq!(f.pot.care_total(&f.dayo), 840);
+    // The parent receives care; she doesn't log it. Nonsense entries are refused.
+    assert!(f
+        .pot
+        .try_log_care(&f.mama, &symbol_short!("visit"), &60, &note)
+        .is_err());
+    assert!(f
+        .pot
+        .try_log_care(&f.dayo, &symbol_short!("party"), &60, &note)
+        .is_err());
+    assert!(f
+        .pot
+        .try_log_care(&f.dayo, &symbol_short!("visit"), &0, &note)
+        .is_err());
+    assert!(f
+        .pot
+        .try_log_care(&f.dayo, &symbol_short!("visit"), &1_441, &note)
+        .is_err());
+}
+
+#[test]
+fn votes_and_care_need_real_signatures() {
+    let f = funded();
+    let id = f.pot.propose(&f.tunde, &Change::SetReserve(100));
+    f.env.set_auths(&[]);
+    assert!(f.pot.try_vote(&f.bisi, &id, &true).is_err());
+    assert!(f.pot.try_propose(&f.bisi, &Change::SetReserve(5)).is_err());
+    assert!(f
+        .pot
+        .try_log_care(&f.dayo, &symbol_short!("visit"), &30, &s(&f.env, ""))
+        .is_err());
+    assert!(f
+        .pot
+        .try_emergency(&f.mama, &f.clinic, &10, &s(&f.env, ""))
+        .is_err());
 }

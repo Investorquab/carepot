@@ -107,8 +107,19 @@ const deployed = await (
   await Client.deploy(
     {
       token: USDC_SAC,
-      config: { name: "Adeyemi family", day_secs: 86_400n, period_secs: 2_592_000n, approvals_needed: 1 },
+      config: {
+        name: "Adeyemi family",
+        day_secs: 86_400n,
+        period_secs: 2_592_000n,
+        approvals_needed: 1,
+        reserve: U("30"),
+      },
       members,
+      // Trusted from the start; Ade's taxi is new, so the family votes on it.
+      payees: (["pharmacy", "clinic", "market", "power"] as const).map((k) => ({
+        addr: payees[k].kp.publicKey(),
+        name: payees[k].name,
+      })),
     },
     { ...opts(deployer), wasmHash },
   )
@@ -186,18 +197,45 @@ const pay = async (kp: Keypair, who: string, to: Payee, amount: string, category
       receipt: undefined,
     }),
   );
-  return BigInt((r.result as { bill_id: bigint }).bill_id);
+  const o = r.result as { bill_id: bigint; status: number; reason: number };
+  log(
+    `  -> bill ${o.bill_id}: ${["held", "paid"][o.status] ?? o.status}${o.reason ? ` (reason ${o.reason})` : ""}`,
+  );
+  return BigInt(o.bill_id);
 };
 const approve = (kp: Keypair, name: string, id: bigint) =>
   sent(`${name} approves bill ${id}`, as(kp).approve({ approver: kp.publicKey(), bill_id: id }));
 const { tunde, bisi, kemi, dayo, mama } = people;
+
+const care = (kind: string, minutes: number, note: string) =>
+  sent(
+    `Dayo logs ${minutes} min of care (${note})`,
+    as(dayo).log_care({ by: dayo.publicKey(), kind, minutes, note }),
+  );
+const vote = (kp: Keypair, name: string, id: bigint) =>
+  sent(`${name} votes yes on proposal ${id}`, as(kp).vote({ by: kp.publicKey(), id, yes: true }));
 
 await toW(tunde, "Tunde", 1, "60");
 await toW(bisi, "Bisi", 2, "50");
 await give(kemi, "Kemi", "30");
 await pay(mama, "Mama", "pharmacy", "9", "medicine", "Blood pressure tablets, one month");
 await pay(mama, "Mama", "market", "12", "food", "Foodstuff for the week");
-await pay(dayo, "Dayo", "taxi", "4", "transport", "Taxi to the clinic with Mama");
+// The taxi isn't trusted yet, so even a small fare waits for the family.
+const firstRide = await pay(dayo, "Dayo", "taxi", "4", "transport", "Taxi to the clinic with Mama");
+await approve(tunde, "Tunde", firstRide);
+const trustTaxi = (
+  await sent(
+    "Mama asks the family to trust Ade's taxi",
+    as(mama).propose({
+      by: mama.publicKey(),
+      change: { tag: "TrustPayee", values: [payees.taxi.kp.publicKey(), payees.taxi.name] },
+    }),
+  )
+).result as bigint;
+await vote(tunde, "Tunde", trustTaxi);
+await vote(bisi, "Bisi", trustTaxi);
+await vote(kemi, "Kemi", trustTaxi);
+await care("trip", 180, "Took Mama to the clinic");
 await give(tunde, "Tunde", "40");
 const checkUp = await pay(mama, "Mama", "clinic", "45", "hospital", "Check-up and blood tests");
 await approve(tunde, "Tunde", checkUp);
@@ -207,21 +245,46 @@ await pay(dayo, "Dayo", "pharmacy", "7", "medicine", "Glucose test strips");
 await pay(mama, "Mama", "power", "8", "bills", "Prepaid power token");
 const generator = await pay(mama, "Mama", "power", "30", "bills", "Generator repair");
 await approve(bisi, "Bisi", generator);
+await care("night", 600, "Stayed with Mama after her fever");
 await give(bisi, "Bisi", "40");
 const tank = await pay(dayo, "Dayo", "power", "25", "bills", "Water tank cleaning");
 await approve(tunde, "Tunde", tank);
 const phone = await pay(dayo, "Dayo", "market", "50", "other", "New phone");
 await sent(`Kemi declines bill ${phone}`, as(kemi).decline({ by: kemi.publicKey(), bill_id: phone }));
-const physio = await pay(mama, "Mama", "clinic", "48", "hospital", "Physiotherapy, four sessions");
-await approve(kemi, "Kemi", physio);
+const admission = (
+  await sent(
+    "Mama raises an emergency: admission deposit at the clinic",
+    as(mama).emergency({
+      requester: mama.publicKey(),
+      to: payees.clinic.kp.publicKey(),
+      amount: U("60"),
+      note: "Admission deposit, high blood pressure",
+    }),
+  )
+).result as { bill_id: bigint };
+await approve(bisi, "Bisi", BigInt(admission.bill_id));
+await care("errand", 90, "Market run and cooking");
 await pay(dayo, "Dayo", "market", "3", "food", "Fruit and water");
 const fees = await pay(mama, "Mama", "market", "20", "school", "School books for Tolu");
 await sent(`Mama cancels bill ${fees}`, as(mama).cancel({ by: mama.publicKey(), bill_id: fees }));
 await pay(mama, "Mama", "pharmacy", "4", "medicine", "Eye drops");
+// Left open for visitors: two of the three yes votes needed.
+const raise = (
+  await sent(
+    "Tunde asks to raise Mama's daily limit to 50",
+    as(tunde).propose({
+      by: tunde.publicKey(),
+      change: { tag: "SetLimits", values: [mama.publicKey(), U("50"), U("250")] },
+    }),
+  )
+).result as bigint;
+await vote(bisi, "Bisi", raise);
 await pay(mama, "Mama", "clinic", "35", "hospital", "Dental check-up");
 
 const balance = (await as(tunde).balance()).result;
-log(`done: ${txs.length} transactions; pot balance ${Number(balance) / 1e7} USDC; one bill left waiting`);
+log(
+  `done: ${txs.length} transactions; pot balance ${Number(balance) / 1e7} USDC; one bill and one vote left open`,
+);
 mkdirSync(dirname(EVIDENCE), { recursive: true });
 writeFileSync(
   EVIDENCE,

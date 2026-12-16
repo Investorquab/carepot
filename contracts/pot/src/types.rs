@@ -14,7 +14,7 @@ pub enum Role {
     Carer = 2,
 }
 
-/// Fixed when the pot is created.
+/// Set when the pot is created; changed only by a family vote.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
@@ -26,6 +26,18 @@ pub struct Config {
     pub period_secs: u64,
     /// Approvals a held bill needs from siblings other than the person who asked.
     pub approvals_needed: u32,
+    /// A floor the pot keeps for emergencies. Everyday payments that would
+    /// dip below it wait for the family; an approved bill may use it.
+    pub reserve: i128,
+}
+
+/// Someone the family has agreed to pay: the pharmacy, the clinic, the landlord.
+/// Payments to anyone else always wait for the family.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Payee {
+    pub addr: Address,
+    pub name: String,
 }
 
 /// One person as given at creation.
@@ -82,6 +94,12 @@ pub enum HoldReason {
     OverPeriodLimit = 2,
     /// Payments to a member's own address always need the family.
     ToMember = 3,
+    /// Payments to someone the family hasn't trusted yet always need the family.
+    NewPayee = 4,
+    /// Paying it now would dip into the emergency reserve.
+    UsesReserve = 5,
+    /// An emergency: the first approval pays it, and it may use the reserve.
+    Emergency = 6,
 }
 
 /// Every payment out of the pot, paid at once or held.
@@ -120,7 +138,9 @@ pub struct PotInfo {
     pub token: Address,
     pub started_at: u64,
     pub members: Vec<Member>,
+    pub payees: Vec<Payee>,
     pub next_bill_id: u64,
+    pub next_proposal_id: u64,
 }
 
 /// What a spender can still pay alone right now.
@@ -131,6 +151,48 @@ pub struct Allowance {
     pub period_left: i128,
     pub day: u64,
     pub period: u64,
+}
+
+/// A rule change the family votes on. Nobody can make one alone.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Change {
+    /// A spender's daily and monthly limits.
+    SetLimits(Address, i128, i128),
+    /// A sibling's agreed share weight.
+    SetWeight(Address, u32),
+    TrustPayee(Address, String),
+    RemovePayee(Address),
+    SetReserve(i128),
+    SetApprovals(u32),
+    AddMember(MemberInput),
+    RemoveMember(Address),
+}
+
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum ProposalStatus {
+    Open = 0,
+    /// A majority said yes; the change is in force.
+    Passed = 1,
+    /// A majority said no.
+    Rejected = 2,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Proposal {
+    pub id: u64,
+    pub by: Address,
+    pub change: Change,
+    pub yes: Vec<Address>,
+    pub no: Vec<Address>,
+    pub status: ProposalStatus,
+    pub created_at: u64,
+    /// Votes are accepted until this time.
+    pub closes_at: u64,
+    pub settled_at: u64,
 }
 
 #[contracttype]
@@ -155,4 +217,11 @@ pub enum DataKey {
     /// In-app contributions by member and period.
     Given(Address, u64),
     GivenTotal(Address),
+    Payees,
+    NextMux,
+    NextProposal,
+    Proposal(u64),
+    /// Minutes of care by member and period, and in all.
+    CareGiven(Address, u64),
+    CareTotal(Address),
 }

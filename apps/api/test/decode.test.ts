@@ -1,3 +1,4 @@
+import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { activityFromEvent } from "../src/decode.js";
 import { member, potEvents, potInfo, U } from "./helpers.js";
@@ -57,5 +58,61 @@ describe("activityFromEvent on real pot events", () => {
     expect(
       activityFromEvent(deposit, "CBZZTKYF6Q44FWQ24ZU7KFXADDSM7XSJH7E7RDYV3GGFKZOUD6NZOWBN", potInfo.token),
     ).toBeNull();
+  });
+});
+
+describe("activityFromEvent on vote and care events", () => {
+  const b64 = (v: xdr.ScVal) => v.toXDR("base64");
+  const sym = (s: string) => xdr.ScVal.scvSymbol(s);
+  const addr = (a: string) => nativeToScVal(a, { type: "address" });
+  const u64 = (n: number) => nativeToScVal(n, { type: "u64" });
+  const map = (o: Record<string, xdr.ScVal>) =>
+    xdr.ScVal.scvMap(Object.entries(o).map(([key, val]) => new xdr.ScMapEntry({ key: sym(key), val })));
+  const first = potEvents[6];
+  if (!first) throw new Error("fixture");
+  const decodeOne = (topic: xdr.ScVal[], value: xdr.ScVal) =>
+    activityFromEvent(
+      { ...first, contractId: potInfo.id, topic: topic.map(b64), value: b64(value) },
+      potInfo.id,
+      potInfo.token,
+    );
+  const dayo = member("Dayo");
+
+  it("reads a care entry with its note", () => {
+    const a = decodeOne(
+      [sym("care"), addr(dayo)],
+      map({
+        kind: sym("night"),
+        minutes: xdr.ScVal.scvU32(600),
+        note: xdr.ScVal.scvString("Stayed with Mama"),
+        period: u64(0),
+      }),
+    );
+    expect(a).toMatchObject({
+      kind: "care",
+      actor: dayo,
+      amount: 600n,
+      category: "night",
+      note: "Stayed with Mama",
+    });
+  });
+
+  it("reads proposals, votes and decisions", () => {
+    expect(decodeOne([sym("proposed"), u64(3), addr(dayo)], map({ kind: sym("trust") }))).toMatchObject({
+      kind: "proposed",
+      actor: dayo,
+      billId: 3n,
+      category: "trust",
+    });
+    expect(
+      decodeOne([sym("voted"), u64(3), addr(dayo)], map({ yes: xdr.ScVal.scvBool(false) })),
+    ).toMatchObject({
+      kind: "voted",
+      billId: 3n,
+      detail: false,
+    });
+    expect(
+      decodeOne([sym("decided"), u64(3)], map({ kind: sym("trust"), passed: xdr.ScVal.scvBool(true) })),
+    ).toMatchObject({ kind: "decided", actor: "", billId: 3n, category: "trust", detail: true });
   });
 });

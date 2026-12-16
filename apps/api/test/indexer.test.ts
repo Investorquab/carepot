@@ -1,3 +1,4 @@
+import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { Store } from "../src/db.js";
 import { type ChainReader, pollOnce, registerPot } from "../src/indexer.js";
@@ -54,5 +55,30 @@ describe("indexer when it falls behind", () => {
     await registerPot(s, chain, potInfo.id, ["aa"], 1);
     expect(await pollOnce(s, chain)).toBe(0);
     expect(s.pots()[0]?.nextLedger).toBe(6264200);
+  });
+});
+
+describe("indexer after a family vote", () => {
+  it("reads the pot's rules again when a change passes", async () => {
+    const s = new Store();
+    const chain = fakeChain(100);
+    await registerPot(s, chain, potInfo.id, ["aa"], 6264111);
+    const decided = {
+      ...(potEvents[6] as (typeof potEvents)[number]),
+      id: "decided-1",
+      topic: [xdr.ScVal.scvSymbol("decided"), nativeToScVal(1, { type: "u64" })].map((v) =>
+        v.toXDR("base64"),
+      ),
+      value: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("kind"), val: xdr.ScVal.scvSymbol("trust") }),
+        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("passed"), val: xdr.ScVal.scvBool(true) }),
+      ]).toXDR("base64"),
+    };
+    const trusted = { ...potInfo, payees: [{ addr: "GPHARMACY", name: "Oja Pharmacy" }] };
+    chain.potInfo = async () => trusted;
+    chain.events = async () => ({ events: [decided], latestLedger: 6264200, cursor: undefined });
+    await pollOnce(s, chain);
+    expect(s.pots()[0]?.payees).toEqual(trusted.payees);
+    expect(s.pots()[0]?.nextLedger).toBeGreaterThanOrEqual(6264111);
   });
 });

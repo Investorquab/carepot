@@ -459,6 +459,40 @@ fieldset.chips {
   font-size: 32px;
   font-weight: 800;
 }
+.bill.urgent {
+  border-color: var(--held);
+  background: var(--held-soft);
+}
+.bill .lead {
+  font-size: 19px;
+  font-weight: 700;
+}
+.btn.urgent {
+  background: var(--held);
+  border-color: var(--held);
+  color: #fff;
+}
+.trusted {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.trusted li {
+  border: 1.5px solid var(--indigo);
+  border-radius: 999px;
+  padding: 2px var(--s3);
+  font-weight: 700;
+}
+.vote-note {
+  display: block;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--indigo);
+  border-left: 4px solid var(--ochre);
+}
 .bill-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1047,4 +1081,12 @@ details p {
 }
 .landing .proof h2 {
   font-size: 14px;
+}
+
+.row.actions {
+  flex-wrap: wrap;
+}
+.row.actions .btn {
+  white-space: nowrap;
+  padding: 0 var(--s4);
 }

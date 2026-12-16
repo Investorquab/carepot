@@ -240,6 +240,17 @@ export function Landing() {
                   Money leaves only by a payment within limits or an approved bill. There is no withdraw.
                 </li>
                 <li>Money added in the app is recorded against the sibling who added it.</li>
+                <li>The first payment to someone new waits for the family, until a vote trusts them.</li>
+                <li>
+                  A reserve stays in the pot for emergencies. An emergency pays on one yes from anyone else.
+                </li>
+                <li>
+                  Limits, trusted payees and the reserve change only by a family vote: a majority of the
+                  siblings and carers, open for a week.
+                </li>
+                <li>
+                  Hours of care are logged by the person who gave them, on the same ledger as the money.
+                </li>
               </ul>
             </div>
             <div className="card stack">
@@ -252,9 +263,6 @@ export function Landing() {
                 </li>
                 <li>Payee names, taken from the note on each bill.</li>
               </ul>
-              <p className="small muted">
-                Planned next: trusted payees, a reserve for emergencies, and family votes to change the rules.
-              </p>
             </div>
           </div>
         </section>

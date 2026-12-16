@@ -27,4 +27,13 @@ pub enum Error {
     NotRequester = 29,
     PayToPot = 30,
     CannotSpend = 31,
+    PayeeExists = 32,
+    PayeeNotFound = 33,
+    TooManyPayees = 34,
+    ProposalNotFound = 35,
+    ProposalClosed = 36,
+    AlreadyVoted = 37,
+    NotVoter = 38,
+    BadChange = 39,
+    BadCare = 40,
 }

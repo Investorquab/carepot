@@ -1,4 +1,4 @@
-use soroban_sdk::{contractevent, Address, Symbol};
+use soroban_sdk::{contractevent, Address, String, Symbol};
 
 /// A member paid into the pot through the app (credited on chain).
 /// Deposits to a member's W address appear as token transfer events instead.
@@ -65,4 +65,47 @@ pub struct Cancelled {
     pub bill_id: u64,
     #[topic]
     pub by: Address,
+}
+
+/// Care given in kind, logged by the person who gave it.
+#[contractevent(topics = ["care"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CareLogged {
+    #[topic]
+    pub by: Address,
+    pub kind: Symbol,
+    pub minutes: u32,
+    pub note: String,
+    pub period: u64,
+}
+
+/// Someone asked the family to change a rule.
+#[contractevent(topics = ["proposed"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Proposed {
+    #[topic]
+    pub id: u64,
+    #[topic]
+    pub by: Address,
+    pub kind: Symbol,
+}
+
+#[contractevent(topics = ["voted"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Voted {
+    #[topic]
+    pub id: u64,
+    #[topic]
+    pub by: Address,
+    pub yes: bool,
+}
+
+/// A vote finished: `passed` true means the change is now in force.
+#[contractevent(topics = ["decided"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Decided {
+    #[topic]
+    pub id: u64,
+    pub kind: Symbol,
+    pub passed: bool,
 }

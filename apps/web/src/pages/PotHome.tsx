@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { BillCard } from "../components/BillCard";
+import { CareCard } from "../components/CareCard";
 import { Feed } from "../components/Feed";
 import { KoloPanel } from "../components/KoloPanel";
 import { Loading, Problem, Shell } from "../components/Shell";
-import { BILL, ROLE } from "../lib/api";
-import { namer, siblings, useMember, usePot, useRefresh, viewerCurrency } from "../lib/hooks";
+import { BILL, ROLE, VOTE } from "../lib/api";
+import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
 import { show } from "../lib/money";
 import { useSession } from "../lib/session";
 import { ParentHome } from "./ParentHome";
@@ -14,6 +15,7 @@ import { rememberPot } from "./recent";
 
 export function PotHome({ id }: { id: string }) {
   const { pot, ledger, bills, rates } = usePot(id);
+  const proposals = useProposals(id);
   const me = useMember(pot.data);
   const { me: wallet, ready } = useSession();
   const refresh = useRefresh(id);
@@ -45,6 +47,15 @@ export function PotHome({ id }: { id: string }) {
   const held = (bills.data ?? []).filter((b) => b.status === BILL.Held);
   const share = p.shares.find((s) => s.addr === me?.addr);
   const isCarer = me?.role === ROLE.Carer;
+  const nowS = Date.now() / 1000;
+  const myVotes = (proposals.data ?? []).filter(
+    (x) =>
+      x.status === VOTE.Open &&
+      x.closesAt > nowS &&
+      !!me &&
+      !x.yes.includes(me.addr) &&
+      !x.no.includes(me.addr),
+  );
 
   return (
     <Shell potId={id} potName={p.name}>
@@ -62,7 +73,7 @@ export function PotHome({ id }: { id: string }) {
               <p className="muted small num">{show(p.totals.balance, "USD", r)} in USDC</p>
             )}
           </div>
-          <div className="row">
+          <div className="row actions">
             {me && me.role === ROLE.Sibling && (
               <Link href={`/pot/${id}/add`} className="btn clay">
                 Add money
@@ -71,6 +82,16 @@ export function PotHome({ id }: { id: string }) {
             {isCarer && (
               <Link href={`/pot/${id}/pay`} className="btn clay">
                 Pay a bill
+              </Link>
+            )}
+            {me && (
+              <Link href={`/pot/${id}/care`} className="btn secondary">
+                Log care
+              </Link>
+            )}
+            {me && (
+              <Link href={`/pot/${id}/emergency`} className="btn urgent">
+                Emergency
               </Link>
             )}
           </div>
@@ -83,6 +104,14 @@ export function PotHome({ id }: { id: string }) {
               : "You're looking at this pot without signing in."}{" "}
             {!wallet && <Link href="/me">Sign in with your passkey</Link>}
           </div>
+        )}
+
+        {myVotes.length > 0 && (
+          <Link href={`/pot/${id}/rules`} className="note vote-note">
+            {myVotes.length === 1
+              ? "The family is voting on a rule change. Have your say."
+              : `${myVotes.length} rule changes are waiting for your vote.`}
+          </Link>
         )}
 
         {held.length > 0 && (
@@ -123,6 +152,7 @@ export function PotHome({ id }: { id: string }) {
                 </Link>
               </section>
             )}
+            <CareCard pot={p} />
           </div>
           <section className="card stack" aria-labelledby="feed-h">
             <div className="spread">
@@ -140,7 +170,8 @@ export function PotHome({ id }: { id: string }) {
           <p className="muted small">
             {siblings(p).length} siblings share the cost. A bill over someone's limit needs{" "}
             {p.config.approvalsNeeded} {p.config.approvalsNeeded === 1 ? "sibling" : "siblings"} other than
-            the one asking to approve it. Nobody can change these rules alone.
+            the one asking to approve it. Nobody can change these rules alone.{" "}
+            <Link href={`/pot/${id}/rules`}>See the rules and votes</Link>
           </p>
           <ul className="legend">
             {p.members.map((m) => (

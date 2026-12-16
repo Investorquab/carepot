@@ -78,6 +78,9 @@ describe("Store", () => {
       payments: 2,
       held: 1,
       approvals: 1,
+      emergencies: 0,
+      careEntries: 0,
+      rulesChanged: 0,
       sponsored: 1,
     });
   });

@@ -38,7 +38,9 @@ export function rpcChain(server: rpc.Server, rpcUrl: string, passphrase: string)
           daySecs: Number(i.config.day_secs),
           periodSecs: Number(i.config.period_secs),
           approvalsNeeded: i.config.approvals_needed,
+          reserve: i.config.reserve.toString(),
         },
+        payees: i.payees.map((p) => ({ addr: p.addr, name: p.name })),
         startedAt: Number(i.started_at),
       };
     },
@@ -105,6 +107,10 @@ export async function pollOnce(store: Store, chain: ChainReader, pageSize = 100)
         return a ? [a] : [];
       });
       added += store.insert(rows);
+      // A passed vote changes the pot's rules (limits, payees, members): read them again.
+      if (rows.some((r) => r.kind === "decided" && r.detail === true)) {
+        store.addPot(await chain.potInfo(pot.id), pot.nextLedger);
+      }
       if (res.events.length < pageSize || !res.cursor) {
         // Caught up. Next time start from the last ledger seen (repeats are ignored).
         const last = res.events.at(-1)?.ledger ?? res.latestLedger;

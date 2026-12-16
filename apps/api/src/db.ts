@@ -17,7 +17,9 @@ export interface PotRecord {
     dayLimit: string;
     periodLimit: string;
   }[];
-  config: { daySecs: number; periodSecs: number; approvalsNeeded: number };
+  config: { daySecs: number; periodSecs: number; approvalsNeeded: number; reserve?: string };
+  /** Payees the family trusts (pots made before trusted payees have none). */
+  payees?: { addr: string; name: string }[];
   startedAt: number;
 }
 
@@ -37,6 +39,7 @@ export interface LedgerRow {
   billId: number | null;
   category: string | null;
   detail: number | boolean | null;
+  note: string | null;
 }
 
 const SCHEMA = `
@@ -60,7 +63,8 @@ CREATE TABLE IF NOT EXISTS activity (
   amount TEXT,
   bill_id INTEGER,
   category TEXT,
-  detail TEXT
+  detail TEXT,
+  note TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_pot ON activity (pot, ledger, event_id);
 CREATE INDEX IF NOT EXISTS activity_tx ON activity (tx);
@@ -92,6 +96,9 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
+    // Databases made before care notes existed.
+    const cols = this.db.prepare("PRAGMA table_info(activity)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "note")) this.db.exec("ALTER TABLE activity ADD COLUMN note TEXT");
   }
 
   addPot(p: PotRecord, fromLedger: number): void {
@@ -123,8 +130,8 @@ export class Store {
   insert(rows: Activity[]): number {
     const st = this.db.prepare(
       `INSERT OR IGNORE INTO activity
-       (event_id, pot, ledger, at, tx, kind, actor, mux_id, to_addr, amount, bill_id, category, detail)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (event_id, pot, ledger, at, tx, kind, actor, mux_id, to_addr, amount, bill_id, category, detail, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let added = 0;
     this.db.exec("BEGIN");
@@ -144,6 +151,7 @@ export class Store {
           a.billId === null ? null : Number(a.billId),
           a.category,
           a.detail === null ? null : JSON.stringify(a.detail),
+          a.note ?? null,
         );
         added += Number(r.changes);
       }
@@ -197,6 +205,7 @@ export class Store {
         billId: r.bill_id === null ? null : Number(r.bill_id),
         category: (r.category as string | null) ?? null,
         detail: r.detail === null ? null : (JSON.parse(String(r.detail)) as number | boolean),
+        note: (r.note as string | null) ?? null,
       };
     });
   }
@@ -216,6 +225,9 @@ export class Store {
     inTotal: bigint;
     outTotal: bigint;
     byCategory: Map<string, bigint>;
+    /** Minutes of care logged, per member, all time and this month. */
+    care: Map<string, bigint>;
+    careThisPeriod: Map<string, bigint>;
   } {
     const given = new Map<string, bigint>();
     const givenThisPeriod = new Map<string, bigint>();
@@ -241,7 +253,28 @@ export class Store {
       if (Date.parse(r.at) >= periodStartMs) outThisPeriod += a;
       byCategory.set(r.category, (byCategory.get(r.category) ?? 0n) + a);
     }
-    return { given, givenThisPeriod, outThisPeriod, unattributed, inTotal, outTotal, byCategory };
+    const care = new Map<string, bigint>();
+    const careThisPeriod = new Map<string, bigint>();
+    const logged = this.db
+      .prepare("SELECT actor, amount, at FROM activity WHERE pot = ? AND kind = 'care'")
+      .all(potId) as { actor: string; amount: string; at: string }[];
+    for (const r of logged) {
+      const m = BigInt(r.amount);
+      care.set(r.actor, (care.get(r.actor) ?? 0n) + m);
+      if (Date.parse(r.at) >= periodStartMs)
+        careThisPeriod.set(r.actor, (careThisPeriod.get(r.actor) ?? 0n) + m);
+    }
+    return {
+      given,
+      givenThisPeriod,
+      outThisPeriod,
+      unattributed,
+      inTotal,
+      outTotal,
+      byCategory,
+      care,
+      careThisPeriod,
+    };
   }
 
   private deposits(potId: string): { member: string | null; amount: bigint; at: string }[] {
@@ -273,6 +306,9 @@ export class Store {
       payments: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'paid'"),
       held: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'held'"),
       approvals: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'approved'"),
+      emergencies: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'held' AND detail = '6'"),
+      careEntries: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'care'"),
+      rulesChanged: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'decided' AND detail = 'true'"),
       sponsored: one("SELECT COUNT(*) AS n FROM relayed WHERE ok = 1"),
     };
   }

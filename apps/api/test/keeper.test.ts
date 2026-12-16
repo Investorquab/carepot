@@ -39,6 +39,12 @@ describe("demo keeper", () => {
     expect(p.calls[0]).toMatchObject({ method: "pay", signer: "GM", to: "GK", category: "food" });
   });
 
+  it("has the carer log a visit with the food run", () => {
+    const withCarer = { ...demo, members: [...demo.members, { name: "Dayo", addr: "GD", role: 2 }] };
+    const p = planKeeper({ ...base, lastRoutine: "2026-12-15" }, withCarer);
+    expect(p.calls[1]).toMatchObject({ method: "log_care", signer: "GD", kind: "visit" });
+  });
+
   it("raises a held bill over Mama's day limit when none is waiting", () => {
     const p = planKeeper({ ...base, held: [] }, demo);
     expect(p.calls).toEqual([

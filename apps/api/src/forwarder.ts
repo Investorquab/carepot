@@ -8,7 +8,17 @@ import { Address, xdr } from "@stellar/stellar-sdk";
  *  - calling a family action on a pot this server indexes.
  * Everything else is refused, so the fee budget can't be spent on other contracts.
  */
-export const POT_FUNCTIONS = new Set(["contribute", "pay", "approve", "decline", "cancel"]);
+export const POT_FUNCTIONS = new Set([
+  "contribute",
+  "pay",
+  "approve",
+  "decline",
+  "cancel",
+  "emergency",
+  "log_care",
+  "propose",
+  "vote",
+]);
 const MAX_AUTH = 4;
 const MAX_FUNC_BYTES = 16 * 1024;
 

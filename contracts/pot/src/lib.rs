@@ -4,7 +4,9 @@
 //! One contract per family. Siblings pay in (through the app, or to their own
 //! W deposit address on this contract); the parent and the carer pay bills
 //! within limits fixed at creation; anything over a limit, or paid to a
-//! member's own address, is held until enough other siblings approve.
+//! member's own address or to someone the family hasn't trusted, is held until
+//! enough other siblings approve. An emergency needs one approval. Rules change
+//! only by a majority vote of the siblings and carers.
 //! There is no admin: nobody, including whoever deployed it, can move money
 //! outside these rules.
 
@@ -18,7 +20,9 @@ mod test;
 pub use error::Error;
 pub use types::*;
 
-use events::{Approved, Cancelled, Contributed, Declined, Held, Paid};
+use events::{
+    Approved, Cancelled, CareLogged, Contributed, Decided, Declined, Held, Paid, Proposed, Voted,
+};
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, symbol_short, token, Address, BytesN, Env, String,
     Symbol, Vec,
@@ -28,6 +32,11 @@ const MIN_MEMBERS: u32 = 2;
 const MAX_MEMBERS: u32 = 10;
 const MAX_TEXT: u32 = 140;
 const MAX_PAGE: u32 = 50;
+const MAX_PAYEES: u32 = 20;
+/// Votes stay open for this many days.
+const VOTE_DAYS: u64 = 7;
+/// Most care one entry can log: a full day, in minutes.
+const MAX_CARE_MINUTES: u32 = 1_440;
 
 // About 30 days of ledgers at 5 s; storage is bumped on every write.
 const TTL_THRESHOLD: u32 = 100_000;
@@ -45,13 +54,30 @@ fn categories() -> [Symbol; 7] {
     ]
 }
 
+fn care_kinds() -> [Symbol; 5] {
+    [
+        symbol_short!("visit"),
+        symbol_short!("night"),
+        symbol_short!("trip"),
+        symbol_short!("errand"),
+        symbol_short!("other"),
+    ]
+}
+
 #[contract]
 pub struct Pot;
 
 #[contractimpl]
 impl Pot {
     /// Create the pot. Members get W deposit ids 1, 2, 3... in the order given.
-    pub fn __constructor(env: Env, token: Address, config: Config, members: Vec<MemberInput>) {
+    /// `payees` are the people the family already trusts (pharmacy, clinic...).
+    pub fn __constructor(
+        env: Env,
+        token: Address,
+        config: Config,
+        members: Vec<MemberInput>,
+        payees: Vec<Payee>,
+    ) {
         let n = members.len();
         if n < MIN_MEMBERS {
             panic_with_error!(&env, Error::TooFewMembers);
@@ -65,50 +91,20 @@ impl Pot {
         if config.name.is_empty() || config.name.len() > MAX_TEXT {
             panic_with_error!(&env, Error::TextTooLong);
         }
+        if config.reserve < 0 {
+            panic_with_error!(&env, Error::BadLimits);
+        }
 
         let mut stored: Vec<Member> = Vec::new(&env);
-        let mut siblings: u32 = 0;
-        let mut parents: u32 = 0;
         for (i, m) in members.iter().enumerate() {
-            for prev in stored.iter() {
-                if prev.addr == m.addr {
-                    panic_with_error!(&env, Error::DuplicateMember);
-                }
-            }
-            if m.day_limit < 0 || m.period_limit < 0 || m.day_limit > m.period_limit {
-                panic_with_error!(&env, Error::BadLimits);
-            }
-            if m.name.is_empty() || m.name.len() > MAX_TEXT || m.city.len() > MAX_TEXT {
-                panic_with_error!(&env, Error::TextTooLong);
-            }
-            match m.role {
-                Role::Sibling | Role::Carer => {
-                    siblings += 1;
-                    if m.role == Role::Sibling && m.weight == 0 {
-                        panic_with_error!(&env, Error::BadWeight);
-                    }
-                }
-                Role::Parent => parents += 1,
-            }
-            if m.weight > 1_000 {
-                panic_with_error!(&env, Error::BadWeight);
-            }
-            stored.push_back(Member {
-                addr: m.addr.clone(),
-                name: m.name.clone(),
-                city: m.city.clone(),
-                role: m.role,
-                weight: m.weight,
-                day_limit: m.day_limit,
-                period_limit: m.period_limit,
-                mux_id: (i as u64) + 1,
-            });
+            check_member_input(&env, &stored, &m);
+            stored.push_back(member_from(&m, (i as u64) + 1));
         }
-        if parents == 0 {
+        if !stored.iter().any(|m| m.role == Role::Parent) {
             panic_with_error!(&env, Error::NoParent);
         }
         // A sibling or carer who asks needs `approvals_needed` others to approve.
-        if config.approvals_needed == 0 || config.approvals_needed + 1 > siblings {
+        if config.approvals_needed == 0 || config.approvals_needed + 1 > voters(&stored) {
             panic_with_error!(&env, Error::BadApprovals);
         }
 
@@ -118,6 +114,15 @@ impl Pot {
         s.set(&DataKey::Start, &env.ledger().timestamp());
         s.set(&DataKey::Members, &stored);
         s.set(&DataKey::NextBill, &1u64);
+        s.set(&DataKey::NextMux, &((n as u64) + 1));
+        s.set(&DataKey::NextProposal, &1u64);
+
+        let mut trusted: Vec<Payee> = Vec::new(&env);
+        for p in payees.iter() {
+            check_new_payee(&env, &stored, &trusted, &p.addr, &p.name);
+            trusted.push_back(p);
+        }
+        s.set(&DataKey::Payees, &trusted);
         bump_instance(&env);
     }
 
@@ -186,10 +191,14 @@ impl Pot {
         let mut spend = rolled_spend(&env, &spender);
         let reason = if is_member(&env, &to) {
             HoldReason::ToMember
+        } else if !is_payee(&env, &to) {
+            HoldReason::NewPayee
         } else if spend.day_spent + amount > me.day_limit {
             HoldReason::OverDayLimit
         } else if spend.period_spent + amount > me.period_limit {
             HoldReason::OverPeriodLimit
+        } else if balance(&env) - amount < config(&env).reserve {
+            HoldReason::UsesReserve
         } else {
             HoldReason::None
         };
@@ -280,8 +289,13 @@ impl Pot {
         }
         .publish(&env);
 
-        let cfg = config(&env);
-        if count >= cfg.approvals_needed {
+        // An emergency pays on the first approval.
+        let needed = if bill.reason == HoldReason::Emergency {
+            1
+        } else {
+            config(&env).approvals_needed
+        };
+        if count >= needed {
             if balance(&env) < bill.amount {
                 panic_with_error!(&env, Error::InsufficientFunds);
             }
@@ -341,6 +355,168 @@ impl Pot {
         Cancelled { bill_id, by }.publish(&env);
     }
 
+    /// An emergency (a hospital bill): held for the family like any big bill,
+    /// but the first sibling to approve pays it, and it may use the reserve.
+    pub fn emergency(
+        env: Env,
+        requester: Address,
+        to: Address,
+        amount: i128,
+        note: String,
+    ) -> PayOutcome {
+        requester.require_auth();
+        member_of(&env, &requester);
+        if amount <= 0 {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        if note.len() > MAX_TEXT {
+            panic_with_error!(&env, Error::TextTooLong);
+        }
+        if to == env.current_contract_address() {
+            panic_with_error!(&env, Error::PayToPot);
+        }
+        // Nobody routes an emergency to a family member.
+        if is_member(&env, &to) {
+            panic_with_error!(&env, Error::BadChange);
+        }
+        if balance(&env) < amount {
+            panic_with_error!(&env, Error::InsufficientFunds);
+        }
+        let id = next_bill_id(&env);
+        let category = symbol_short!("hospital");
+        let bill = Bill {
+            id,
+            requester: requester.clone(),
+            to: to.clone(),
+            amount,
+            category: category.clone(),
+            note,
+            receipt: None,
+            status: BillStatus::Held,
+            reason: HoldReason::Emergency,
+            approvals: Vec::new(&env),
+            created_at: env.ledger().timestamp(),
+            settled_at: 0,
+        };
+        save_bill(&env, &bill);
+        bump_instance(&env);
+        Held {
+            bill_id: id,
+            requester,
+            to,
+            amount,
+            category,
+            reason: HoldReason::Emergency as u32,
+        }
+        .publish(&env);
+        PayOutcome {
+            bill_id: id,
+            status: BillStatus::Held,
+            reason: HoldReason::Emergency,
+        }
+    }
+
+    // --------------------------------------------------------------------- care
+
+    /// Log care given in kind: a visit, a night, a trip, an errand. Siblings and
+    /// carers log their own; it shows next to money in the family's view.
+    pub fn log_care(env: Env, by: Address, kind: Symbol, minutes: u32, note: String) {
+        by.require_auth();
+        let me = member_of(&env, &by);
+        if me.role == Role::Parent {
+            panic_with_error!(&env, Error::NotSibling);
+        }
+        if minutes == 0 || minutes > MAX_CARE_MINUTES || !care_kinds().contains(&kind) {
+            panic_with_error!(&env, Error::BadCare);
+        }
+        if note.len() > MAX_TEXT {
+            panic_with_error!(&env, Error::TextTooLong);
+        }
+        let period = current_period(&env);
+        let p = env.storage().persistent();
+        let key = DataKey::CareGiven(by.clone(), period);
+        let given: u64 = p.get(&key).unwrap_or(0);
+        p.set(&key, &(given + minutes as u64));
+        bump(&env, &key);
+        let tkey = DataKey::CareTotal(by.clone());
+        let total: u64 = p.get(&tkey).unwrap_or(0);
+        p.set(&tkey, &(total + minutes as u64));
+        bump(&env, &tkey);
+        bump_instance(&env);
+        CareLogged {
+            by,
+            kind,
+            minutes,
+            note,
+            period,
+        }
+        .publish(&env);
+    }
+
+    // -------------------------------------------------------------------- votes
+
+    /// Ask the family to change a rule. Any member may ask; siblings and carers
+    /// vote, and the asker's own yes counts if they vote. A majority decides.
+    pub fn propose(env: Env, by: Address, change: Change) -> u64 {
+        by.require_auth();
+        member_of(&env, &by);
+        check_change(&env, &change);
+        let s = env.storage().instance();
+        let id: u64 = s.get(&DataKey::NextProposal).unwrap();
+        s.set(&DataKey::NextProposal, &(id + 1));
+        let now = env.ledger().timestamp();
+        let mut p = Proposal {
+            id,
+            by: by.clone(),
+            change: change.clone(),
+            yes: Vec::new(&env),
+            no: Vec::new(&env),
+            status: ProposalStatus::Open,
+            created_at: now,
+            closes_at: now + VOTE_DAYS * config(&env).day_secs,
+            settled_at: 0,
+        };
+        Proposed {
+            id,
+            by: by.clone(),
+            kind: change_kind(&change),
+        }
+        .publish(&env);
+        if is_voter(&env, &by) {
+            p.yes.push_back(by.clone());
+            Voted { id, by, yes: true }.publish(&env);
+            settle(&env, &mut p);
+        }
+        save_proposal(&env, &p);
+        bump_instance(&env);
+        id
+    }
+
+    /// A sibling or carer votes. When a majority agrees, the change is applied.
+    pub fn vote(env: Env, by: Address, id: u64, yes: bool) -> ProposalStatus {
+        by.require_auth();
+        if !is_voter(&env, &by) {
+            panic_with_error!(&env, Error::NotVoter);
+        }
+        let mut p = load_proposal(&env, id);
+        if p.status != ProposalStatus::Open || env.ledger().timestamp() > p.closes_at {
+            panic_with_error!(&env, Error::ProposalClosed);
+        }
+        if p.yes.contains(&by) || p.no.contains(&by) {
+            panic_with_error!(&env, Error::AlreadyVoted);
+        }
+        if yes {
+            p.yes.push_back(by.clone());
+        } else {
+            p.no.push_back(by.clone());
+        }
+        Voted { id, by, yes }.publish(&env);
+        settle(&env, &mut p);
+        save_proposal(&env, &p);
+        bump_instance(&env);
+        p.status
+    }
+
     // ------------------------------------------------------------------- reads
 
     pub fn info(env: Env) -> PotInfo {
@@ -350,7 +526,9 @@ impl Pot {
             token: s.get(&DataKey::Token).unwrap(),
             started_at: s.get(&DataKey::Start).unwrap(),
             members: members(&env),
+            payees: payees(&env),
             next_bill_id: s.get(&DataKey::NextBill).unwrap(),
+            next_proposal_id: s.get(&DataKey::NextProposal).unwrap(),
         }
     }
 
@@ -408,6 +586,48 @@ impl Pot {
             .unwrap_or(0)
     }
 
+    pub fn proposal(env: Env, id: u64) -> Proposal {
+        load_proposal(&env, id)
+    }
+
+    /// Proposals from `from_id` upward, at most `limit` (capped at 50).
+    pub fn proposals(env: Env, from_id: u64, limit: u32) -> Vec<Proposal> {
+        let next: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::NextProposal)
+            .unwrap();
+        let mut out = Vec::new(&env);
+        let mut id = if from_id == 0 { 1 } else { from_id };
+        let cap = if limit > MAX_PAGE { MAX_PAGE } else { limit };
+        while id < next && out.len() < cap {
+            if let Some(p) = env
+                .storage()
+                .persistent()
+                .get::<_, Proposal>(&DataKey::Proposal(id))
+            {
+                out.push_back(p);
+            }
+            id += 1;
+        }
+        out
+    }
+
+    /// Minutes of care `who` logged in `period`.
+    pub fn care(env: Env, who: Address, period: u64) -> u64 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::CareGiven(who, period))
+            .unwrap_or(0)
+    }
+
+    pub fn care_total(env: Env, who: Address) -> u64 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::CareTotal(who))
+            .unwrap_or(0)
+    }
+
     pub fn period_now(env: Env) -> u64 {
         current_period(&env)
     }
@@ -418,6 +638,251 @@ impl Pot {
 }
 
 // --------------------------------------------------------------------- helpers
+
+fn member_from(m: &MemberInput, mux_id: u64) -> Member {
+    Member {
+        addr: m.addr.clone(),
+        name: m.name.clone(),
+        city: m.city.clone(),
+        role: m.role,
+        weight: m.weight,
+        day_limit: m.day_limit,
+        period_limit: m.period_limit,
+        mux_id,
+    }
+}
+
+fn check_limits(env: &Env, day: i128, period: i128) {
+    if day < 0 || period < 0 || day > period {
+        panic_with_error!(env, Error::BadLimits);
+    }
+}
+
+fn check_member_input(env: &Env, existing: &Vec<Member>, m: &MemberInput) {
+    if existing.iter().any(|x| x.addr == m.addr) {
+        panic_with_error!(env, Error::DuplicateMember);
+    }
+    check_limits(env, m.day_limit, m.period_limit);
+    if m.name.is_empty() || m.name.len() > MAX_TEXT || m.city.len() > MAX_TEXT {
+        panic_with_error!(env, Error::TextTooLong);
+    }
+    if (m.role == Role::Sibling && m.weight == 0) || m.weight > 1_000 {
+        panic_with_error!(env, Error::BadWeight);
+    }
+}
+
+/// Siblings and carers: the people who approve bills and vote.
+fn voters(ms: &Vec<Member>) -> u32 {
+    ms.iter().filter(|m| m.role != Role::Parent).count() as u32
+}
+
+fn is_voter(env: &Env, who: &Address) -> bool {
+    members(env)
+        .iter()
+        .any(|m| &m.addr == who && m.role != Role::Parent)
+}
+
+fn payees(env: &Env) -> Vec<Payee> {
+    env.storage().instance().get(&DataKey::Payees).unwrap()
+}
+
+fn is_payee(env: &Env, who: &Address) -> bool {
+    payees(env).iter().any(|p| &p.addr == who)
+}
+
+fn check_new_payee(env: &Env, ms: &Vec<Member>, ps: &Vec<Payee>, addr: &Address, name: &String) {
+    if ms.iter().any(|m| &m.addr == addr) || addr == &env.current_contract_address() {
+        panic_with_error!(env, Error::BadChange);
+    }
+    if ps.iter().any(|p| &p.addr == addr) {
+        panic_with_error!(env, Error::PayeeExists);
+    }
+    if ps.len() >= MAX_PAYEES {
+        panic_with_error!(env, Error::TooManyPayees);
+    }
+    if name.is_empty() || name.len() > MAX_TEXT {
+        panic_with_error!(env, Error::TextTooLong);
+    }
+}
+
+fn change_kind(c: &Change) -> Symbol {
+    match c {
+        Change::SetLimits(..) => symbol_short!("limits"),
+        Change::SetWeight(..) => symbol_short!("weight"),
+        Change::TrustPayee(..) => symbol_short!("trust"),
+        Change::RemovePayee(..) => symbol_short!("untrust"),
+        Change::SetReserve(..) => symbol_short!("reserve"),
+        Change::SetApprovals(..) => symbol_short!("approvals"),
+        Change::AddMember(..) => symbol_short!("add"),
+        Change::RemoveMember(..) => symbol_short!("remove"),
+    }
+}
+
+/// Checks a change against the pot as it is now; panics if it can't apply.
+fn check_change(env: &Env, c: &Change) {
+    let ms = members(env);
+    match c {
+        Change::SetLimits(who, day, period) => {
+            let m = member_of(env, who);
+            if m.role == Role::Sibling {
+                panic_with_error!(env, Error::CannotSpend);
+            }
+            check_limits(env, *day, *period);
+        }
+        Change::SetWeight(who, w) => {
+            let m = member_of(env, who);
+            if m.role != Role::Sibling || *w == 0 || *w > 1_000 {
+                panic_with_error!(env, Error::BadWeight);
+            }
+        }
+        Change::TrustPayee(addr, name) => check_new_payee(env, &ms, &payees(env), addr, name),
+        Change::RemovePayee(addr) => {
+            if !is_payee(env, addr) {
+                panic_with_error!(env, Error::PayeeNotFound);
+            }
+        }
+        Change::SetReserve(r) => {
+            if *r < 0 {
+                panic_with_error!(env, Error::BadChange);
+            }
+        }
+        Change::SetApprovals(n) => {
+            if *n == 0 || *n + 1 > voters(&ms) {
+                panic_with_error!(env, Error::BadApprovals);
+            }
+        }
+        Change::AddMember(m) => {
+            if ms.len() >= MAX_MEMBERS {
+                panic_with_error!(env, Error::TooManyMembers);
+            }
+            if is_payee(env, &m.addr) {
+                panic_with_error!(env, Error::BadChange);
+            }
+            check_member_input(env, &ms, m);
+        }
+        Change::RemoveMember(who) => {
+            let gone = member_of(env, who);
+            let mut rest: Vec<Member> = Vec::new(env);
+            for m in ms.iter() {
+                if &m.addr != who {
+                    rest.push_back(m);
+                }
+            }
+            if gone.role == Role::Parent && !rest.iter().any(|m| m.role == Role::Parent) {
+                panic_with_error!(env, Error::NoParent);
+            }
+            if rest.len() < MIN_MEMBERS || config(env).approvals_needed + 1 > voters(&rest) {
+                panic_with_error!(env, Error::BadApprovals);
+            }
+        }
+    }
+}
+
+fn apply_change(env: &Env, c: &Change) {
+    check_change(env, c);
+    let s = env.storage().instance();
+    match c {
+        Change::SetLimits(who, day, period) => {
+            let mut ms = members(env);
+            for i in 0..ms.len() {
+                let mut m = ms.get(i).unwrap();
+                if &m.addr == who {
+                    m.day_limit = *day;
+                    m.period_limit = *period;
+                    ms.set(i, m);
+                }
+            }
+            s.set(&DataKey::Members, &ms);
+        }
+        Change::SetWeight(who, w) => {
+            let mut ms = members(env);
+            for i in 0..ms.len() {
+                let mut m = ms.get(i).unwrap();
+                if &m.addr == who {
+                    m.weight = *w;
+                    ms.set(i, m);
+                }
+            }
+            s.set(&DataKey::Members, &ms);
+        }
+        Change::TrustPayee(addr, name) => {
+            let mut ps = payees(env);
+            ps.push_back(Payee {
+                addr: addr.clone(),
+                name: name.clone(),
+            });
+            s.set(&DataKey::Payees, &ps);
+        }
+        Change::RemovePayee(addr) => {
+            let mut ps: Vec<Payee> = Vec::new(env);
+            for p in payees(env).iter() {
+                if &p.addr != addr {
+                    ps.push_back(p);
+                }
+            }
+            s.set(&DataKey::Payees, &ps);
+        }
+        Change::SetReserve(r) => {
+            let mut cfg = config(env);
+            cfg.reserve = *r;
+            s.set(&DataKey::Config, &cfg);
+        }
+        Change::SetApprovals(n) => {
+            let mut cfg = config(env);
+            cfg.approvals_needed = *n;
+            s.set(&DataKey::Config, &cfg);
+        }
+        Change::AddMember(m) => {
+            let mux: u64 = s.get(&DataKey::NextMux).unwrap();
+            s.set(&DataKey::NextMux, &(mux + 1));
+            let mut ms = members(env);
+            ms.push_back(member_from(m, mux));
+            s.set(&DataKey::Members, &ms);
+        }
+        Change::RemoveMember(who) => {
+            let mut ms: Vec<Member> = Vec::new(env);
+            for m in members(env).iter() {
+                if &m.addr != who {
+                    ms.push_back(m);
+                }
+            }
+            s.set(&DataKey::Members, &ms);
+        }
+    }
+}
+
+/// Decides a proposal once a majority of the current voters agrees either way.
+fn settle(env: &Env, p: &mut Proposal) {
+    let majority = voters(&members(env)) / 2 + 1;
+    if p.yes.len() >= majority {
+        apply_change(env, &p.change);
+        p.status = ProposalStatus::Passed;
+    } else if p.no.len() >= majority {
+        p.status = ProposalStatus::Rejected;
+    } else {
+        return;
+    }
+    p.settled_at = env.ledger().timestamp();
+    Decided {
+        id: p.id,
+        kind: change_kind(&p.change),
+        passed: p.status == ProposalStatus::Passed,
+    }
+    .publish(env);
+}
+
+fn load_proposal(env: &Env, id: u64) -> Proposal {
+    match env.storage().persistent().get(&DataKey::Proposal(id)) {
+        Some(p) => p,
+        None => panic_with_error!(env, Error::ProposalNotFound),
+    }
+}
+
+fn save_proposal(env: &Env, p: &Proposal) {
+    let key = DataKey::Proposal(p.id);
+    env.storage().persistent().set(&key, p);
+    bump(env, &key);
+}
 
 fn config(env: &Env) -> Config {
     env.storage().instance().get(&DataKey::Config).unwrap()

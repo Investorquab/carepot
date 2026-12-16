@@ -3,7 +3,16 @@ import { config } from "./config";
 
 export const ROLE = { Sibling: 0, Parent: 1, Carer: 2 } as const;
 export const BILL = { Held: 0, Paid: 1, Declined: 2, Cancelled: 3 } as const;
-export const HOLD = { None: 0, OverDayLimit: 1, OverPeriodLimit: 2, ToMember: 3 } as const;
+export const HOLD = {
+  None: 0,
+  OverDayLimit: 1,
+  OverPeriodLimit: 2,
+  ToMember: 3,
+  NewPayee: 4,
+  UsesReserve: 5,
+  Emergency: 6,
+} as const;
+export const VOTE = { Open: 0, Passed: 1, Rejected: 2 } as const;
 
 export interface MemberView {
   addr: string;
@@ -16,6 +25,8 @@ export interface MemberView {
   periodLimit: string;
   wAddress: string;
   given: string;
+  /** Minutes of care this person logged, all time. */
+  care: string;
 }
 
 export interface ShareView {
@@ -33,7 +44,10 @@ export interface PotView {
   token: string;
   name: string;
   members: MemberView[];
-  config: { daySecs: number; periodSecs: number; approvalsNeeded: number };
+  /** reserve is missing on pots made before reserves existed. */
+  config: { daySecs: number; periodSecs: number; approvalsNeeded: number; reserve?: string };
+  /** Payees the family trusts; missing on pots made before trusted payees. */
+  payees?: { addr: string; name: string }[];
   startedAt: number;
   totals: {
     in: string;
@@ -43,7 +57,14 @@ export interface PotView {
     byCategory: Record<string, string>;
   };
   shares: ShareView[];
-  period: { index: number; start: number; end: number; given: Record<string, string>; out: string };
+  period: {
+    index: number;
+    start: number;
+    end: number;
+    given: Record<string, string>;
+    care: Record<string, string>;
+    out: string;
+  };
 }
 
 export interface LedgerRow {
@@ -51,7 +72,17 @@ export interface LedgerRow {
   ledger: number;
   at: string;
   tx: string;
-  kind: "deposit" | "paid" | "held" | "approved" | "declined" | "cancelled";
+  kind:
+    | "deposit"
+    | "paid"
+    | "held"
+    | "approved"
+    | "declined"
+    | "cancelled"
+    | "care"
+    | "proposed"
+    | "voted"
+    | "decided";
   actor: string;
   member: string | null;
   via: "w" | "app" | "direct" | null;
@@ -60,6 +91,29 @@ export interface LedgerRow {
   billId: number | null;
   category: string | null;
   detail: number | boolean | null;
+  note?: string | null;
+}
+
+export type ChangeView =
+  | { kind: "limits"; member: string; day: string; period: string }
+  | { kind: "weight"; member: string; weight: number }
+  | { kind: "trust"; payee: string; name: string }
+  | { kind: "untrust"; payee: string }
+  | { kind: "reserve"; amount: string }
+  | { kind: "approvals"; n: number }
+  | { kind: "add"; member: string; name: string; role: number }
+  | { kind: "remove"; member: string };
+
+export interface ProposalView {
+  id: string;
+  by: string;
+  change: ChangeView;
+  yes: string[];
+  no: string[];
+  status: number;
+  createdAt: number;
+  closesAt: number;
+  settledAt: number;
 }
 
 export interface BillView {
@@ -95,6 +149,7 @@ export const api = {
   pot: (id: string) => get<PotView>(`/pots/${id}`),
   ledger: (id: string, limit = 100) => get<LedgerRow[]>(`/pots/${id}/ledger?limit=${limit}`),
   bills: (id: string) => get<BillView[]>(`/pots/${id}/bills`),
+  proposals: (id: string) => get<ProposalView[]>(`/pots/${id}/proposals`),
   rates: () => get<Rates>("/fx"),
   proof: () => get<Record<string, number>>("/proof"),
 };

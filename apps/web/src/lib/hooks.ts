@@ -16,10 +16,16 @@ export function usePot(id: string) {
   return { pot, ledger, bills, rates };
 }
 
+/** The family's rule-change votes, newest last. */
+export function useProposals(id: string) {
+  return useQuery({ queryKey: ["proposals", id], queryFn: () => api.proposals(id), refetchInterval: LIVE });
+}
+
 export function useRefresh(id: string) {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["pot", "ledger", "bills", "allowance"]) qc.invalidateQueries({ queryKey: [k, id] });
+    for (const k of ["pot", "ledger", "bills", "allowance", "proposals"])
+      qc.invalidateQueries({ queryKey: [k, id] });
   };
 }
 
@@ -38,6 +44,7 @@ export function namer(pot: PotView | undefined, bills: BillView[] | undefined) {
   const names = new Map<string, string>();
   for (const b of bills ?? []) if (b.note) names.set(b.to, payeeName(b.note));
   for (const [addr, name] of payeeBook) names.set(addr, name);
+  for (const t of pot?.payees ?? []) names.set(t.addr, t.name);
   for (const m of pot?.members ?? []) names.set(m.addr, m.name);
   return (addr: string) => names.get(addr) ?? short(addr);
 }
@@ -65,3 +72,34 @@ export function ago(iso: string | number): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
+
+/** "3 h 20 min", "45 min", "2 days". */
+export function minutesLabel(m: number | string | bigint): string {
+  const n = Number(m);
+  if (n >= 1440 * 2) return `${Math.round(n / 1440)} days`;
+  const h = Math.floor(n / 60);
+  const rest = n % 60;
+  if (!h) return `${rest} min`;
+  return rest ? `${h} h ${rest} min` : `${h} h`;
+}
+
+export const CARE_KINDS: { id: string; label: string; minutes: number }[] = [
+  { id: "visit", label: "Visit", minutes: 120 },
+  { id: "night", label: "Night with her", minutes: 600 },
+  { id: "trip", label: "Hospital trip", minutes: 180 },
+  { id: "errand", label: "Errand", minutes: 60 },
+  { id: "other", label: "Other help", minutes: 60 },
+];
+export const careLabel = (id: string | null) => CARE_KINDS.find((c) => c.id === id)?.label ?? id ?? "";
+
+const CHANGE_KIND: Record<string, string> = {
+  limits: "spending limits",
+  weight: "someone's share",
+  trust: "trusting a payee",
+  untrust: "removing a trusted payee",
+  reserve: "the emergency reserve",
+  approvals: "how many approvals a bill needs",
+  add: "adding a member",
+  remove: "removing a member",
+};
+export const changeKindLabel = (k: string | null) => CHANGE_KIND[k ?? ""] ?? "a rule";

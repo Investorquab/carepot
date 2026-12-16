@@ -19,6 +19,7 @@ export function Shell({
     ? [
         { href: `/pot/${potId}`, label: "Home" },
         { href: `/pot/${potId}/ledger`, label: "Ledger" },
+        { href: `/pot/${potId}/rules`, label: "Rules" },
       ]
     : [];
   return (

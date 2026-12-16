@@ -61,6 +61,64 @@ describe("demo checks", () => {
     expect(checkDemoAct({ ...pay, note: "x".repeat(141) }, demo)).toMatchObject({ ok: false });
   });
 
+  it("lets anyone raise an emergency to a demo payee, within the cap", () => {
+    const e = { method: "emergency", as: tunde, to: pharmacy, amount: "40", note: "Admission deposit" };
+    expect(checkDemoAct(e, demo)).toEqual({
+      ok: true,
+      call: {
+        method: "emergency",
+        signer: tunde,
+        to: pharmacy,
+        amount: 400_000_000n,
+        note: "Admission deposit",
+      },
+    });
+    expect(checkDemoAct({ ...e, to: stranger }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...e, amount: "51" }, demo)).toMatchObject({ ok: false });
+  });
+
+  it("logs care for the person who gave it, never Mama", () => {
+    const c = { method: "log_care", as: dayo, kind: "night", minutes: 600, note: "Stayed over" };
+    expect(checkDemoAct(c, demo)).toMatchObject({ ok: true, call: { kind: "night", minutes: 600 } });
+    expect(checkDemoAct({ ...c, as: mama }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...c, kind: "party" }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...c, minutes: 1441 }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...c, minutes: 1.5 }, demo)).toMatchObject({ ok: false });
+  });
+
+  it("puts only bounded changes to the vote", () => {
+    const propose = (change: unknown) => checkDemoAct({ method: "propose", as: tunde, change }, demo);
+    expect(propose({ kind: "trust", payee: pharmacy })).toMatchObject({
+      ok: true,
+      call: { change: { tag: "TrustPayee", values: [pharmacy, "Oja Pharmacy"] } },
+    });
+    expect(propose({ kind: "trust", payee: stranger })).toMatchObject({ ok: false });
+    expect(propose({ kind: "limits", member: mama, day: "20", period: "200" })).toMatchObject({
+      ok: true,
+      call: { change: { tag: "SetLimits", values: [mama, 200_000_000n, 2_000_000_000n] } },
+    });
+    expect(propose({ kind: "limits", member: tunde, day: "20", period: "200" })).toMatchObject({ ok: false });
+    expect(propose({ kind: "limits", member: mama, day: "50", period: "20" })).toMatchObject({ ok: false });
+    expect(propose({ kind: "limits", member: mama, day: "1", period: "20" })).toMatchObject({ ok: false });
+    expect(propose({ kind: "reserve", amount: "0" })).toMatchObject({
+      ok: true,
+      call: { change: { tag: "SetReserve", values: [0n] } },
+    });
+    expect(propose({ kind: "reserve", amount: "101" })).toMatchObject({ ok: false });
+    expect(propose({ kind: "remove", member: mama })).toMatchObject({ ok: false });
+  });
+
+  it("lets siblings and the carer vote, not Mama", () => {
+    const v = { method: "vote", as: dayo, id: "2", yes: true };
+    expect(checkDemoAct(v, demo)).toEqual({
+      ok: true,
+      call: { method: "vote", signer: dayo, id: 2n, yes: true },
+    });
+    expect(checkDemoAct({ ...v, as: mama }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...v, yes: "yes" }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...v, id: "x" }, demo)).toMatchObject({ ok: false });
+  });
+
   it("checks approvals and refuses strangers and unknown actions", () => {
     expect(checkDemoAct({ method: "approve", as: tunde, billId: "7" }, demo)).toEqual({
       ok: true,
@@ -90,6 +148,7 @@ function setup(withDemo = true) {
     },
     rates: new Rates(async () => null, 1500),
     bills: async () => [],
+    proposals: async () => [],
     submit: async () => ({}),
     accountWasmHash: "x",
     potWasmHashes: [],

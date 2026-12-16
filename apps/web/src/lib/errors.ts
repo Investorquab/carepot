@@ -15,6 +15,15 @@ const CONTRACT: Record<number, string> = {
   29: "Only the person who asked can cancel this bill.",
   30: "The pot can't pay itself.",
   31: "Your role can't spend from the pot.",
+  32: "The family already trusts this payee.",
+  33: "That payee isn't on the trusted list.",
+  34: "The trusted list is full. Remove someone first.",
+  35: "That vote doesn't exist.",
+  36: "This vote has closed.",
+  37: "You've already voted on this.",
+  38: "Only the brothers, sisters and carers vote on the rules.",
+  39: "That change can't work with this family. Check the numbers.",
+  40: "Care is logged in minutes, up to one day at a time.",
   9: "That note is too long. Keep it under 140 characters.",
 };
 
@@ -27,7 +36,7 @@ export function plainError(e: unknown): string {
   if (/NotAllowedError|cancel|abort/i.test(msg)) return "The passkey prompt was closed. Nothing was sent.";
   if (/Failed to fetch|NetworkError|ECONN/i.test(msg))
     return "Can't reach the network right now. Check your connection and try again.";
-  if (/too many requests/i.test(msg)) return "Too many tries in a minute. Wait a moment and try again.";
+  if (/too many/i.test(msg)) return "Too many tries in a minute. Wait a moment and try again.";
   if (/balance|insufficient/i.test(msg)) return "There isn't enough USDC in your account for this.";
   return "Something went wrong and nothing was sent. Try again.";
 }

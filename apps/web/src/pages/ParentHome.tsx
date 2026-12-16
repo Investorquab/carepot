@@ -11,6 +11,9 @@ import { allowance } from "../lib/wallet";
 export function recentPayees(pot: PotView, bills: ReturnType<typeof usePot>["bills"]["data"], max = 6) {
   const members = new Set(pot.members.map((m) => m.addr));
   const seen = new Map<string, { addr: string; note: string; category: string }>();
+  // Payees the family trusts come first: paying them never waits on a new-payee vote.
+  for (const t of pot.payees ?? [])
+    if (!members.has(t.addr)) seen.set(t.addr, { addr: t.addr, note: t.name, category: "" });
   for (const b of [...(bills ?? [])].reverse())
     if (!members.has(b.to) && !seen.has(b.to))
       seen.set(b.to, { addr: b.to, note: b.note, category: b.category });
@@ -48,6 +51,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
           <span className="shell-pot">{pot.name}</span>
           <nav className="shell-nav" aria-label="Main">
             <Link href={`/pot/${pot.id}/ledger`}>Ledger</Link>
+            <Link href={`/pot/${pot.id}/rules`}>Rules</Link>
           </nav>
         </div>
       </header>
@@ -67,6 +71,9 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
           )}
           <Link href={`/pot/${pot.id}/pay`} className="btn clay big block">
             Pay someone
+          </Link>
+          <Link href={`/pot/${pot.id}/emergency`} className="btn urgent block">
+            Emergency: hospital now
           </Link>
         </section>
 
@@ -93,7 +100,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
               {recentPayees(pot, bills.data).map((p) => (
                 <Link key={p.addr} href={`/pot/${pot.id}/pay?to=${p.addr}`} className="payee">
                   <b>{name(p.addr)}</b>
-                  <span>{categoryLabel(p.category)}</span>
+                  <span>{p.category ? categoryLabel(p.category) : "Trusted"}</span>
                 </Link>
               ))}
             </div>
