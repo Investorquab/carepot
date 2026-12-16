@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Client } from "@carepot/pot-client";
 import { serve } from "@hono/node-server";
@@ -6,11 +6,13 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
 import type { Context } from "hono";
 import { type BillView, createApp } from "./app.js";
-import { server, TESTNET } from "./chain.js";
+import { getUsdc, horizon, server, TESTNET, USDC } from "./chain.js";
 import { Store } from "./db.js";
-import { Limiter } from "./forwarder.js";
+import { type DemoCall, type LoadedDemo, loadDemo, signDemoCall } from "./demo.js";
+import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, reflectorReader } from "./fx.js";
 import { pollOnce, registerPot, rpcChain } from "./indexer.js";
+import { planKeeper } from "./keeper.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
 export function readConfig(env = process.env) {
@@ -35,6 +37,10 @@ export function readConfig(env = process.env) {
     pollMs: Number(env.POLL_MS ?? 5000),
     maxPots: Number(env.MAX_POTS ?? 50),
     seedPots: list(env.SEED_POTS),
+    /** The demo family's testnet keys (git-ignored). Missing file: no demo. */
+    demoFile: env.DEMO_FILE ?? "data/demo-keys.json",
+    /** How often the demo keeper runs; 0 turns it off. */
+    keeperMs: Number(env.KEEPER_MS ?? 10 * 60_000),
   };
 }
 
@@ -79,6 +85,44 @@ export async function start(cfg: Config) {
     return getConnInfo(c).remote.address ?? "unknown";
   };
 
+  const submit = async (func: string, auth: string[]) => {
+    const r = await channels.submitSorobanTransaction({ func, auth });
+    return {
+      hash: r.hash ?? undefined,
+      status: r.status ?? undefined,
+      transactionId: r.transactionId ?? undefined,
+    };
+  };
+
+  let demo: LoadedDemo | null = null;
+  if (cfg.demoFile && existsSync(cfg.demoFile)) {
+    try {
+      const d = await loadDemo(cfg.demoFile, async (pot) => (await chain.potInfo(pot)).members);
+      demo = d;
+      if (!store.pot(d.info.pot))
+        await registerPot(store, chain, d.info.pot, cfg.potWasmHashes, d.fromLedger);
+      console.log(`[api] demo family pot ${d.info.pot}`);
+    } catch (e) {
+      console.error("[api] demo off:", (e as Error).message);
+    }
+  }
+  const act = async (call: DemoCall) => {
+    if (!demo) throw new Error("no demo");
+    const kp = demo.keys.get(call.signer);
+    if (!kp) throw new Error("not a demo member");
+    const signed = await signDemoCall(demo.info.pot, call, kp, {
+      rpcUrl: TESTNET.rpcUrl,
+      passphrase: TESTNET.passphrase,
+    });
+    // The same checks a wallet's request gets.
+    const check = checkRelay(signed, {
+      isPot: (id) => id === demo?.info.pot,
+      accountWasmHash: cfg.accountWasmHash,
+    });
+    if (!check.ok) throw new Error(check.error);
+    return submit(signed.func, signed.auth);
+  };
+
   const app = createApp({
     store,
     chain,
@@ -90,14 +134,7 @@ export async function start(cfg: Config) {
       cfg.cbnRates ? cbnReader() : null,
     ),
     bills: readBills,
-    submit: async (func, auth) => {
-      const r = await channels.submitSorobanTransaction({ func, auth });
-      return {
-        hash: r.hash ?? undefined,
-        status: r.status ?? undefined,
-        transactionId: r.transactionId ?? undefined,
-      };
-    },
+    submit,
     accountWasmHash: cfg.accountWasmHash,
     potWasmHashes: cfg.potWasmHashes,
     relayLimiter: new Limiter(20, 2000),
@@ -106,6 +143,7 @@ export async function start(cfg: Config) {
     allowedOrigins: cfg.allowedOrigins,
     ipOf,
     now: Date.now,
+    demo: demo ? { info: demo.info, act, limiter: new Limiter(6, 300) } : undefined,
   });
 
   // Pots to index from the start, as "id" or "id:fromLedger" (the demo family).
@@ -134,11 +172,74 @@ export async function start(cfg: Config) {
   };
   void loop();
 
+  let lastRoutine: string | null = null;
+  const keeper = async () => {
+    if (!demo) return;
+    const pot = new Client({
+      contractId: demo.info.pot,
+      rpcUrl: TESTNET.rpcUrl,
+      networkPassphrase: TESTNET.passphrase,
+    });
+    const parent = demo.info.members.find((m) => m.role === 1);
+    if (!parent) return;
+    const next = Number((await pot.info()).result.next_bill_id);
+    const bills =
+      next > 1 ? (await pot.bills({ from_id: BigInt(Math.max(1, next - 50)), limit: 50 })).result : [];
+    const siblings = await Promise.all(
+      demo.info.members
+        .filter((m) => m.role === 0)
+        .map(async (m) => {
+          const a = await horizon.loadAccount(m.addr);
+          const b = a.balances.find(
+            (x) => "asset_code" in x && x.asset_code === USDC.code && x.asset_issuer === USDC.issuer,
+          );
+          return { addr: m.addr, usdc: BigInt(Math.round(Number(b?.balance ?? 0) * 1e7)) };
+        }),
+    );
+    const plan = planKeeper(
+      {
+        balance: (await pot.balance()).result,
+        held: bills.filter((b) => b.status === 0).length,
+        parentDayLeft: await pot
+          .allowance({ who: parent.addr })
+          .then(({ result: a }) => (a.day_left < a.period_left ? a.day_left : a.period_left)),
+        siblings,
+        day: new Date().toISOString().slice(0, 10),
+        lastRoutine,
+      },
+      demo.info,
+    );
+    for (const addr of plan.refill) {
+      const kp = demo.keys.get(addr);
+      if (kp) await getUsdc(kp, "60");
+    }
+    for (const call of plan.calls) {
+      const r = await act(call);
+      store.logRelay("demo-keeper", demo.info.pot, call.method, r.hash ?? null, true);
+      await new Promise((res) => setTimeout(res, 8000));
+    }
+    if (plan.routine) lastRoutine = new Date().toISOString().slice(0, 10);
+    if (plan.calls.length) console.log(`[keeper] ${plan.calls.map((c) => c.method).join(", ")}`);
+  };
+  const keeperLoop = async () => {
+    while (!stopped && demo && cfg.keeperMs > 0) {
+      try {
+        await keeper();
+      } catch (e) {
+        console.error("[keeper]", (e as Error).message);
+      }
+      await new Promise((r) => setTimeout(r, cfg.keeperMs));
+    }
+  };
+  void keeperLoop();
+
   const http = serve({ fetch: app.fetch, port: cfg.port });
   console.log(`[api] listening on ${cfg.port}`);
   return {
     store,
     app,
+    /** Runs the demo keeper once (for tests and scripts). */
+    keeper,
     stop: () => {
       stopped = true;
       http.close();

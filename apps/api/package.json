@@ -9,7 +9,9 @@
     "dev": "NODE_USE_ENV_PROXY=1 tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "record:pot": "NODE_USE_ENV_PROXY=1 tsx scripts/record-pot-events.ts",
-    "live:pot": "NODE_USE_ENV_PROXY=1 tsx scripts/live-pot-e2e.ts"
+    "live:pot": "NODE_USE_ENV_PROXY=1 tsx scripts/live-pot-e2e.ts",
+    "seed:demo": "NODE_USE_ENV_PROXY=1 tsx scripts/seed-demo.ts",
+    "live:demo": "NODE_USE_ENV_PROXY=1 tsx scripts/live-demo.ts"
   },
   "dependencies": {
     "@carepot/core": "workspace:*",

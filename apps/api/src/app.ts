@@ -4,6 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import type { Store } from "./db.js";
+import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
 import { checkRelay, type Limiter } from "./forwarder.js";
 import type { Rates } from "./fx.js";
 import { type ChainReader, registerPot } from "./indexer.js";
@@ -45,6 +46,8 @@ export interface Deps {
   allowedOrigins: string[];
   ipOf(c: Context): string;
   now(): number;
+  /** The demo family, when this server runs one. */
+  demo?: { info: DemoInfo; act(call: DemoCall): Promise<SubmitResult>; limiter: Limiter };
 }
 
 const json = (v: unknown) =>
@@ -165,6 +168,25 @@ export function createApp(d: Deps): Hono {
       });
     } catch (e) {
       d.store.logRelay(check.kind, check.target, check.fn, null, false);
+      return c.json({ success: false, error: String((e as Error).message).slice(0, 300) }, 502);
+    }
+  });
+
+  app.get("/demo", (c) => (d.demo ? c.json(d.demo.info) : c.json({ error: "no demo here" }, 404)));
+
+  app.post("/demo/act", async (c) => {
+    const demo = d.demo;
+    if (!demo) return c.json({ success: false, error: "no demo here" }, 404);
+    const check = checkDemoAct(await c.req.json().catch(() => null), demo.info);
+    if (!check.ok) return c.json({ success: false, error: check.error }, 400);
+    if (!demo.limiter.take(d.ipOf(c)))
+      return c.json({ success: false, error: "too many demo actions, try again in a minute" }, 429);
+    try {
+      const r = await demo.act(check.call);
+      d.store.logRelay("demo-call", demo.info.pot, check.call.method, r.hash ?? null, true);
+      return c.json({ success: true, data: { hash: r.hash, status: r.status } });
+    } catch (e) {
+      d.store.logRelay("demo-call", demo.info.pot, check.call.method, null, false);
       return c.json({ success: false, error: String((e as Error).message).slice(0, 300) }, 502);
     }
   });
