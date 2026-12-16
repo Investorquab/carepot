@@ -1,6 +1,13 @@
 # Builds the pot contract on GitHub's runners when a v* tag is pushed, and
 # publishes the wasm with a build attestation (SEP-55), so explorers can show
 # that a deployed pot was built from this repository at that tag.
+#
+# These are the steps of stellar-expert/soroban-build-workflow, written out
+# here because that workflow pins stellar-cli 28, and soroban-sdk 30 needs
+# stellar-cli 30. Rust and the CLI are pinned, so the same build run anywhere
+# gives the same wasm hash:
+#   stellar contract build --optimize --package carepot-pot \
+#     --meta source_repo=github:<owner>/<repo> --meta home_domain=carepot.vercel.app
 name: Build and release the pot contract
 
 on:
@@ -13,14 +20,67 @@ permissions:
   contents: write
   attestations: write
 
+env:
+  RUST_VERSION: "1.97.0"
+  PACKAGE: carepot-pot
+  HOME_DOMAIN: carepot.vercel.app
+
 jobs:
   release-pot:
-    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
-    with:
-      release_name: ${{ github.ref_name }}
-      release_description: "Carepot pot contract, built and attested by GitHub Actions"
-      home_domain: "carepot.vercel.app"
-      relative_path: "contracts"
-      package: "carepot-pot"
-    secrets:
-      release_token: ${{ secrets.GITHUB_TOKEN }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust ${{ env.RUST_VERSION }} with the wasm32v1-none target
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target wasm32v1-none
+          rustup default "$RUST_VERSION"
+          rustc --version
+
+      - name: Install stellar-cli
+        uses: stellar/stellar-cli@v30.0.1
+
+      - name: Build
+        working-directory: contracts
+        run: |
+          stellar --version
+          OUT="$RUNNER_TEMP/out"
+          stellar contract build --optimize --package "$PACKAGE" --out-dir "$OUT" \
+            --meta "source_repo=github:${GITHUB_REPOSITORY}" --meta "home_domain=${HOME_DOMAIN}"
+          VERSION=$(cargo metadata --format-version=1 --no-deps \
+            | jq -r '.packages[] | select(.name == env.PACKAGE) | .version')
+          [ -n "$VERSION" ] || { echo "no package version"; exit 1; }
+          WASM="${PACKAGE}_v${VERSION}.wasm"
+          find "$OUT" -name '*.wasm' -exec cp {} "$RUNNER_TEMP/$WASM" \;
+          HASH=$(sha256sum "$RUNNER_TEMP/$WASM" | cut -d ' ' -f 1)
+          echo "wasm $WASM sha256 $HASH"
+          {
+            echo "WASM=$WASM"
+            echo "WASM_PATH=$RUNNER_TEMP/$WASM"
+            echo "WASM_HASH=$HASH"
+            echo "CLI_VERSION=$(stellar --version | grep -oP 'stellar \K\S+')"
+          } >> "$GITHUB_ENV"
+
+      - name: Attest
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: ${{ env.WASM_PATH }}
+          subject-name: ${{ env.WASM }}
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$WASM_PATH" \
+            --title "Carepot pot contract $GITHUB_REF_NAME" \
+            --notes "Built and attested by GitHub Actions with Rust ${RUST_VERSION} and stellar-cli ${CLI_VERSION}. sha256 of ${WASM}: ${WASM_HASH}"
+
+      - name: Tell Stellar Expert about the build
+        continue-on-error: true
+        run: |
+          jq -n --arg repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --arg commitHash "$GITHUB_SHA" \
+            --arg jobId "$GITHUB_JOB" --arg runId "$GITHUB_RUN_ID" --arg contractHash "$WASM_HASH" \
+            --arg relativePath "contracts" --arg packageName "$PACKAGE" \
+            '{repository:$repository, commitHash:$commitHash, jobId:$jobId, runId:$runId, contractHash:$contractHash, relativePath:$relativePath, packageName:$packageName}' \
+          | curl -sS -X POST "https://api.stellar.expert/explorer/public/contract-validation/match" \
+              -H "Content-Type: application/json" -d @- --max-time 15
