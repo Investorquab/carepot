@@ -9,12 +9,14 @@ import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
 import { nairaSource, show, toUsdcUnits, usableCurrency } from "../lib/money";
+import { useSession } from "../lib/session";
 import { tokenBalance } from "../lib/token";
 import { send } from "../lib/wallet";
 
 export function Contribute({ id }: { id: string }) {
   const { pot, rates } = usePot(id);
   const me = useMember(pot.data);
+  const { demoAs } = useSession();
   const refresh = useRefresh(id);
   const [amount, setAmount] = useState("");
   const { run, sheet, busy } = useAction(refresh);
@@ -103,7 +105,7 @@ export function Contribute({ id }: { id: string }) {
           </p>
           {tooMuch && <p className="note error">That's more than your account holds.</p>}
           <button type="submit" className="btn clay big block" disabled={busy || units <= 0n || tooMuch}>
-            Add with my passkey
+            {demoAs ? "Add to the pot" : "Add with my passkey"}
           </button>
           {have === 0n && (
             <div className="note small">

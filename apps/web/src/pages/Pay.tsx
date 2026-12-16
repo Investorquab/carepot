@@ -146,7 +146,7 @@ export function Pay({ id }: { id: string }) {
                   className="input"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Medplus Pharmacy"
+                  placeholder="e.g. Oja Pharmacy"
                 />
               </label>
               <label className="field">

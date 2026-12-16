@@ -117,6 +117,36 @@ await page.getByRole("button", { name: "Approve" }).first().click();
 await done("Approved and paid");
 check("Tunde approved a held bill in the demo", true);
 await page.screenshot({ path: `${SHOTS}/demo-tunde-approved.png` });
+await close();
+
+// Screens for the landing page: adding money and the shared ledger.
+const potUrl = page.url().replace(/\/(pay|ledger|add).*$/, "");
+await page.goto(`${potUrl}/add`);
+await page.locator(".amount-input input").fill("20");
+await page.getByText(/The pot gets \$/).waitFor({ timeout: 60_000 });
+await page.screenshot({ path: `${SHOTS}/demo-tunde-add.png`, fullPage: true });
+await page.goto(`${potUrl}/ledger`);
+await page.locator(".ledger-list .feed li").first().waitFor({ timeout: 60_000 });
+await page.waitForTimeout(1500);
+const unnamed = await page
+  .locator(".ledger-list .feed")
+  .getByText(/G[A-Z2-7]{3}…/)
+  .count();
+check("the ledger names every demo payee", unnamed === 0, unnamed);
+await page.screenshot({ path: `${SHOTS}/demo-ledger.png`, fullPage: true });
+
+// The landing page, on a phone and on a laptop.
+await page.goto(`${APP}/`);
+await page.getByRole("heading", { name: /One pot for Mama/ }).waitFor();
+await page.locator(".proof-items b").first().filter({ hasText: /\d/ }).waitFor({ timeout: 30_000 });
+await page.screenshot({ path: `${SHOTS}/landing-phone.png`, fullPage: true });
+const wide = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+const desk = await wide.newPage();
+await desk.goto(`${APP}/`);
+await desk.locator(".proof-items b").first().filter({ hasText: /\d/ }).waitFor({ timeout: 30_000 });
+await desk.waitForTimeout(9000);
+await desk.screenshot({ path: `${SHOTS}/landing-desktop.png`, fullPage: true });
+check("landing shows live proof counts", true);
 
 const proof = await (await fetch(`http://localhost:${API_PORT}/proof`)).json();
 writeFileSync(

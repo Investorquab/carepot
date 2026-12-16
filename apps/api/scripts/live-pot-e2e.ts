@@ -252,7 +252,7 @@ const payAsMama = (amount: string, note: string) =>
     ([p, to, a, n]: string[]) => window.payAsMama(p as string, to as string, a as string, n as string),
     [potId, pharmacy.publicKey(), USD(amount).toString(), note],
   ) as Promise<Record<string, unknown>>;
-const small = await payAsMama("4", "Medplus, blood pressure drugs");
+const small = await payAsMama("4", "Oja Pharmacy, blood pressure drugs");
 expect("Mama pays 4 USDC", small.success, true);
 txs.mamaPays4 = String(small.hash ?? "");
 const big = await payAsMama("25", "Clinic visit and tests");
@@ -322,7 +322,7 @@ expect(
   "API bills read from the pot",
   bills.map((b) => [b.note, BillStatus[b.status]]),
   [
-    ["Medplus, blood pressure drugs", "Paid"],
+    ["Oja Pharmacy, blood pressure drugs", "Paid"],
     ["Clinic visit and tests", "Paid"],
   ],
 );

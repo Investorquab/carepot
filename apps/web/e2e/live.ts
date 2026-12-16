@@ -215,7 +215,7 @@ const avail = await mama.page.getByTestId("available").textContent();
 check("Mama sees what she can spend today in naira", /^₦[\d,]+$/.test(avail ?? ""), avail);
 await mama.page.screenshot({ path: `${SHOTS}/parent-home.png`, fullPage: true });
 await mama.page.getByRole("link", { name: "Pay someone" }).click();
-await mama.page.getByLabel("Name").fill("Medplus Pharmacy");
+await mama.page.getByLabel("Name").fill("Oja Pharmacy");
 await mama.page.getByLabel("Their Stellar address").fill(pharmacy.publicKey());
 await mama.page.locator(".amount-input input").fill("5000");
 await mama.page.getByLabel("Note (optional)").fill("blood pressure drugs");
@@ -226,7 +226,7 @@ check("Mama paid ₦5,000 within her limit", true);
 await mama.page.screenshot({ path: `${SHOTS}/parent-paid.png` });
 
 await mama.page.goto(`${APP}/pot/${potId}/pay?to=${pharmacy.publicKey()}`);
-await mama.page.getByRole("button", { name: /Medplus Pharmacy/ }).waitFor({ timeout: 60_000 });
+await mama.page.getByRole("button", { name: /Oja Pharmacy/ }).waitFor({ timeout: 60_000 });
 await mama.page.locator(".amount-input input").fill("30000");
 await mama.page.getByRole("button", { name: "Hospital" }).click();
 await mama.page.getByLabel("Note (optional)").fill("clinic visit and tests");

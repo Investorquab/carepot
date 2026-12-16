@@ -778,3 +778,264 @@ fieldset.chips {
   font-size: 26px;
   font-weight: 700;
 }
+
+/* ---- Landing ------------------------------------------------------------- */
+.landing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s8);
+}
+.landing h2 {
+  font-size: 30px;
+}
+.lead {
+  font-size: 18px;
+  max-width: 68ch;
+}
+.hero {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: var(--s6);
+  align-items: center;
+  padding-top: var(--s5);
+}
+.hero-title {
+  font-size: clamp(36px, 6vw, 58px);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+}
+.hero-sub {
+  font-size: 19px;
+  max-width: 52ch;
+}
+.hero-cta {
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+.hero-art {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr;
+  gap: var(--s4);
+  align-items: end;
+}
+.hero-legend {
+  list-style: none;
+  margin: var(--s3) 0 0;
+  padding: 0;
+  font-size: 14px;
+  display: grid;
+  gap: var(--s1);
+}
+.hero-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  transition: opacity 0.4s;
+}
+.hero-bill {
+  transition: opacity 0.4s;
+  margin-bottom: var(--s6);
+}
+.hero-bill .big {
+  font-size: 32px;
+  margin: var(--s2) 0;
+}
+.proof {
+  border-block: 2px solid var(--indigo);
+  padding: var(--s5) 0;
+  display: grid;
+  gap: var(--s3);
+}
+.proof-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--s4);
+}
+.proof-items li {
+  display: grid;
+  gap: var(--s1);
+}
+.proof-items b {
+  font-family: var(--font-head);
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+}
+.proof-items span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.quotes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+}
+.quote {
+  margin: 0;
+  padding: var(--s5);
+  border-left: 6px solid var(--clay);
+  background: var(--surface);
+  border-radius: 0 var(--r-card) var(--r-card) 0;
+  display: grid;
+  gap: var(--s3);
+}
+.quote blockquote {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.quote figcaption {
+  font-size: 14px;
+  color: var(--muted);
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s5);
+}
+.step {
+  display: grid;
+  gap: var(--s4);
+  align-content: start;
+}
+.step img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 390 / 640;
+  object-fit: cover;
+  object-position: top;
+  border: 2px solid var(--indigo);
+  border-radius: 22px;
+  background: var(--surface);
+}
+.step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--indigo);
+  color: var(--base);
+  font-weight: 700;
+}
+.ticks {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--s2);
+}
+.ticks li::marker {
+  color: var(--ok);
+}
+.muted-ticks li::marker {
+  color: var(--muted);
+}
+.judges {
+  background: var(--indigo);
+  color: var(--base);
+  border-radius: var(--r-card);
+  padding: var(--s6);
+}
+.judges a {
+  color: #ffd791;
+}
+.path {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: var(--s2);
+  font-size: 17px;
+}
+.ids {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s2) var(--s4);
+  margin: var(--s3) 0 0;
+  font-size: 14px;
+}
+.ids dt {
+  font-weight: 700;
+}
+.ids dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mono {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+.built {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--s3);
+  max-width: 76ch;
+}
+details {
+  border-bottom: 1px solid var(--line);
+  padding: var(--s3) 0;
+  max-width: 76ch;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 17px;
+}
+details p {
+  margin-top: var(--s2);
+}
+.final {
+  display: grid;
+  justify-items: start;
+  gap: var(--s4);
+  padding: var(--s6);
+  background: var(--clay-soft);
+  border-radius: var(--r-card);
+}
+@media (max-width: 900px) {
+  .hero,
+  .quotes,
+  .rules {
+    grid-template-columns: 1fr;
+  }
+  .steps {
+    grid-template-columns: 1fr 1fr;
+  }
+  .proof-items {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .landing {
+    gap: var(--s7);
+  }
+  .hero-art {
+    grid-template-columns: 130px 1fr;
+  }
+  .hero-bill .big {
+    font-size: 24px;
+  }
+  .steps,
+  .ids {
+    grid-template-columns: 1fr;
+  }
+  .ids dd {
+    margin-bottom: var(--s2);
+  }
+  .proof-items {
+    grid-template-columns: 1fr 1fr;
+  }
+  .judges {
+    padding: var(--s5);
+  }
+}
+.landing .proof h2 {
+  font-size: 14px;
+}

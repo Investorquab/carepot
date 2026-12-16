@@ -42,7 +42,7 @@ export function namer(pot: PotView | undefined, bills: BillView[] | undefined) {
   return (addr: string) => names.get(addr) ?? short(addr);
 }
 
-/** "Medplus, blood pressure drugs" → "Medplus". */
+/** "Oja Pharmacy, blood pressure drugs" → "Oja Pharmacy". */
 export const payeeName = (note: string) => note.split(/[,·–-]/)[0]?.trim() || note;
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
