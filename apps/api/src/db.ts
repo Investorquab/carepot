@@ -201,42 +201,60 @@ export class Store {
     });
   }
 
-  /** Totals for the home screen: money in per member, money out per category. */
-  totals(potId: string): {
+  /**
+   * Totals for the home screen: money in per member (all time and since
+   * `periodStartMs`, the start of the pot's current month), money out per category.
+   */
+  totals(
+    potId: string,
+    periodStartMs = Number.POSITIVE_INFINITY,
+  ): {
     given: Map<string, bigint>;
+    givenThisPeriod: Map<string, bigint>;
+    outThisPeriod: bigint;
     unattributed: bigint;
     inTotal: bigint;
     outTotal: bigint;
     byCategory: Map<string, bigint>;
   } {
     const given = new Map<string, bigint>();
+    const givenThisPeriod = new Map<string, bigint>();
     let unattributed = 0n;
     let inTotal = 0n;
     for (const r of this.deposits(potId)) {
       inTotal += r.amount;
-      if (r.member) given.set(r.member, (given.get(r.member) ?? 0n) + r.amount);
-      else unattributed += r.amount;
+      if (r.member) {
+        given.set(r.member, (given.get(r.member) ?? 0n) + r.amount);
+        if (Date.parse(r.at) >= periodStartMs)
+          givenThisPeriod.set(r.member, (givenThisPeriod.get(r.member) ?? 0n) + r.amount);
+      } else unattributed += r.amount;
     }
     const byCategory = new Map<string, bigint>();
     let outTotal = 0n;
+    let outThisPeriod = 0n;
     const out = this.db
-      .prepare("SELECT category, amount FROM activity WHERE pot = ? AND kind = 'paid'")
-      .all(potId) as { category: string; amount: string }[];
+      .prepare("SELECT category, amount, at FROM activity WHERE pot = ? AND kind = 'paid'")
+      .all(potId) as { category: string; amount: string; at: string }[];
     for (const r of out) {
       const a = BigInt(r.amount);
       outTotal += a;
+      if (Date.parse(r.at) >= periodStartMs) outThisPeriod += a;
       byCategory.set(r.category, (byCategory.get(r.category) ?? 0n) + a);
     }
-    return { given, unattributed, inTotal, outTotal, byCategory };
+    return { given, givenThisPeriod, outThisPeriod, unattributed, inTotal, outTotal, byCategory };
   }
 
-  private deposits(potId: string): { member: string | null; amount: bigint }[] {
+  private deposits(potId: string): { member: string | null; amount: bigint; at: string }[] {
     const pot = this.pot(potId);
     if (!pot) return [];
     const rows = this.db
-      .prepare("SELECT actor, mux_id, amount FROM activity WHERE pot = ? AND kind = 'deposit'")
-      .all(potId) as { actor: string; mux_id: number | null; amount: string }[];
-    return rows.map((r) => ({ member: creditedMember(pot, r.actor, r.mux_id), amount: BigInt(r.amount) }));
+      .prepare("SELECT actor, mux_id, amount, at FROM activity WHERE pot = ? AND kind = 'deposit'")
+      .all(potId) as { actor: string; mux_id: number | null; amount: string; at: string }[];
+    return rows.map((r) => ({
+      member: creditedMember(pot, r.actor, r.mux_id),
+      amount: BigInt(r.amount),
+      at: r.at,
+    }));
   }
 
   logRelay(kind: string, target: string | null, fn: string | null, hash: string | null, ok: boolean): void {

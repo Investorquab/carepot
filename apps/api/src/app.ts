@@ -44,6 +44,7 @@ export interface Deps {
   maxPots: number;
   allowedOrigins: string[];
   ipOf(c: Context): string;
+  now(): number;
 }
 
 const json = (v: unknown) =>
@@ -94,9 +95,14 @@ export function createApp(d: Deps): Hono {
   app.get("/pots/:id", (c) => {
     const pot = d.store.pot(c.req.param("id"));
     if (!pot) return c.json({ error: "unknown pot" }, 404);
-    const t = d.store.totals(pot.id);
+    // The pot's months run from its start in steps of period_secs (as the contract counts them).
+    const nowS = Math.floor(d.now() / 1000);
+    const index = Math.max(0, Math.floor((nowS - pot.startedAt) / pot.config.periodSecs));
+    const periodStart = pot.startedAt + index * pot.config.periodSecs;
+    const t = d.store.totals(pot.id, periodStart * 1000);
     const shares = fairShare(
-      pot.members.filter((m) => m.role !== 1).map((m) => ({ addr: m.addr, weight: m.weight })),
+      // Only siblings share the cost; the parent and carers spend.
+      pot.members.filter((m) => m.role === 0).map((m) => ({ addr: m.addr, weight: m.weight })),
       t.given,
     );
     return c.json(
@@ -115,6 +121,13 @@ export function createApp(d: Deps): Hono {
           byCategory: Object.fromEntries(t.byCategory),
         },
         shares,
+        period: {
+          index,
+          start: periodStart,
+          end: periodStart + pot.config.periodSecs,
+          given: Object.fromEntries(t.givenThisPeriod),
+          out: t.outThisPeriod,
+        },
       }),
     );
   });

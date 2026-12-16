@@ -9,7 +9,7 @@ import { type BillView, createApp } from "./app.js";
 import { server, TESTNET } from "./chain.js";
 import { Store } from "./db.js";
 import { Limiter } from "./forwarder.js";
-import { Rates, reflectorReader } from "./fx.js";
+import { cbnReader, Rates, reflectorReader } from "./fx.js";
 import { pollOnce, registerPot, rpcChain } from "./indexer.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
@@ -28,6 +28,8 @@ export function readConfig(env = process.env) {
       env.ACCOUNT_WASM_HASH ?? "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
     potWasmHashes: list(env.POT_WASM_HASHES),
     ngnPerUsd: env.NGN_PER_USD ? Number(env.NGN_PER_USD) : null,
+    /** Read the naira rate from the Central Bank of Nigeria (set CBN_RATES=0 to turn off). */
+    cbnRates: env.CBN_RATES !== "0",
     allowedOrigins: list(env.ALLOWED_ORIGINS ?? "http://localhost:5173"),
     trustProxy: env.TRUST_PROXY === "1",
     pollMs: Number(env.POLL_MS ?? 5000),
@@ -80,7 +82,13 @@ export async function start(cfg: Config) {
   const app = createApp({
     store,
     chain,
-    rates: new Rates(reflectorReader(server, TESTNET.passphrase), cfg.ngnPerUsd),
+    rates: new Rates(
+      reflectorReader(server, TESTNET.passphrase),
+      cfg.ngnPerUsd,
+      5 * 60_000,
+      Date.now,
+      cfg.cbnRates ? cbnReader() : null,
+    ),
     bills: readBills,
     submit: async (func, auth) => {
       const r = await channels.submitSorobanTransaction({ func, auth });
@@ -97,6 +105,7 @@ export async function start(cfg: Config) {
     maxPots: cfg.maxPots,
     allowedOrigins: cfg.allowedOrigins,
     ipOf,
+    now: Date.now,
   });
 
   // Pots to index from the start, as "id" or "id:fromLedger" (the demo family).

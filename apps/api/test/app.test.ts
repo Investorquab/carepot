@@ -35,6 +35,7 @@ function setup(over: Partial<Deps> = {}) {
     maxPots: 3,
     allowedOrigins: ["https://carepot.example"],
     ipOf: () => "1.2.3.4",
+    now: () => Date.parse("2026-12-15T14:18:00Z"),
     ...over,
   });
   return { app, store, submitted };
@@ -60,12 +61,14 @@ describe("API", () => {
     });
     expect(p.members[2]).toMatchObject({ name: "Kemi", given: "150000000" });
     expect(p.members[2].wAddress).toMatch(/^W/);
+    expect(p.period).toMatchObject({ index: 0, out: "290000000" });
+    expect(p.period.given[member("Kemi")]).toBe("150000000");
     expect(p.shares.map((s: { addr: string }) => s.addr)).toEqual([
       member("Tunde"),
       member("Bisi"),
       member("Kemi"),
-      member("Dayo"),
     ]);
+    expect(p.shares.map((s: { agreedBps: number }) => s.agreedBps)).toEqual([3750, 3750, 2500]);
   });
 
   it("serves the ledger and 404s unknown pots", async () => {

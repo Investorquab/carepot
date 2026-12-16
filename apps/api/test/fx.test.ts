@@ -48,3 +48,45 @@ describe("Rates", () => {
     expect(r.GBP?.perUsd).toBeCloseTo(0.7787, 4);
   });
 });
+
+describe("CBN naira rate", () => {
+  const rows = [
+    { currency: "US DOLLAR", ratedate: "2026-12-11", centralrate: "1395.9937" },
+    { currency: "US DOLLAR", ratedate: "2026-12-14", centralrate: "1397.0317" },
+    { currency: "POUNDS STERLING", ratedate: "2026-12-14", centralrate: "1800" },
+    { currency: "US DOLLAR", ratedate: "garbage", centralrate: "1" },
+  ];
+
+  it("takes the latest US dollar central rate", async () => {
+    const { latestUsd } = await import("../src/fx.js");
+    expect(latestUsd(rows)).toEqual({ perUsd: 1397.0317, date: "2026-12-14" });
+    expect(latestUsd({})).toBeNull();
+  });
+
+  it("labels naira with the CBN and its date, and falls back to the display rate", async () => {
+    const ok = new Rates(
+      async () => null,
+      1500,
+      0,
+      Date.now,
+      async () => ({ perUsd: 1397.0317, date: "2026-12-14" }),
+    );
+    expect((await ok.get()).NGN).toMatchObject({ perUsd: 1397.0317, source: "cbn", asOf: "2026-12-14" });
+    const down = new Rates(
+      async () => null,
+      1500,
+      0,
+      Date.now,
+      async () => {
+        throw new Error("cbn down");
+      },
+    );
+    expect((await down.get()).NGN).toMatchObject({ perUsd: 1500, source: "display rate" });
+  });
+
+  it("reads the CBN endpoint through fetch", async () => {
+    const { cbnReader } = await import("../src/fx.js");
+    const fake = (async () => new Response(JSON.stringify(rows))) as unknown as typeof fetch;
+    expect(await cbnReader(fake)()).toEqual({ perUsd: 1397.0317, date: "2026-12-14" });
+  });
+});
