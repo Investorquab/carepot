@@ -20,12 +20,12 @@ mkdir -p deploy/data && sudo chown 1000:1000 deploy/data   # or set CAREPOT_DATA
 
 Fill in `deploy/api.env`:
 
-| Setting            | Value                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| `CHANNELS_API_KEY` | a testnet key from https://channels.openzeppelin.com/testnet/gen                                   |
-| `POT_WASM_HASHES`  | `ab90dc9b21cfdf6a8077b9170b7587c570b8fb59c14b2d855c38242423a678c0` (the pot contract in this repo) |
-| `ALLOWED_ORIGINS`  | the web app's address, e.g. `https://carepot.vercel.app`                                           |
-| `DEMO_FILE`        | `data/demo-keys.json` (optional, see below)                                                        |
+| Setting            | Value                                                                                                                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHANNELS_API_KEY` | a testnet key from https://channels.openzeppelin.com/testnet/gen                                                                                                                                                                  |
+| `POT_WASM_HASHES`  | `9b9a09d8a7b4eea96f2d08a905bbe7e20c83a27e01f7bb3cdc65cb46147ed79a` (the pot contract in this repo). Comma-separate older hashes to keep serving pots made with them, e.g. `ab90dc9b…a678c0` from before trusted payees and votes. |
+| `ALLOWED_ORIGINS`  | the web app's address, e.g. `https://carepot.vercel.app`                                                                                                                                                                          |
+| `DEMO_FILE`        | `data/demo-keys.json` (optional, see below)                                                                                                                                                                                       |
 
 Then start it:
 
