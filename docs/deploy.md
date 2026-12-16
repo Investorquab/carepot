@@ -11,7 +11,7 @@ HTTPS certificate on its own.
 ```bash
 git clone <this repository> carepot && cd carepot
 cp apps/api/.env.example deploy/api.env
-mkdir -p deploy/data && sudo chown 1000:1000 deploy/data
+mkdir -p deploy/data && sudo chown 1000:1000 deploy/data   # or set CAREPOT_DATA to another folder
 ```
 
 Fill in `deploy/api.env`:
