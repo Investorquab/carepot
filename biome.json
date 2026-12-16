@@ -7,6 +7,7 @@
       "!**/dist-e2e",
       "!**/node_modules",
       "!contracts/target",
+      "!contracts/**/test_snapshots",
       "!private",
       "!**/*.wasm",
       "!**/fixtures",
