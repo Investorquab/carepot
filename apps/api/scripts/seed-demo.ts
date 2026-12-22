@@ -249,8 +249,8 @@ await vote(bisi, "Bisi", trustTaxi);
 await vote(kemi, "Kemi", trustTaxi);
 await care("trip", 180, "Took Mama to the clinic");
 await give(tunde, "Tunde", "40");
-const checkUp = await pay(mama, "Mama", "clinic", "45", "hospital", "Check-up and blood tests");
-await approve(tunde, "Tunde", checkUp);
+// Over Mama's own daily limit, but the family gave the clinic its own monthly limit: paid at once.
+await pay(mama, "Mama", "clinic", "45", "hospital", "Check-up and blood tests");
 await pay(mama, "Mama", "taxi", "3", "transport", "Taxi to church and back");
 await toW(kemi, "Kemi", 3, "40");
 await pay(dayo, "Dayo", "pharmacy", "7", "medicine", "Glucose test strips");

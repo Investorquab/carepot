@@ -40,7 +40,8 @@ const api = await start({
   port: API_PORT,
   dbPath: ":memory:",
   channelsKey,
-  potWasmHashes: [wasmHash],
+  // The local build, and the release the demo pot may have been seeded from (POT_WASM_HASHES).
+  potWasmHashes: [wasmHash, ...readConfig().potWasmHashes],
   allowedOrigins: [APP],
   demoFile: `${root}apps/api/data/demo-keys.json`,
   keeperMs: 0,
