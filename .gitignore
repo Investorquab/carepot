@@ -22,3 +22,4 @@ test-results/
 dist-e2e*
 deploy/api.env
 deploy/data
+apps/api/scripts/.probe/
