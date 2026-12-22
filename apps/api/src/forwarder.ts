@@ -18,6 +18,7 @@ export const POT_FUNCTIONS = new Set([
   "decline",
   "cancel",
   "emergency",
+  "release",
   "log_care",
   "propose",
   "vote",

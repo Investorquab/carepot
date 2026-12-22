@@ -45,9 +45,19 @@ export interface PotView {
   name: string;
   members: MemberView[];
   /** reserve is missing on pots made before reserves existed. */
-  config: { daySecs: number; periodSecs: number; approvalsNeeded: number; reserve?: string };
-  /** Payees the family trusts; missing on pots made before trusted payees. */
-  payees?: { addr: string; name: string }[];
+  config: {
+    daySecs: number;
+    periodSecs: number;
+    approvalsNeeded: number;
+    reserve?: string;
+    /** Seconds before an unanswered emergency to a trusted payee pays itself (0 or missing: never). */
+    emergencyWait?: number;
+  };
+  /**
+   * Payees the family trusts; missing on pots made before trusted payees.
+   * `limit`: what the pot pays them a month beyond anyone's own limits ("0": none).
+   */
+  payees?: { addr: string; name: string; limit?: string }[];
   startedAt: number;
   totals: {
     in: string;
@@ -98,7 +108,9 @@ export interface LedgerRow {
 export type ChangeView =
   | { kind: "limits"; member: string; day: string; period: string }
   | { kind: "weight"; member: string; weight: number }
-  | { kind: "trust"; payee: string; name: string }
+  | { kind: "trust"; payee: string; name: string; limit?: string }
+  | { kind: "payeelim"; payee: string; limit: string }
+  | { kind: "emwait"; secs: number }
   | { kind: "untrust"; payee: string }
   | { kind: "reserve"; amount: string }
   | { kind: "approvals"; n: number }

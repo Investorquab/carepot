@@ -176,8 +176,9 @@ const deployed = await (
         period_secs: 2_592_000n,
         approvals_needed: 1,
         reserve: 0n,
+        emergency_wait: 0n,
       },
-      payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy" }],
+      payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy", limit: 0n }],
       members: [
         m(tunde.addr, "Tunde", "London", Role.Sibling, 3, "0", "0"),
         m(kemi.addr, "Kemi", "Toronto", Role.Sibling, 2, "0", "0"),

@@ -17,13 +17,17 @@ export type DemoBody =
   | { method: "pay"; to: string; amount: string; category: string; note: string; receipt?: string }
   | { method: "approve" | "decline" | "cancel"; billId: string }
   | { method: "emergency"; to: string; amount: string; note: string }
+  | { method: "release"; billId: string }
   | { method: "log_care"; kind: string; minutes: number; note: string }
   | { method: "propose"; change: DemoChange }
   | { method: "vote"; id: string; yes: boolean };
 
 /** The rule changes the demo family can vote on. */
 export type DemoChange =
-  | { kind: "trust" | "untrust"; payee: string }
+  | { kind: "trust"; payee: string; limit?: string }
+  | { kind: "untrust"; payee: string }
+  | { kind: "payeelim"; payee: string; limit: string }
+  | { kind: "emwait"; secs: number }
   | { kind: "limits"; member: string; day: string; period: string }
   | { kind: "reserve"; amount: string };
 

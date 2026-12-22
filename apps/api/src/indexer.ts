@@ -40,8 +40,9 @@ export function rpcChain(server: rpc.Server, rpcUrl: string, passphrase: string)
           periodSecs: Number(i.config.period_secs),
           approvalsNeeded: i.config.approvals_needed,
           reserve: i.config.reserve.toString(),
+          emergencyWait: Number(i.config.emergency_wait ?? 0),
         },
-        payees: i.payees.map((p) => ({ addr: p.addr, name: p.name })),
+        payees: i.payees.map((p) => ({ addr: p.addr, name: p.name, limit: (p.limit ?? 0n).toString() })),
         startedAt: Number(i.started_at),
       };
     },

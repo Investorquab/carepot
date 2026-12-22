@@ -17,6 +17,7 @@ import {
 import { type DemoChange, unitsToDecimal } from "../lib/demo";
 import { ago, namer, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
 import { show, toPotUnits } from "../lib/money";
+import { DEMO_WAITS, isNoCap, NO_CAP, WAITS, waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
 import { send } from "../lib/wallet";
 
@@ -125,12 +126,27 @@ export function Rules({ id }: { id: string }) {
                 ) : (
                   <ul className="trusted">
                     {trusted.map((t) => (
-                      <li key={t.addr}>{t.name}</li>
+                      <li key={t.addr}>
+                        {t.name}
+                        {t.limit && BigInt(t.limit) > 0n && (
+                          <span className="num">
+                            {" "}
+                            · {isNoCap(t.limit) ? "no cap" : `${show(t.limit, currency, r)} a month`}
+                          </span>
+                        )}
+                      </li>
                     ))}
                   </ul>
                 )}
                 <p className="small muted">
-                  Paying anyone else waits for the family until they vote to trust them.
+                  A payee with its own amount, like a hospital, can be paid up to that much a month beyond
+                  anyone's own limits. Paying anyone else waits for the family until they vote to trust them.
+                </p>
+                <h3>When nobody answers</h3>
+                <p className="small" data-testid="emergency-wait">
+                  {p.config.emergencyWait
+                    ? `An emergency to a trusted payee that nobody approves or declines within ${waitText(p.config.emergencyWait)} pays itself, from the reserve.`
+                    : "An emergency waits until someone in the family approves it. The family can vote to let it pay itself after a few hours."}
                 </p>
               </>
             ) : (
@@ -167,6 +183,13 @@ export function Rules({ id }: { id: string }) {
   );
 }
 
+/** ", up to $500 a month beyond anyone's own limits", or nothing for no own limit. */
+function limitText(limit: string | undefined, currency: Currency, r?: Rates): string {
+  if (!limit || BigInt(limit) === 0n) return "";
+  if (isNoCap(limit)) return ", with no cap beyond anyone's own limits";
+  return `, up to ${show(limit, currency, r)} a month beyond anyone's own limits`;
+}
+
 export function changeText(
   c: ChangeView,
   name: (a: string) => string,
@@ -179,7 +202,15 @@ export function changeText(
     case "weight":
       return `Change ${name(c.member)}'s agreed share to ${c.weight}`;
     case "trust":
-      return `Trust ${c.name} as a payee`;
+      return `Trust ${c.name} as a payee${limitText(c.limit, currency, r)}`;
+    case "payeelim":
+      return BigInt(c.limit) === 0n
+        ? `Pay ${name(c.payee)} only within each person's own limits`
+        : `Let the pot pay ${name(c.payee)}${limitText(c.limit, currency, r)}`;
+    case "emwait":
+      return c.secs === 0
+        ? "Emergencies always wait for someone to approve"
+        : `An emergency nobody answers within ${waitText(c.secs)} pays itself (trusted payees only, up to the reserve)`;
     case "untrust":
       return `Stop trusting ${name(c.payee)}`;
     case "reserve":
@@ -280,12 +311,14 @@ function ProposalCard({
   );
 }
 
-type Kind = "trust" | "untrust" | "limits" | "reserve";
+type Kind = "trust" | "untrust" | "payeelim" | "limits" | "reserve" | "emwait";
 const KINDS: { id: Kind; label: string }[] = [
   { id: "trust", label: "Trust a payee" },
   { id: "untrust", label: "Stop trusting a payee" },
+  { id: "payeelim", label: "A payee's own limit" },
   { id: "limits", label: "Change a limit" },
   { id: "reserve", label: "Change the reserve" },
+  { id: "emwait", label: "When nobody answers" },
 ];
 
 function Propose({
@@ -313,8 +346,14 @@ function Propose({
   const [day, setDay] = useState("");
   const [month, setMonth] = useState("");
   const [reserve, setReserve] = useState("");
+  const [ownLimit, setOwnLimit] = useState("");
+  const [noCap, setNoCap] = useState(false);
+  const waits = inDemo ? DEMO_WAITS : WAITS;
+  const [wait, setWait] = useState(waits[2] ?? 0);
   const trusted = pot.payees ?? [];
   const units = (v: string) => (v.trim() ? toPotUnits(Number(v.replace(/,/g, "")), currency, rates) : -1n);
+  // A payee's own monthly limit: none, an amount, or (outside the demo) no cap.
+  const own = noCap && !inDemo ? NO_CAP : ownLimit.trim() ? units(ownLimit) : 0n;
   const trustable = inDemo ? demo.payees.filter((x) => !trusted.some((t) => t.addr === x.addr)) : [];
 
   let change: Change | null = null;
@@ -322,10 +361,18 @@ function Propose({
   if (kind === "trust") {
     const n = inDemo ? (demo.payees.find((x) => x.addr === payee)?.name ?? "") : payeeName.trim();
     const ok = (StrKey.isValidEd25519PublicKey(payee) || StrKey.isValidContract(payee)) && n.length > 0;
-    if (ok) {
-      change = { tag: "TrustPayee", values: [payee, n.slice(0, 40)] };
-      body = { kind: "trust", payee };
+    if (ok && own >= 0n) {
+      change = { tag: "TrustPayee", values: [payee, n.slice(0, 40), own] };
+      body = { kind: "trust", payee, limit: unitsToDecimal(own) };
     }
+  } else if (kind === "payeelim") {
+    if (trusted.some((t) => t.addr === payee) && own >= 0n) {
+      change = { tag: "SetPayeeLimit", values: [payee, own] };
+      body = { kind: "payeelim", payee, limit: unitsToDecimal(own) };
+    }
+  } else if (kind === "emwait") {
+    change = { tag: "SetEmergencyWait", values: [BigInt(wait)] };
+    body = { kind: "emwait", secs: wait };
   } else if (kind === "untrust") {
     if (trusted.some((t) => t.addr === payee)) {
       change = { tag: "RemovePayee", values: [payee] };
@@ -431,7 +478,7 @@ function Propose({
           </>
         ))}
 
-      {kind === "untrust" &&
+      {(kind === "untrust" || kind === "payeelim") &&
         (trusted.length ? (
           <div className="payees">
             {trusted.map((x) => (
@@ -450,6 +497,50 @@ function Propose({
         ) : (
           <p className="muted small">Nobody is trusted yet.</p>
         ))}
+
+      {(kind === "trust" || kind === "payeelim") && (
+        <>
+          <label className="field">
+            <span>
+              Its own amount a month, beyond anyone's own limits ({CURRENCY[currency].symbol}, optional)
+            </span>
+            <input
+              className="input"
+              inputMode="decimal"
+              value={ownLimit}
+              disabled={noCap && !inDemo}
+              onChange={(e) => setOwnLimit(e.target.value)}
+              placeholder="0: only within each person's own limits"
+            />
+          </label>
+          {!inDemo && (
+            <label className="check">
+              <input type="checkbox" checked={noCap} onChange={(e) => setNoCap(e.target.checked)} /> No cap
+              (for a hospital the family fully trusts; the reserve still stays in the pot)
+            </label>
+          )}
+        </>
+      )}
+
+      {kind === "emwait" && (
+        <fieldset className="chips" style={{ border: 0, padding: 0, margin: 0 }}>
+          <legend className="small muted" style={{ marginBottom: 8 }}>
+            If Mama asks for emergency money for a trusted hospital and nobody approves or declines it in
+            time, it pays itself from the reserve.
+          </legend>
+          {waits.map((w) => (
+            <button
+              type="button"
+              key={w}
+              className="chip"
+              aria-pressed={wait === w}
+              onClick={() => setWait(w)}
+            >
+              {w === 0 ? "Never: always wait" : `After ${waitText(w)}`}
+            </button>
+          ))}
+        </fieldset>
+      )}
 
       {kind === "limits" && (
         <>

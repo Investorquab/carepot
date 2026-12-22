@@ -57,6 +57,7 @@ fn cfg(env: &Env, approvals: u32) -> Config {
         period_secs: MONTH,
         approvals_needed: approvals,
         reserve: 0,
+        emergency_wait: 0,
     }
 }
 
@@ -64,6 +65,7 @@ fn payee(env: &Env, addr: &Address, name: &str) -> Payee {
     Payee {
         addr: addr.clone(),
         name: s(env, name),
+        limit: 0,
     }
 }
 
@@ -235,6 +237,7 @@ fn creation_rejects_bad_families() {
         period_secs: DAY - 1,
         approvals_needed: 1,
         reserve: 0,
+        emergency_wait: 0,
     };
     assert!(!try_create(&env, &token, bad_period, ok));
 }
@@ -632,7 +635,7 @@ fn new_payees_always_wait_for_the_family() {
 fn trusting_a_payee_takes_a_family_majority() {
     let f = funded();
     // Four voters (three siblings and the carer): a majority is three.
-    let change = Change::TrustPayee(f.clinic.clone(), s(&f.env, "Ring Road Clinic"));
+    let change = Change::TrustPayee(f.clinic.clone(), s(&f.env, "Ring Road Clinic"), 0);
     let id = f.pot.propose(&f.mama, &change);
     // Mama can ask but doesn't vote.
     assert!(f.pot.try_vote(&f.mama, &id, &true).is_err());
@@ -712,8 +715,8 @@ fn impossible_changes_are_refused_up_front() {
         Change::SetLimits(f.mama.clone(), 500, 100),
         Change::SetLimits(f.tunde.clone(), 10, 10), // siblings don't spend
         Change::SetWeight(f.tunde.clone(), 0),
-        Change::TrustPayee(f.pharmacy.clone(), s(&f.env, "again")),
-        Change::TrustPayee(f.kemi.clone(), s(&f.env, "a member")),
+        Change::TrustPayee(f.pharmacy.clone(), s(&f.env, "again"), 0),
+        Change::TrustPayee(f.kemi.clone(), s(&f.env, "a member"), 0),
         Change::RemovePayee(f.clinic.clone()),
         Change::SetReserve(-1),
         Change::SetApprovals(0),
@@ -868,4 +871,212 @@ fn siblings_name_their_recovery_helper_keys() {
     // And it needs the sibling's own signature.
     f.env.set_auths(&[]);
     assert!(f.pot.try_set_helper_key(&f.kemi, &Some(other)).is_err());
+}
+
+// ------------------------------------------------------- payee limits
+
+/// Trusts the clinic with its own limit, by a family vote.
+fn trust_clinic(f: &Family, limit: i128) {
+    let id = f.pot.propose(
+        &f.tunde,
+        &Change::TrustPayee(f.clinic.clone(), s(&f.env, "Ring Road Clinic"), limit),
+    );
+    f.pot.vote(&f.bisi, &id, &true);
+    assert_eq!(f.pot.vote(&f.kemi, &id, &true), ProposalStatus::Passed);
+}
+
+#[test]
+fn a_trusted_hospital_can_be_paid_beyond_mamas_own_limit() {
+    let f = funded();
+    trust_clinic(&f, 600);
+    // Mama's own limit is 50 a day; the clinic's is 600 a month.
+    assert_eq!(pay(&f, &f.mama, &f.clinic, 400).status, BillStatus::Paid);
+    assert_eq!(f.pot.payee_left(&f.clinic), 200);
+    // Her own allowance is untouched.
+    assert_eq!(f.pot.allowance(&f.mama).day_left, 50);
+    // The clinic's limit is shared by everyone who pays it.
+    assert_eq!(pay(&f, &f.dayo, &f.clinic, 150).status, BillStatus::Paid);
+    assert_eq!(f.pot.payee_left(&f.clinic), 50);
+    // Past the clinic's limit, her own limits apply again: 60 is over 50 a day.
+    let out = pay(&f, &f.mama, &f.clinic, 60);
+    assert_eq!(
+        (out.status, out.reason),
+        (BillStatus::Held, HoldReason::OverDayLimit)
+    );
+    // ...and 40 fits the clinic's remaining 50.
+    assert_eq!(pay(&f, &f.mama, &f.clinic, 40).status, BillStatus::Paid);
+    assert_eq!(f.token.balance(&f.clinic), 590);
+    // The limit starts again next month.
+    f.env.ledger().with_mut(|l| l.timestamp += MONTH);
+    assert_eq!(f.pot.payee_left(&f.clinic), 600);
+    // An ordinary trusted payee has no limit of its own.
+    assert_eq!(f.pot.payee_left(&f.pharmacy), 0);
+}
+
+#[test]
+fn a_payee_limit_still_keeps_the_reserve_and_changes_only_by_vote() {
+    let f = funded();
+    trust_clinic(&f, i128::MAX);
+    let id = f.pot.propose(&f.tunde, &Change::SetReserve(1_500));
+    f.pot.vote(&f.bisi, &id, &true);
+    f.pot.vote(&f.kemi, &id, &true);
+    // No cap, but it may not dip into the reserve: 2,000 - 600 < 1,500.
+    let out = pay(&f, &f.mama, &f.clinic, 600);
+    assert_eq!(
+        (out.status, out.reason),
+        (BillStatus::Held, HoldReason::UsesReserve)
+    );
+    assert_eq!(pay(&f, &f.mama, &f.clinic, 500).status, BillStatus::Paid);
+    // Nobody changes a payee's limit alone; a vote can.
+    let id = f
+        .pot
+        .propose(&f.bisi, &Change::SetPayeeLimit(f.clinic.clone(), 100));
+    f.pot.vote(&f.tunde, &id, &true);
+    assert_eq!(f.pot.vote(&f.dayo, &id, &true), ProposalStatus::Passed);
+    assert_eq!(f.pot.info().payees.get(1).unwrap().limit, 100);
+    // Bad limits are refused when proposed.
+    assert!(f
+        .pot
+        .try_propose(&f.bisi, &Change::SetPayeeLimit(f.clinic.clone(), -1))
+        .is_err());
+    assert!(f
+        .pot
+        .try_propose(&f.bisi, &Change::SetPayeeLimit(f.dayo.clone(), 1))
+        .is_err());
+}
+
+// ------------------------------------------------- unanswered emergencies
+
+fn set_wait(f: &Family, secs: u64, reserve: i128) {
+    for c in [Change::SetEmergencyWait(secs), Change::SetReserve(reserve)] {
+        let id = f.pot.propose(&f.tunde, &c);
+        f.pot.vote(&f.bisi, &id, &true);
+        assert_eq!(f.pot.vote(&f.kemi, &id, &true), ProposalStatus::Passed);
+    }
+}
+
+#[test]
+fn an_unanswered_emergency_to_a_trusted_hospital_pays_itself_after_the_wait() {
+    let f = funded();
+    trust_clinic(&f, 0);
+    set_wait(&f, 6 * 3_600, 800);
+    let note = s(&f.env, "Admitted at night");
+    let out = f.pot.emergency(&f.mama, &f.clinic, &700, &note);
+    assert_eq!(out.status, BillStatus::Held);
+    // Not before the wait is over.
+    f.env.ledger().with_mut(|l| l.timestamp += 6 * 3_600 - 1);
+    assert_eq!(
+        f.pot.try_release(&f.mama, &out.bill_id),
+        Err(Ok(Error::TooEarly.into()))
+    );
+    f.env.ledger().with_mut(|l| l.timestamp += 1);
+    // Outsiders can't push it through.
+    let stranger = Address::generate(&f.env);
+    assert!(f.pot.try_release(&stranger, &out.bill_id).is_err());
+    assert_eq!(f.pot.release(&f.mama, &out.bill_id), BillStatus::Paid);
+    assert_eq!(f.token.balance(&f.clinic), 700);
+    let bill = f.pot.bill(&out.bill_id);
+    assert_eq!((bill.status, bill.approvals.len()), (BillStatus::Paid, 0));
+    // It happens once.
+    assert!(f.pot.try_release(&f.mama, &out.bill_id).is_err());
+    // Self-paying emergencies share the reserve: 700 of 800 is used this month.
+    let next = f.pot.emergency(&f.mama, &f.clinic, &200, &note);
+    f.env.ledger().with_mut(|l| l.timestamp += 6 * 3_600);
+    assert_eq!(
+        f.pot.try_release(&f.dayo, &next.bill_id),
+        Err(Ok(Error::OverReserve.into()))
+    );
+    // A sibling can still approve it.
+    assert_eq!(f.pot.approve(&f.kemi, &next.bill_id), BillStatus::Paid);
+}
+
+#[test]
+fn an_emergency_does_not_pay_itself_when_declined_untrusted_or_turned_off() {
+    let f = funded();
+    let note = s(&f.env, "Hospital");
+    // The family hasn't chosen a wait: emergencies wait for an approval.
+    trust_clinic(&f, 0);
+    let a = f.pot.emergency(&f.mama, &f.clinic, &100, &note);
+    f.env.ledger().with_mut(|l| l.timestamp += 7 * DAY);
+    assert_eq!(
+        f.pot.try_release(&f.mama, &a.bill_id),
+        Err(Ok(Error::TooEarly.into()))
+    );
+
+    set_wait(&f, 3_600, 1_000);
+    // To someone the family hasn't trusted: never by itself.
+    let stranger = Address::generate(&f.env);
+    let b = f.pot.emergency(&f.mama, &stranger, &100, &note);
+    f.env.ledger().with_mut(|l| l.timestamp += 3_600);
+    assert_eq!(
+        f.pot.try_release(&f.mama, &b.bill_id),
+        Err(Ok(Error::NotTrusted.into()))
+    );
+
+    // A sibling who says no within the wait stops it.
+    let c = f.pot.emergency(&f.mama, &f.clinic, &100, &note);
+    f.pot.decline(&f.bisi, &c.bill_id);
+    f.env.ledger().with_mut(|l| l.timestamp += 3_600);
+    assert_eq!(
+        f.pot.try_release(&f.mama, &c.bill_id),
+        Err(Ok(Error::BillNotHeld.into()))
+    );
+
+    // An ordinary held bill never pays itself.
+    let d = pay(&f, &f.mama, &f.clinic, 90);
+    assert_eq!(d.status, BillStatus::Held);
+    f.env.ledger().with_mut(|l| l.timestamp += 3_600);
+    assert_eq!(
+        f.pot.try_release(&f.mama, &d.bill_id),
+        Err(Ok(Error::BillNotHeld.into()))
+    );
+
+    // The wait has a ceiling of a week.
+    assert!(f
+        .pot
+        .try_propose(&f.tunde, &Change::SetEmergencyWait(8 * DAY))
+        .is_err());
+}
+
+#[test]
+fn papa_has_his_own_phone_and_his_own_limits() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    let mint = StellarAssetClient::new(&env, &sac.address());
+    let (tunde, bisi, mama, papa, shop) = (
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    );
+    let members = vec![
+        &env,
+        member(&env, &tunde, "Tunde", Role::Sibling, 1, 0, 0),
+        member(&env, &bisi, "Bisi", Role::Sibling, 1, 0, 0),
+        member(&env, &mama, "Mama", Role::Parent, 0, 50, 300),
+        member(&env, &papa, "Papa", Role::Parent, 0, 20, 100),
+    ];
+    let payees = vec![&env, payee(&env, &shop, "Shop")];
+    let id = env.register(Pot, (sac.address(), cfg(&env, 1), members, payees));
+    let pot = PotClient::new(&env, &id);
+    mint.mint(&tunde, &1_000);
+    pot.contribute(&tunde, &1_000);
+    let food = symbol_short!("food");
+    let note = s(&env, "");
+    assert_eq!(
+        pot.pay(&papa, &shop, &20, &food, &note, &None).status,
+        BillStatus::Paid
+    );
+    // Papa's 20 a day is his own; Mama's 50 is untouched.
+    assert_eq!(
+        pot.pay(&papa, &shop, &1, &food, &note, &None).status,
+        BillStatus::Held
+    );
+    assert_eq!(pot.allowance(&mama).day_left, 50);
+    // Parents spend but don't approve each other's bills.
+    let held = pot.pay(&mama, &shop, &60, &food, &note, &None);
+    assert!(pot.try_approve(&papa, &held.bill_id).is_err());
+    assert_eq!(pot.approve(&bisi, &held.bill_id), BillStatus::Paid);
 }

@@ -37,6 +37,7 @@ export const DEMO_METHODS = [
   "decline",
   "cancel",
   "emergency",
+  "release",
   "log_care",
   "propose",
   "vote",
@@ -50,7 +51,9 @@ export const DEMO_CAP: Record<"contribute" | "pay", bigint> = {
 const MAX_NOTE = 140;
 export const CARE_KINDS = ["visit", "night", "trip", "errand", "other"];
 /** Rule changes visitors may put to the demo family's vote, and their bounds. */
-export const DEMO_CHANGES = ["trust", "untrust", "limits", "reserve"] as const;
+export const DEMO_CHANGES = ["trust", "untrust", "payeelim", "limits", "reserve", "emwait"] as const;
+/** Waits the demo offers before an unanswered emergency pays itself, in seconds. */
+const DEMO_WAITS = [0, 600, 3_600, 6 * 3_600, 24 * 3_600];
 const LIMIT_RANGE = [toUnits("5"), toUnits("500")] as const;
 const RESERVE_MAX = toUnits("100");
 
@@ -66,7 +69,7 @@ export type DemoCall =
       /** sha256 of a receipt photo already sent for the demo pot, as hex. */
       receipt?: string;
     }
-  | { method: "approve" | "decline" | "cancel"; signer: string; billId: bigint }
+  | { method: "approve" | "decline" | "cancel" | "release"; signer: string; billId: bigint }
   | { method: "emergency"; signer: string; to: string; amount: bigint; note: string }
   | { method: "log_care"; signer: string; kind: string; minutes: number; note: string }
   | { method: "propose"; signer: string; change: Change }
@@ -161,18 +164,29 @@ export function checkDemoAct(
     if (typeof b.yes !== "boolean") return no("vote yes or no");
     return { ok: true, call: { method, signer: me.addr, id: BigInt(b.id), yes: b.yes } };
   }
-  // approve, decline, cancel
+  // approve, decline, cancel, release
   if (typeof b.billId !== "string" || !/^\d{1,10}$/.test(b.billId)) return no("which bill?");
-  if (method !== "cancel" && me.role === 1) return no("Mama can't approve her own family's holds");
+  if ((method === "approve" || method === "decline") && me.role === 1)
+    return no("Mama can't approve her own family's holds");
   return {
     ok: true,
-    call: { method: method as "approve" | "decline" | "cancel", signer: me.addr, billId: BigInt(b.billId) },
+    call: {
+      method: method as "approve" | "decline" | "cancel" | "release",
+      signer: me.addr,
+      billId: BigInt(b.billId),
+    },
   };
 }
 
 function noteOf(v: unknown): string | null {
   const note = typeof v === "string" ? v.trim() : "";
   return note.length > MAX_NOTE ? null : note;
+}
+
+/** A payee's own monthly limit: "0" for none, up to the demo's limit range. */
+function payeeLimitOf(v: unknown): bigint | string {
+  if (v === undefined || v === "0") return 0n;
+  return amountOf(v, LIMIT_RANGE[1]);
 }
 
 /** The rule changes the demo allows: trust or untrust a demo payee, Mama's limits, the reserve. */
@@ -184,9 +198,22 @@ function demoChange(v: unknown, demo: DemoInfo): Change | string {
     case "untrust": {
       const payee = demo.payees.find((p) => p.addr === c.payee);
       if (!payee) return "choose one of the demo payees";
-      return c.kind === "trust"
-        ? { tag: "TrustPayee", values: [payee.addr, payee.name] }
-        : { tag: "RemovePayee", values: [payee.addr] };
+      if (c.kind === "untrust") return { tag: "RemovePayee", values: [payee.addr] };
+      const limit = payeeLimitOf(c.limit);
+      if (typeof limit === "string") return limit;
+      return { tag: "TrustPayee", values: [payee.addr, payee.name, limit] };
+    }
+    case "payeelim": {
+      const payee = demo.payees.find((p) => p.addr === c.payee);
+      if (!payee) return "choose one of the demo payees";
+      const limit = payeeLimitOf(c.limit);
+      if (typeof limit === "string") return limit;
+      return { tag: "SetPayeeLimit", values: [payee.addr, limit] };
+    }
+    case "emwait": {
+      if (typeof c.secs !== "number" || !DEMO_WAITS.includes(c.secs))
+        return "choose a wait of off, 10 minutes, 1 hour, 6 hours or 24 hours";
+      return { tag: "SetEmergencyWait", values: [BigInt(c.secs)] };
     }
     case "limits": {
       const spender = demo.members.find((m) => m.addr === c.member && m.role !== 0);
@@ -206,7 +233,7 @@ function demoChange(v: unknown, demo: DemoInfo): Change | string {
       return { tag: "SetReserve", values: [amount] };
     }
     default:
-      return "the demo can vote on payees, limits and the reserve";
+      return "the demo can vote on payees, payee limits, limits, the reserve and the emergency wait";
   }
 }
 
@@ -284,6 +311,8 @@ function buildDemoCall(client: Client, call: DemoCall) {
       return client.decline({ by: call.signer, bill_id: call.billId });
     case "cancel":
       return client.cancel({ by: call.signer, bill_id: call.billId });
+    case "release":
+      return client.release({ by: call.signer, bill_id: call.billId });
     case "emergency":
       return client.emergency({ requester: call.signer, to: call.to, amount: call.amount, note: call.note });
     case "log_care":

@@ -188,8 +188,9 @@ async function deploy(token: string) {
           period_secs: 2_592_000n,
           approvals_needed: 1,
           reserve: 0n,
+          emergency_wait: 0n,
         },
-        payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy" }],
+        payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy", limit: 0n }],
         members: [
           m(tunde.addr, "Tunde", "London", Role.Sibling, 1, "0", "0"),
           m(bisi.publicKey(), "Bisi", "Paris", Role.Sibling, 1, "0", "0"),

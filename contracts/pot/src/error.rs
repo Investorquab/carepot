@@ -37,4 +37,10 @@ pub enum Error {
     BadChange = 39,
     BadCare = 40,
     BadHelperKey = 41,
+    /// The emergency's wait isn't over, or the family turned self-paying off.
+    TooEarly = 42,
+    /// Only emergencies to a trusted payee pay themselves.
+    NotTrusted = 43,
+    /// Self-paying emergencies can't use more than the reserve in a period.
+    OverReserve = 44,
 }

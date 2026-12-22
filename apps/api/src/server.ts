@@ -98,7 +98,11 @@ function changeView(c: Change): ProposalView["change"] {
     case "SetWeight":
       return { kind: "weight", member: c.values[0], weight: c.values[1] };
     case "TrustPayee":
-      return { kind: "trust", payee: c.values[0], name: c.values[1] };
+      return { kind: "trust", payee: c.values[0], name: c.values[1], limit: c.values[2].toString() };
+    case "SetPayeeLimit":
+      return { kind: "payeelim", payee: c.values[0], limit: c.values[1].toString() };
+    case "SetEmergencyWait":
+      return { kind: "emwait", secs: Number(c.values[0]) };
     case "RemovePayee":
       return { kind: "untrust", payee: c.values[0] };
     case "SetReserve":

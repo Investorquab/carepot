@@ -118,3 +118,12 @@ pub struct Decided {
     pub kind: Symbol,
     pub passed: bool,
 }
+
+/// An emergency nobody answered in time paid itself (also reported as paid).
+#[contractevent(topics = ["released"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Released {
+    #[topic]
+    pub bill_id: u64,
+    pub by: Address,
+}

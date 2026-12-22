@@ -26,6 +26,10 @@ const CONTRACT: Record<number, string> = {
   38: "Only the brothers, sisters and carers vote on the rules.",
   39: "That change can't work with this family. Check the numbers.",
   40: "Care is logged in minutes, up to one day at a time.",
+  41: "That helper key isn't valid.",
+  42: "It isn't time yet. The family still has time to answer.",
+  43: "Only an emergency to a payee the family trusts can pay itself.",
+  44: "Emergencies that pay themselves can't use more than the reserve this month. Ask the family to approve it.",
   9: "That note is too long. Keep it under 140 characters.",
 };
 

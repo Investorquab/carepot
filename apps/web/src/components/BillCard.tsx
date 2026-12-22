@@ -2,6 +2,7 @@ import type { Currency } from "@carepot/core";
 import { BILL, type BillView, HOLD, type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { ago, categoryLabel } from "../lib/hooks";
 import { show } from "../lib/money";
+import { waitText } from "../lib/rules";
 import { send } from "../lib/wallet";
 import type { Outcome } from "./Action";
 import { Receipt } from "./Receipt";
@@ -48,6 +49,13 @@ export function BillCard({
     me.addr !== bill.to &&
     !bill.approvals.includes(me.addr);
   const canCancel = held && me?.addr === bill.requester;
+  // An emergency to a trusted payee that nobody answers pays itself after the family's wait.
+  const wait = pot.config.emergencyWait ?? 0;
+  const selfPays = held && emergency && wait > 0 && (pot.payees ?? []).some((p) => p.addr === bill.to);
+  const dueAt = bill.createdAt + wait;
+  const due = selfPays && Date.now() / 1000 >= dueAt;
+  const paidItself =
+    bill.status === BILL.Paid && emergency && bill.approvals.length === 0 && bill.settledAt >= dueAt;
   const id = BigInt(bill.id);
   const amount = show(bill.amount, currency, rates);
 
@@ -77,6 +85,18 @@ export function BillCard({
         detail: `${name(bill.requester)} will see that the family said no.`,
         hash: r.hash,
         tone: "held",
+      };
+    });
+  const release = () =>
+    run("Sending the emergency payment", async () => {
+      const r = await send((p) => p.release({ by: me?.addr ?? "", bill_id: id }), pot.id, {
+        method: "release",
+        billId: bill.id,
+      });
+      return {
+        title: "Paid",
+        detail: `Nobody answered in ${waitText(wait)}, so ${amount} went to ${name(bill.to)} from the reserve, as the family agreed.`,
+        hash: r.hash,
       };
     });
   const cancel = () =>
@@ -113,6 +133,16 @@ export function BillCard({
         {bill.receipt && <Receipt pot={pot.id} hash={bill.receipt} />}
       </div>
       {held && <p>{WHY[bill.reason] ?? "The family has been asked."}</p>}
+      {selfPays && (
+        <p className="small" data-testid="self-pays">
+          {due
+            ? `Nobody answered in ${waitText(wait)}. Anyone in the family can now send it from the reserve.`
+            : `If nobody approves or declines it by ${new Date(dueAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, it pays itself from the reserve.`}
+        </p>
+      )}
+      {paidItself && (
+        <p className="small muted">Nobody answered in time, so it paid itself, as the family agreed.</p>
+      )}
       {held && (
         <p className="small muted">
           {bill.approvals.length} of {needed} approval{needed === 1 ? "" : "s"}
@@ -128,6 +158,11 @@ export function BillCard({
             Decline
           </button>
         </div>
+      )}
+      {due && me && (
+        <button type="button" className="btn urgent block" onClick={release} disabled={busy}>
+          Send it now
+        </button>
       )}
       {canCancel && (
         <button type="button" className="btn secondary" onClick={cancel} disabled={busy}>

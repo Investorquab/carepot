@@ -103,8 +103,23 @@ describe("demo checks", () => {
     const propose = (change: unknown) => checkDemoAct({ method: "propose", as: tunde, change }, demo);
     expect(propose({ kind: "trust", payee: pharmacy })).toMatchObject({
       ok: true,
-      call: { change: { tag: "TrustPayee", values: [pharmacy, "Oja Pharmacy"] } },
+      call: { change: { tag: "TrustPayee", values: [pharmacy, "Oja Pharmacy", 0n] } },
     });
+    expect(propose({ kind: "trust", payee: pharmacy, limit: "150" })).toMatchObject({
+      ok: true,
+      call: { change: { tag: "TrustPayee", values: [pharmacy, "Oja Pharmacy", 1_500_000_000n] } },
+    });
+    expect(propose({ kind: "trust", payee: pharmacy, limit: "501" })).toMatchObject({ ok: false });
+    expect(propose({ kind: "payeelim", payee: pharmacy, limit: "0" })).toMatchObject({
+      ok: true,
+      call: { change: { tag: "SetPayeeLimit", values: [pharmacy, 0n] } },
+    });
+    expect(propose({ kind: "payeelim", payee: stranger, limit: "10" })).toMatchObject({ ok: false });
+    expect(propose({ kind: "emwait", secs: 600 })).toMatchObject({
+      ok: true,
+      call: { change: { tag: "SetEmergencyWait", values: [600n] } },
+    });
+    expect(propose({ kind: "emwait", secs: 5 })).toMatchObject({ ok: false });
     expect(propose({ kind: "trust", payee: stranger })).toMatchObject({ ok: false });
     expect(propose({ kind: "limits", member: mama, day: "20", period: "200" })).toMatchObject({
       ok: true,
@@ -119,6 +134,14 @@ describe("demo checks", () => {
     });
     expect(propose({ kind: "reserve", amount: "101" })).toMatchObject({ ok: false });
     expect(propose({ kind: "remove", member: mama })).toMatchObject({ ok: false });
+  });
+
+  it("lets any member send an emergency that nobody answered", () => {
+    expect(checkDemoAct({ method: "release", as: mama, billId: "4" }, demo)).toEqual({
+      ok: true,
+      call: { method: "release", signer: mama, billId: 4n },
+    });
+    expect(checkDemoAct({ method: "release", as: mama, billId: "x" }, demo)).toMatchObject({ ok: false });
   });
 
   it("lets siblings and the carer vote, not Mama", () => {

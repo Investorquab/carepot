@@ -17,9 +17,20 @@ export interface PotRecord {
     dayLimit: string;
     periodLimit: string;
   }[];
-  config: { daySecs: number; periodSecs: number; approvalsNeeded: number; reserve?: string };
-  /** Payees the family trusts (pots made before trusted payees have none). */
-  payees?: { addr: string; name: string }[];
+  config: {
+    daySecs: number;
+    periodSecs: number;
+    approvalsNeeded: number;
+    reserve?: string;
+    /** Seconds before an unanswered emergency to a trusted payee pays itself (0: never). */
+    emergencyWait?: number;
+  };
+  /**
+   * Payees the family trusts (pots made before trusted payees have none).
+   * `limit`: what the pot pays them per period beyond the spender's own limits
+   * ("0": none; pots made before payee limits leave it out).
+   */
+  payees?: { addr: string; name: string; limit?: string }[];
   startedAt: number;
 }
 

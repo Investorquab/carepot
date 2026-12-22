@@ -47,7 +47,9 @@ export interface ProposalView {
   change:
     | { kind: "limits"; member: string; day: string; period: string }
     | { kind: "weight"; member: string; weight: number }
-    | { kind: "trust"; payee: string; name: string }
+    | { kind: "trust"; payee: string; name: string; limit: string }
+    | { kind: "payeelim"; payee: string; limit: string }
+    | { kind: "emwait"; secs: number }
     | { kind: "untrust"; payee: string }
     | { kind: "reserve"; amount: string }
     | { kind: "approvals"; n: number }

@@ -120,12 +120,17 @@ const deployed = await (
         period_secs: 2_592_000n,
         approvals_needed: 1,
         reserve: U("30"),
+        // Demo only: an unanswered emergency to a trusted payee pays itself after
+        // 10 minutes. A real family picks hours.
+        emergency_wait: 600n,
       },
       members,
       // Trusted from the start; Ade's taxi is new, so the family votes on it.
+      // The clinic can be paid up to 150 a month beyond Mama's own limits.
       payees: (["pharmacy", "clinic", "market", "power"] as const).map((k) => ({
         addr: payees[k].kp.publicKey(),
         name: payees[k].name,
+        limit: k === "clinic" ? U("150") : 0n,
       })),
     },
     { ...opts(deployer), wasmHash },
@@ -235,7 +240,7 @@ const trustTaxi = (
     "Mama asks the family to trust Ade's taxi",
     as(mama).propose({
       by: mama.publicKey(),
-      change: { tag: "TrustPayee", values: [payees.taxi.kp.publicKey(), payees.taxi.name] },
+      change: { tag: "TrustPayee", values: [payees.taxi.kp.publicKey(), payees.taxi.name, 0n] },
     }),
   )
 ).result as bigint;

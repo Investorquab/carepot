@@ -8,6 +8,7 @@ import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { namer, useMember, usePot, useRefresh } from "../lib/hooks";
 import { potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
+import { waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
 import { send } from "../lib/wallet";
 import { recentPayees } from "./ParentHome";
@@ -62,6 +63,9 @@ export function Emergency({ id }: { id: string }) {
   const balance = BigInt(p.totals.balance);
   const ready = validTo && units > 0n && units <= balance && what.trim().length > 0 && !busy;
   const note = what.trim().slice(0, 140);
+  const wait = p.config.emergencyWait ?? 0;
+  const trustedTo = (p.payees ?? []).some((x) => x.addr === to);
+  const selfPays = wait > 0 && trustedTo && units <= BigInt(p.config.reserve ?? "0");
   const others = p.members.filter((m) => m.addr !== me.addr).map((m) => m.name);
 
   const submit = (e: React.FormEvent) => {
@@ -76,7 +80,7 @@ export function Emergency({ id }: { id: string }) {
       });
       return {
         title: "Everyone has been told",
-        detail: `${others.join(", ")} can approve it. The first yes pays ${show(units, currency, r)} to ${name(to)} at once.`,
+        detail: `${others.join(", ")} can approve it. The first yes pays ${show(units, currency, r)} to ${name(to)} at once.${selfPays ? ` If nobody answers within ${waitText(wait)}, it pays itself from the reserve.` : ""}`,
         hash: res.hash,
         tone: "held",
       };
@@ -159,6 +163,15 @@ export function Emergency({ id }: { id: string }) {
           />
         </label>
 
+        {to && wait > 0 && (
+          <p className="small" data-testid="emergency-wait-note">
+            {selfPays
+              ? `If nobody in the family answers within ${waitText(wait)}, it pays itself from the reserve. Anyone can still say no before then.`
+              : trustedTo
+                ? `It pays itself after ${waitText(wait)} only if it fits in the reserve of ${show(p.config.reserve ?? "0", currency, r)}. Otherwise it waits for a yes.`
+                : `${name(to)} isn't a trusted payee, so this waits for a yes from the family.`}
+          </p>
+        )}
         <button type="submit" className="btn urgent big block" disabled={!ready}>
           {units > 0n ? `Ask the family for ${show(units, currency, r)} now` : "Ask the family now"}
         </button>

@@ -187,9 +187,10 @@ const deployed = await (
         period_secs: 2_592_000n,
         approvals_needed: 1,
         reserve: 0n,
+        emergency_wait: 0n,
       },
       members,
-      payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy" }],
+      payees: [{ addr: pharmacy.publicKey(), name: "Oja Pharmacy", limit: 0n }],
     },
     { ...opts(funder), wasmHash },
   )

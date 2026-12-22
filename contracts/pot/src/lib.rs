@@ -5,7 +5,10 @@
 //! W deposit address on this contract); the parent and the carer pay bills
 //! within limits fixed at creation; anything over a limit, or paid to a
 //! member's own address or to someone the family hasn't trusted, is held until
-//! enough other siblings approve. An emergency needs one approval. Rules change
+//! enough other siblings approve. A payee the family trusts can have its own
+//! limit (a hospital the parent may pay beyond their own limits). An emergency
+//! needs one approval; if the family chose a wait and nobody answers in time,
+//! an emergency to a trusted payee pays itself from the reserve. Rules change
 //! only by a majority vote of the siblings and carers.
 //! There is no admin: nobody, including whoever deployed it, can move money
 //! outside these rules.
@@ -22,7 +25,7 @@ pub use types::*;
 
 use events::{
     Approved, Cancelled, CareLogged, Contributed, Decided, Declined, Held, HelperSet, Paid,
-    Proposed, Voted,
+    Proposed, Released, Voted,
 };
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, symbol_short, token, Address, BytesN, Env, String,
@@ -38,6 +41,8 @@ const MAX_PAYEES: u32 = 20;
 const VOTE_DAYS: u64 = 7;
 /// Most care one entry can log: a full day, in minutes.
 const MAX_CARE_MINUTES: u32 = 1_440;
+/// Longest wait a family can set before an unanswered emergency pays itself.
+const MAX_EMERGENCY_WAIT: u64 = 7 * 86_400;
 
 // About 30 days of ledgers at 5 s; storage is bumped on every write.
 const TTL_THRESHOLD: u32 = 100_000;
@@ -95,6 +100,9 @@ impl Pot {
         if config.reserve < 0 {
             panic_with_error!(&env, Error::BadLimits);
         }
+        if config.emergency_wait > MAX_EMERGENCY_WAIT {
+            panic_with_error!(&env, Error::BadPeriods);
+        }
 
         let mut stored: Vec<Member> = Vec::new(&env);
         for (i, m) in members.iter().enumerate() {
@@ -120,7 +128,7 @@ impl Pot {
 
         let mut trusted: Vec<Payee> = Vec::new(&env);
         for p in payees.iter() {
-            check_new_payee(&env, &stored, &trusted, &p.addr, &p.name);
+            check_new_payee(&env, &stored, &trusted, &p.addr, &p.name, p.limit);
             trusted.push_back(p);
         }
         s.set(&DataKey::Payees, &trusted);
@@ -190,18 +198,31 @@ impl Pot {
         }
 
         let mut spend = rolled_spend(&env, &spender);
+        let keeps_reserve = balance(&env) - amount >= config(&env).reserve;
+        // Set when the payment fits the payee's own limit instead of the spender's.
+        let mut under_payee: Option<PayeeSpend> = None;
         let reason = if is_member(&env, &to) {
             HoldReason::ToMember
-        } else if !is_payee(&env, &to) {
-            HoldReason::NewPayee
-        } else if spend.day_spent + amount > me.day_limit {
-            HoldReason::OverDayLimit
-        } else if spend.period_spent + amount > me.period_limit {
-            HoldReason::OverPeriodLimit
-        } else if balance(&env) - amount < config(&env).reserve {
-            HoldReason::UsesReserve
+        } else if let Some(p) = find_payee(&env, &to) {
+            let ps = rolled_payee_spend(&env, &to);
+            if p.limit > 0 && amount <= p.limit - ps.spent {
+                under_payee = Some(ps);
+                if keeps_reserve {
+                    HoldReason::None
+                } else {
+                    HoldReason::UsesReserve
+                }
+            } else if spend.day_spent + amount > me.day_limit {
+                HoldReason::OverDayLimit
+            } else if spend.period_spent + amount > me.period_limit {
+                HoldReason::OverPeriodLimit
+            } else if !keeps_reserve {
+                HoldReason::UsesReserve
+            } else {
+                HoldReason::None
+            }
         } else {
-            HoldReason::None
+            HoldReason::NewPayee
         };
 
         let id = next_bill_id(&env);
@@ -223,11 +244,18 @@ impl Pot {
 
         if reason == HoldReason::None {
             token_client(&env).transfer(&env.current_contract_address(), &to, &amount);
-            spend.day_spent += amount;
-            spend.period_spent += amount;
-            let key = DataKey::Spend(spender.clone());
-            env.storage().persistent().set(&key, &spend);
-            bump(&env, &key);
+            if let Some(mut ps) = under_payee {
+                ps.spent += amount;
+                let key = DataKey::PayeeSpend(to.clone());
+                env.storage().persistent().set(&key, &ps);
+                bump(&env, &key);
+            } else {
+                spend.day_spent += amount;
+                spend.period_spent += amount;
+                let key = DataKey::Spend(spender.clone());
+                env.storage().persistent().set(&key, &spend);
+                bump(&env, &key);
+            }
             bill.status = BillStatus::Paid;
             bill.settled_at = now;
             Paid {
@@ -354,6 +382,54 @@ impl Pot {
         save_bill(&env, &bill);
         bump_instance(&env);
         Cancelled { bill_id, by }.publish(&env);
+    }
+
+    /// Pays an emergency that nobody answered within the family's wait, so a
+    /// parent in hospital isn't stuck when the siblings are asleep or offline.
+    /// Any member can call it. Only for a trusted payee, and self-paying
+    /// emergencies together use no more than the reserve in a period.
+    /// Until the wait is over, any sibling can still approve or decline it.
+    pub fn release(env: Env, by: Address, bill_id: u64) -> BillStatus {
+        by.require_auth();
+        member_of(&env, &by);
+        let mut bill = load_bill(&env, bill_id);
+        if bill.status != BillStatus::Held || bill.reason != HoldReason::Emergency {
+            panic_with_error!(&env, Error::BillNotHeld);
+        }
+        let cfg = config(&env);
+        let now = env.ledger().timestamp();
+        if cfg.emergency_wait == 0 || now < bill.created_at.saturating_add(cfg.emergency_wait) {
+            panic_with_error!(&env, Error::TooEarly);
+        }
+        if !is_payee(&env, &bill.to) {
+            panic_with_error!(&env, Error::NotTrusted);
+        }
+        let key = DataKey::Released(current_period(&env));
+        let used: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        if bill.amount > cfg.reserve - used {
+            panic_with_error!(&env, Error::OverReserve);
+        }
+        if balance(&env) < bill.amount {
+            panic_with_error!(&env, Error::InsufficientFunds);
+        }
+        token_client(&env).transfer(&env.current_contract_address(), &bill.to, &bill.amount);
+        env.storage().persistent().set(&key, &(used + bill.amount));
+        bump(&env, &key);
+        bill.status = BillStatus::Paid;
+        bill.settled_at = now;
+        save_bill(&env, &bill);
+        bump_instance(&env);
+        Paid {
+            bill_id,
+            requester: bill.requester.clone(),
+            to: bill.to.clone(),
+            amount: bill.amount,
+            category: bill.category.clone(),
+            approved: false,
+        }
+        .publish(&env);
+        Released { bill_id, by }.publish(&env);
+        bill.status
     }
 
     /// An emergency (a hospital bill): held for the family like any big bill,
@@ -680,6 +756,14 @@ impl Pot {
             .unwrap_or(0)
     }
 
+    /// What the pot can still pay `payee` this period under its own limit.
+    pub fn payee_left(env: Env, payee: Address) -> i128 {
+        match find_payee(&env, &payee) {
+            Some(p) if p.limit > 0 => p.limit - rolled_payee_spend(&env, &payee).spent,
+            _ => 0,
+        }
+    }
+
     pub fn period_now(env: Env) -> u64 {
         current_period(&env)
     }
@@ -742,7 +826,35 @@ fn is_payee(env: &Env, who: &Address) -> bool {
     payees(env).iter().any(|p| &p.addr == who)
 }
 
-fn check_new_payee(env: &Env, ms: &Vec<Member>, ps: &Vec<Payee>, addr: &Address, name: &String) {
+fn find_payee(env: &Env, who: &Address) -> Option<Payee> {
+    payees(env).iter().find(|p| &p.addr == who)
+}
+
+fn rolled_payee_spend(env: &Env, who: &Address) -> PayeeSpend {
+    let period = current_period(env);
+    let mut s: PayeeSpend = env
+        .storage()
+        .persistent()
+        .get(&DataKey::PayeeSpend(who.clone()))
+        .unwrap_or_default();
+    if s.period != period {
+        s.period = period;
+        s.spent = 0;
+    }
+    s
+}
+
+fn check_new_payee(
+    env: &Env,
+    ms: &Vec<Member>,
+    ps: &Vec<Payee>,
+    addr: &Address,
+    name: &String,
+    limit: i128,
+) {
+    if limit < 0 {
+        panic_with_error!(env, Error::BadLimits);
+    }
     if ms.iter().any(|m| &m.addr == addr) || addr == &env.current_contract_address() {
         panic_with_error!(env, Error::BadChange);
     }
@@ -763,6 +875,8 @@ fn change_kind(c: &Change) -> Symbol {
         Change::SetWeight(..) => symbol_short!("weight"),
         Change::TrustPayee(..) => symbol_short!("trust"),
         Change::RemovePayee(..) => symbol_short!("untrust"),
+        Change::SetPayeeLimit(..) => symbol_short!("payeelim"),
+        Change::SetEmergencyWait(..) => symbol_short!("emwait"),
         Change::SetReserve(..) => symbol_short!("reserve"),
         Change::SetApprovals(..) => symbol_short!("approvals"),
         Change::AddMember(..) => symbol_short!("add"),
@@ -787,7 +901,22 @@ fn check_change(env: &Env, c: &Change) {
                 panic_with_error!(env, Error::BadWeight);
             }
         }
-        Change::TrustPayee(addr, name) => check_new_payee(env, &ms, &payees(env), addr, name),
+        Change::TrustPayee(addr, name, limit) => {
+            check_new_payee(env, &ms, &payees(env), addr, name, *limit)
+        }
+        Change::SetPayeeLimit(addr, limit) => {
+            if !is_payee(env, addr) {
+                panic_with_error!(env, Error::PayeeNotFound);
+            }
+            if *limit < 0 {
+                panic_with_error!(env, Error::BadLimits);
+            }
+        }
+        Change::SetEmergencyWait(w) => {
+            if *w > MAX_EMERGENCY_WAIT {
+                panic_with_error!(env, Error::BadChange);
+            }
+        }
         Change::RemovePayee(addr) => {
             if !is_payee(env, addr) {
                 panic_with_error!(env, Error::PayeeNotFound);
@@ -857,13 +986,30 @@ fn apply_change(env: &Env, c: &Change) {
             }
             s.set(&DataKey::Members, &ms);
         }
-        Change::TrustPayee(addr, name) => {
+        Change::TrustPayee(addr, name, limit) => {
             let mut ps = payees(env);
             ps.push_back(Payee {
                 addr: addr.clone(),
                 name: name.clone(),
+                limit: *limit,
             });
             s.set(&DataKey::Payees, &ps);
+        }
+        Change::SetPayeeLimit(addr, limit) => {
+            let mut ps = payees(env);
+            for i in 0..ps.len() {
+                let mut p = ps.get(i).unwrap();
+                if &p.addr == addr {
+                    p.limit = *limit;
+                    ps.set(i, p);
+                }
+            }
+            s.set(&DataKey::Payees, &ps);
+        }
+        Change::SetEmergencyWait(w) => {
+            let mut cfg = config(env);
+            cfg.emergency_wait = *w;
+            s.set(&DataKey::Config, &cfg);
         }
         Change::RemovePayee(addr) => {
             let mut ps: Vec<Payee> = Vec::new(env);

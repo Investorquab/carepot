@@ -29,6 +29,9 @@ pub struct Config {
     /// A floor the pot keeps for emergencies. Everyday payments that would
     /// dip below it wait for the family; an approved bill may use it.
     pub reserve: i128,
+    /// Seconds after which an emergency nobody answered pays itself, if it is
+    /// to a trusted payee and fits in the reserve. 0: emergencies wait for an approval.
+    pub emergency_wait: u64,
 }
 
 /// Someone the family has agreed to pay: the pharmacy, the clinic, the landlord.
@@ -38,6 +41,10 @@ pub struct Config {
 pub struct Payee {
     pub addr: Address,
     pub name: String,
+    /// Most the pot pays this payee per period without asking, whoever pays,
+    /// on top of the spender's own limits (a hospital, say). 0: only the
+    /// spender's own limits apply. i128::MAX: no cap.
+    pub limit: i128,
 }
 
 /// A sibling's recovery helper key: a plain Stellar key kept on their phone.
@@ -170,8 +177,12 @@ pub enum Change {
     SetLimits(Address, i128, i128),
     /// A sibling's agreed share weight.
     SetWeight(Address, u32),
-    TrustPayee(Address, String),
+    /// Trust a payee, with its own limit per period (see Payee::limit).
+    TrustPayee(Address, String, i128),
     RemovePayee(Address),
+    SetPayeeLimit(Address, i128),
+    /// Seconds before an unanswered emergency pays itself (0 turns it off).
+    SetEmergencyWait(u64),
     SetReserve(i128),
     SetApprovals(u32),
     AddMember(MemberInput),
@@ -235,4 +246,16 @@ pub enum DataKey {
     CareTotal(Address),
     /// A sibling's recovery helper key, held on their phone.
     HelperKey(Address),
+    /// What the pot paid a payee this period under the payee's own limit.
+    PayeeSpend(Address),
+    /// Emergencies that paid themselves this period (they share the reserve).
+    Released(u64),
+}
+
+/// What the pot has paid a payee this period under the payee's own limit.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
+pub struct PayeeSpend {
+    pub period: u64,
+    pub spent: i128,
 }
