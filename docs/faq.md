@@ -28,7 +28,7 @@ After that, the rules live in the contract, and **only a family vote changes the
 
 Three layers, all in the contract:
 
-1. **Emergency request.** Mama taps **Emergency: hospital now**. It needs only one yes from anyone else in the family, not the usual number of approvals, and it may use the emergency reserve.
+1. **Emergency request.** Mama taps **Emergency: hospital now**. To a hospital the family trusts, one yes from a brother, sister or carer pays it, whatever the amount, and it may use the emergency reserve. To a hospital the family hasn't trusted yet, one yes pays up to what the reserve has left for emergencies this month; a bigger bill needs the family's usual number of approvals. That way two people can't empty the pot by calling something an emergency.
 2. **When nobody answers.** The family can choose a wait (10 minutes for testing, 1 hour, 6 hours, 1 day, up to a week). If an emergency to a **trusted payee** (the family's hospital or clinic) gets no yes and no no within that time, **anyone in the family**, Mama included, can press **Send it now**, and it is paid from the reserve. Until then any sibling can still decline it.
 3. **Guard rails.** This only works for payees the family already trusts, so the money goes to the hospital, never to a new account. Emergencies that pay themselves can't use more than the reserve in a month.
 
@@ -51,7 +51,7 @@ Yes. A pot can have **more than one parent**. Each parent has their own passkey 
 **The pot contract holds the money.** It is one contract per family, and:
 
 - It has **no admin and no upgrade function**. Nobody, not the organiser, not us, can take money out or change the rules outside a family vote.
-- Every action is signed by the person taking it (`require_auth`). Money leaves the pot only as a payment within the payer's limits, a payment the family approved, an emergency with one yes, or an unanswered emergency to a trusted payee after the family's wait.
+- Every action is signed by the person taking it (`require_auth`). Money leaves the pot only as a payment within the payer's limits, a payment the family approved, an emergency with one yes (to a trusted payee, or within the reserve), or an unanswered emergency to a trusted payee after the family's wait.
 - Every deposit, payment, hold, approval, vote and care entry is an event on Stellar, so the ledger can be rebuilt by anyone from chain data.
 - The code is open, built reproducibly by a GitHub workflow with build attestation, and the app shows a badge when a pot runs that exact code.
 

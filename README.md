@@ -31,7 +31,7 @@ Three children in London, Houston and Toronto pay for their mother's care in Iba
 - **One pot, everyone's share counted.** Each sibling has their own deposit address into the pot (a W address, new in Protocol 30), or adds money in the app. A fair-share meter shows what each sibling agreed to give and what they have given.
 - **The parent spends with a passkey.** No wallet, no seed phrase, no XLM: fees are sponsored. Amounts appear in naira, in English, Pidgin or Yoruba, with a large-text option.
 - **Limits the contract enforces.** Each parent and carer has a daily and a monthly limit. Anything over the limit waits until enough siblings approve it.
-- **Emergencies.** An emergency needs only one yes and may use a reserve kept for emergencies. If nobody answers within the time the family chose, the emergency can still be sent, but only to a hospital the family already trusts.
+- **Emergencies.** An emergency to a trusted hospital needs only one yes and may use a reserve kept for emergencies; to anyone else, one yes pays only up to that reserve. If nobody answers within the time the family chose, the emergency can still be sent, but only to a hospital the family already trusts.
 - **Trusted payees.** The family can give a clinic its own monthly limit, so the parent can pay it beyond her own limit.
 - **Rules nobody changes alone.** Everyone agrees to the rules before the pot is created. After that, only a majority vote of the siblings and carers can change them.
 - **One ledger for everyone.** It covers deposits, payments, approvals, votes, receipt photos (each checked against its hash on chain) and care given in hours, in each person's own currency.
@@ -81,7 +81,7 @@ Family payments are small and frequent. Low fees and fast settlement make a ₦3
 
 Real, on testnet: the contract, payments, approvals, votes, passkeys, sponsored fees and oracle rates. Mocked or limited:
 
-- **Test money only.** There is no third-party audit, only our own [internal audit](audit.md), which has two contract findings still open. Don't use it with real money.
+- **Test money only.** There is no third-party audit, only our own [internal audit](audit.md), whose seven findings are all fixed. Don't use it with real money.
 - **The naira cash-out anchor is our own mock.** The Stellar steps are real, but no bank is paid, and it skips SEP-10 sign-in.
 - **The demo family's keys are on the server,** so anyone can try the demo without signing in.
 - **W addresses** can't receive classic payments, which is what most exchanges send. Siblings can add money in the app instead.
