@@ -487,7 +487,7 @@ export async function start(cfg: Config) {
       try {
         for (const w of anchorBoard.open()) {
           const bills = w.status === "pending_user_transfer_start" ? await readBills(w.pot, null, 30) : [];
-          const next = settle(w, bills, anchorAccount, Date.now());
+          const next = settle(w, bills, anchorAccount, Date.now(), anchorBoard.billsTaken(w.pot, w.id));
           if (next !== w) {
             anchorBoard.save(next);
             if (next.status !== w.status) console.log(`[anchor] ${w.id.slice(0, 8)} ${next.status}`);

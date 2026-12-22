@@ -100,11 +100,18 @@ export class AnchorBoard {
       .run(w.id, w.pot, w.account, w.startedAt, JSON.stringify(w));
   }
 
-  forAccount(account: string, limit = 20): Withdrawal[] {
-    const rows = this.db
-      .prepare("SELECT body FROM sep24 WHERE account = ? ORDER BY started_at DESC LIMIT ?")
-      .all(account, limit) as { body: string }[];
-    return rows.map((r) => JSON.parse(r.body) as Withdrawal);
+  /** Bill ids that the pot's other cash-outs have already claimed. */
+  billsTaken(pot: string, except: string): Set<string> {
+    const rows = this.db.prepare("SELECT id, body FROM sep24 WHERE pot = ?").all(pot) as {
+      id: string;
+      body: string;
+    }[];
+    const out = new Set<string>();
+    for (const r of rows) {
+      const bid = (JSON.parse(r.body) as Withdrawal).billId;
+      if (r.id !== except && bid) out.add(bid);
+    }
+    return out;
   }
 
   open(): Withdrawal[] {
@@ -136,13 +143,22 @@ export function settle(
   bills: { id: string; to: string; amount: string; note: string; status: number; settledAt: number }[],
   anchorAccount: string,
   nowMs: number,
+  /** Bills other cash-outs already claimed: one payment settles one cash-out. */
+  taken: Set<string> = new Set(),
 ): Withdrawal {
   if (w.status !== "pending_user_transfer_start") {
     if (w.status === "incomplete" && nowMs - w.startedAt > EXPIRES_S * 1000)
       return { ...w, status: "expired", message: "The bank details weren't given in time." };
     return w;
   }
-  const bill = bills.find((b) => b.to === anchorAccount && b.note.includes(w.ref) && b.amount === w.amountIn);
+  const words = (note: string) => note.split(/[^A-Za-z0-9]+/);
+  const bill = bills.find(
+    (b) =>
+      b.to === anchorAccount &&
+      b.amount === w.amountIn &&
+      words(b.note).includes(w.ref) &&
+      (!taken.has(b.id) || b.id === w.billId),
+  );
   if (!bill) {
     if (nowMs - w.startedAt > EXPIRES_S * 1000)
       return { ...w, status: "expired", message: "Nothing was sent from the pot within an hour." };
@@ -314,13 +330,6 @@ export function anchorRoutes(
     return w
       ? c.json({ transaction: sep24View(w, d.account, originOf(c)) })
       : c.json({ error: "not found" }, 404);
-  });
-
-  app.get("/sep24/transactions", (c) => {
-    const account = c.req.query("account") ?? "";
-    return c.json({
-      transactions: d.board.forAccount(account).map((w) => sep24View(w, d.account, originOf(c))),
-    });
   });
 
   app.get("/sep24/more_info", (c) => {

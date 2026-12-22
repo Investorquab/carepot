@@ -38,6 +38,12 @@ const post = (path: string, body: Record<string, string>, form = false) =>
   });
 
 describe("the pretend naira anchor (SEP-24)", () => {
+  // Audit F-4: anyone could list any account's cash-outs (bank, last digits, amounts).
+  it("doesn't list an account's cash-outs to anyone who asks", async () => {
+    const { app } = setup();
+    expect((await app.request(`/sep24/transactions?account=${mama}`)).status).toBe(404);
+  });
+
   it("is found through stellar.toml and lists what it takes", async () => {
     const { app } = setup();
     const toml = await (await app.request("http://anchor.test/.well-known/stellar.toml")).text();
@@ -173,6 +179,24 @@ describe("settling a cash-out from the pot's bills", () => {
     for (const b of [bill({ note: "Cash-out FFFF0000" }), bill({ amount: "1" }), bill({ to: POT })])
       expect(settle(w, [b], ANCHOR, 1000).status).toBe("pending_user_transfer_start");
     expect(settle(w, [], ANCHOR, 3_600_001).status).toBe("expired");
+  });
+
+  // Audit F-3: one payment from the pot must not complete two cash-outs.
+  it("lets one pot payment settle only one cash-out", () => {
+    const both = bill({ note: "Cash-out AB12CD34 EF56AB78" });
+    const w2: Withdrawal = { ...w, id: "w2", ref: "EF56AB78" };
+    const first = settle(w, [both], ANCHOR, 1000);
+    expect(first.status).toBe("completed");
+    const db = new AnchorBoard(new DatabaseSync(":memory:"));
+    db.save(first);
+    db.save({ ...w2, status: "pending_user_transfer_start" });
+    expect(settle(w2, [both], ANCHOR, 1000, db.billsTaken(w2.pot, w2.id)).status).toBe(
+      "pending_user_transfer_start",
+    );
+    // A reference must be the whole word, not part of a longer one.
+    expect(settle(w, [bill({ note: "Cash-out XAB12CD34" })], ANCHOR, 1000).status).toBe(
+      "pending_user_transfer_start",
+    );
   });
 
   it("quotes naira after a 1% fee", () => {
