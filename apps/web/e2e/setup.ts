@@ -281,10 +281,11 @@ check(
 await kemi.page.screenshot({ path: `${SHOTS}/setup-emergency-waiting.png`, fullPage: true });
 // The contract itself refuses: simulate a release by Mama (a member) before the wait,
 // and by the clinic (not a member).
+// The emergency is the newest bill (the clinic payment before it is already paid).
 const bills = (await (await fetch(`http://localhost:${API_PORT}/pots/${pot}/bills`)).json()) as {
   id: string;
 }[];
-const emergencyId = BigInt(bills[0]?.id ?? "0");
+const emergencyId = bills.reduce((m, x) => (BigInt(x.id) > m ? BigInt(x.id) : m), 0n);
 const tryRelease = async (by: string) => {
   const tx = await reader.release({ by, bill_id: emergencyId });
   try {
