@@ -166,29 +166,46 @@ export function checkRelay(body: unknown, rules: RelayRules): RelayCheck {
     : { ok: true, kind, target: call.contract, fn: call.fn };
 }
 
-/** A small fixed-window limiter per key (client IP), plus a daily cap for everyone. */
+/**
+ * A small fixed-window limiter per key (client IP), a daily cap per key, and a
+ * daily cap for everyone. The per-key daily cap (a tenth of the total by default)
+ * keeps one client from spending everyone's budget for the day.
+ */
 export class Limiter {
-  private hits = new Map<string, { start: number; n: number }>();
+  private hits = new Map<string, { start: number; n: number; dayN: number }>();
   private day = { start: 0, n: 0 };
+  private perKeyDay: number;
 
   constructor(
     private perMinute: number,
     private perDay: number,
     private now: () => number = Date.now,
-  ) {}
+    perKeyDay?: number,
+  ) {
+    this.perKeyDay = perKeyDay ?? Math.max(perMinute, Math.ceil(perDay / 10));
+  }
 
   take(key: string): boolean {
     const t = this.now();
-    if (t - this.day.start >= 86_400_000) this.day = { start: t, n: 0 };
+    if (t - this.day.start >= 86_400_000) {
+      this.day = { start: t, n: 0 };
+      this.hits.clear();
+    }
     if (this.day.n >= this.perDay) return false;
     const h = this.hits.get(key);
-    if (!h || t - h.start >= 60_000) {
-      if (this.hits.size > 10_000) this.hits.clear();
-      this.hits.set(key, { start: t, n: 1 });
+    if (h && h.dayN >= this.perKeyDay) return false;
+    if (!h) {
+      if (this.hits.size > 10_000) return false;
+      this.hits.set(key, { start: t, n: 1, dayN: 1 });
+    } else if (t - h.start >= 60_000) {
+      h.start = t;
+      h.n = 1;
+      h.dayN++;
     } else if (h.n >= this.perMinute) {
       return false;
     } else {
       h.n++;
+      h.dayN++;
     }
     this.day.n++;
     return true;

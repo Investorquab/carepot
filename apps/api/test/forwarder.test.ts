@@ -173,4 +173,15 @@ describe("Limiter", () => {
     t = 86_400_000;
     expect(l.take("a")).toBe(true);
   });
+
+  // Audit F-6: one visitor could spend the whole day's budget (the demo's 300
+  // actions) in under an hour and switch the demo off for everyone else.
+  it("keeps one client to a tenth of the day's budget", () => {
+    let t = 0;
+    const l = new Limiter(6, 300, () => t);
+    let n = 0;
+    for (let i = 0; i < 100; i++, t += 60_000) for (let j = 0; j < 6; j++) if (l.take("x")) n++;
+    expect(n).toBe(30);
+    expect(l.take("someone else")).toBe(true);
+  });
 });
