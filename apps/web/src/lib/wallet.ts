@@ -101,6 +101,11 @@ export async function allowance(potId: string, who: string) {
   return (await potClient(potId).allowance({ who })).result;
 }
 
+/** Reads: how much emergency money this period can still go on one yes to an untrusted payee. */
+export async function emergencyLeft(potId: string) {
+  return (await potClient(potId).emergency_left()).result;
+}
+
 export async function potBalance(potId: string) {
   return (await potClient(potId).balance()).result;
 }

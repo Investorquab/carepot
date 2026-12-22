@@ -409,7 +409,8 @@ export interface Client {
   /**
    * Construct and simulate a emergency transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * An emergency (a hospital bill): held for the family like any big bill,
-   * but the first sibling to approve pays it, and it may use the reserve.
+   * but one yes pays it if it goes to a trusted payee or fits the reserve's
+   * one-yes budget (see `approve`), and it may use the reserve.
    */
   emergency: ({requester, to, amount, note}: {requester: string, to: string, amount: i128, note: string}, options?: MethodOptions) => Promise<AssembledTransaction<PayOutcome>>
 
@@ -437,7 +438,6 @@ export interface Client {
 
   /**
    * Construct and simulate a payee_left transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-   * What the pot can still pay `payee` this period under its own limit.
    */
   payee_left: ({payee}: {payee: string}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
 
@@ -450,6 +450,14 @@ export interface Client {
    * Construct and simulate a given_total transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   given_total: ({who}: {who: string}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
+   * Construct and simulate a emergency_left transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * What the pot can still pay `payee` this period under its own limit.
+   * How much more emergency money this period can go on one yes to payees
+   * the family hasn't trusted (bigger ones need the usual approvals).
+   */
+  emergency_left: (options?: MethodOptions) => Promise<AssembledTransaction<i128>>
 
   /**
    * Construct and simulate a set_helper_key transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -497,15 +505,16 @@ export class Client extends ContractClient {
         "AAAAAAAAAIxMb2cgY2FyZSBnaXZlbiBpbiBraW5kOiBhIHZpc2l0LCBhIG5pZ2h0LCBhIHRyaXAsIGFuIGVycmFuZC4gU2libGluZ3MgYW5kCmNhcmVycyBsb2cgdGhlaXIgb3duOyBpdCBzaG93cyBuZXh0IHRvIG1vbmV5IGluIHRoZSBmYW1pbHkncyB2aWV3LgAAAAhsb2dfY2FyZQAAAAQAAAAAAAAAAmJ5AAAAAAATAAAAAAAAAARraW5kAAAAEQAAAAAAAAAHbWludXRlcwAAAAAEAAAAAAAAAARub3RlAAAAEAAAAAA=",
         "AAAAAAAAAAAAAAAIcHJvcG9zYWwAAAABAAAAAAAAAAJpZAAAAAAABgAAAAEAAAfQAAAACFByb3Bvc2Fs",
         "AAAAAAAAADVXaGF0IGB3aG9gIGNhbiBzdGlsbCBwYXkgYWxvbmUgdG9kYXkgYW5kIHRoaXMgcGVyaW9kLgAAAAAAAAlhbGxvd2FuY2UAAAAAAAABAAAAAAAAAAN3aG8AAAAAEwAAAAEAAAfQAAAACUFsbG93YW5jZQAAAA==",
-        "AAAAAAAAAIxBbiBlbWVyZ2VuY3kgKGEgaG9zcGl0YWwgYmlsbCk6IGhlbGQgZm9yIHRoZSBmYW1pbHkgbGlrZSBhbnkgYmlnIGJpbGwsCmJ1dCB0aGUgZmlyc3Qgc2libGluZyB0byBhcHByb3ZlIHBheXMgaXQsIGFuZCBpdCBtYXkgdXNlIHRoZSByZXNlcnZlLgAAAAllbWVyZ2VuY3kAAAAAAAAEAAAAAAAAAAlyZXF1ZXN0ZXIAAAAAAAATAAAAAAAAAAJ0bwAAAAAAEwAAAAAAAAAGYW1vdW50AAAAAAALAAAAAAAAAARub3RlAAAAEAAAAAEAAAfQAAAAClBheU91dGNvbWUAAA==",
+        "AAAAAAAAAMpBbiBlbWVyZ2VuY3kgKGEgaG9zcGl0YWwgYmlsbCk6IGhlbGQgZm9yIHRoZSBmYW1pbHkgbGlrZSBhbnkgYmlnIGJpbGwsCmJ1dCBvbmUgeWVzIHBheXMgaXQgaWYgaXQgZ29lcyB0byBhIHRydXN0ZWQgcGF5ZWUgb3IgZml0cyB0aGUgcmVzZXJ2ZSdzCm9uZS15ZXMgYnVkZ2V0IChzZWUgYGFwcHJvdmVgKSwgYW5kIGl0IG1heSB1c2UgdGhlIHJlc2VydmUuAAAAAAAJZW1lcmdlbmN5AAAAAAAABAAAAAAAAAAJcmVxdWVzdGVyAAAAAAAAEwAAAAAAAAACdG8AAAAAABMAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAAEbm90ZQAAABAAAAABAAAH0AAAAApQYXlPdXRjb21lAAA=",
         "AAAAAAAAAEBQcm9wb3NhbHMgZnJvbSBgZnJvbV9pZGAgdXB3YXJkLCBhdCBtb3N0IGBsaW1pdGAgKGNhcHBlZCBhdCA1MCkuAAAACXByb3Bvc2FscwAAAAAAAAIAAAAAAAAAB2Zyb21faWQAAAAABgAAAAAAAAAFbGltaXQAAAAAAAAEAAAAAQAAA+oAAAfQAAAACFByb3Bvc2Fs",
         "AAAAAAAAAAAAAAAKY2FyZV90b3RhbAAAAAAAAQAAAAAAAAADd2hvAAAAABMAAAABAAAABg==",
         "AAAAAAAAAAAAAAAKY2F0ZWdvcmllcwAAAAAAAAAAAAEAAAPqAAAAEQ==",
         "AAAAAAAAADtQYXkgaW50byB0aGUgcG90IGZyb20gdGhlIGFwcC4gQ3JlZGl0ZWQgdG8gYGZyb21gIG9uIGNoYWluLgAAAAAKY29udHJpYnV0ZQAAAAAAAgAAAAAAAAAEZnJvbQAAABMAAAAAAAAABmFtb3VudAAAAAAACwAAAAA=",
-        "AAAAAAAAAENXaGF0IHRoZSBwb3QgY2FuIHN0aWxsIHBheSBgcGF5ZWVgIHRoaXMgcGVyaW9kIHVuZGVyIGl0cyBvd24gbGltaXQuAAAAAApwYXllZV9sZWZ0AAAAAAABAAAAAAAAAAVwYXllZQAAAAAAABMAAAABAAAACw==",
+        "AAAAAAAAAAAAAAAKcGF5ZWVfbGVmdAAAAAAAAQAAAAAAAAAFcGF5ZWUAAAAAAAATAAAAAQAAAAs=",
         "AAAAAAAAAAAAAAAKcGVyaW9kX25vdwAAAAAAAAAAAAEAAAAG",
         "AAAAAAAAAAAAAAALZ2l2ZW5fdG90YWwAAAAAAQAAAAAAAAADd2hvAAAAABMAAAABAAAACw==",
         "AAAAAAAAAJFDcmVhdGUgdGhlIHBvdC4gTWVtYmVycyBnZXQgVyBkZXBvc2l0IGlkcyAxLCAyLCAzLi4uIGluIHRoZSBvcmRlciBnaXZlbi4KYHBheWVlc2AgYXJlIHRoZSBwZW9wbGUgdGhlIGZhbWlseSBhbHJlYWR5IHRydXN0cyAocGhhcm1hY3ksIGNsaW5pYy4uLikuAAAAAAAADV9fY29uc3RydWN0b3IAAAAAAAAEAAAAAAAAAAV0b2tlbgAAAAAAABMAAAAAAAAABmNvbmZpZwAAAAAH0AAAAAZDb25maWcAAAAAAAAAAAAHbWVtYmVycwAAAAPqAAAH0AAAAAtNZW1iZXJJbnB1dAAAAAAAAAAABnBheWVlcwAAAAAD6gAAB9AAAAAFUGF5ZWUAAAAAAAAA",
+        "AAAAAAAAAMtXaGF0IHRoZSBwb3QgY2FuIHN0aWxsIHBheSBgcGF5ZWVgIHRoaXMgcGVyaW9kIHVuZGVyIGl0cyBvd24gbGltaXQuCkhvdyBtdWNoIG1vcmUgZW1lcmdlbmN5IG1vbmV5IHRoaXMgcGVyaW9kIGNhbiBnbyBvbiBvbmUgeWVzIHRvIHBheWVlcwp0aGUgZmFtaWx5IGhhc24ndCB0cnVzdGVkIChiaWdnZXIgb25lcyBuZWVkIHRoZSB1c3VhbCBhcHByb3ZhbHMpLgAAAAAOZW1lcmdlbmN5X2xlZnQAAAAAAAAAAAABAAAACw==",
         "AAAAAAAAAPxBIHNpYmxpbmcgbmFtZXMgdGhlIGtleSBvbiB0aGVpciBwaG9uZSB0aGF0IGNhbiBoZWxwIHJlc3RvcmUgYSBmYW1pbHkKbWVtYmVyJ3MgYWNjb3VudCBhZnRlciBhIGxvc3QgcGhvbmUgKG9yIGNsZWFycyBpdCB3aXRoIE5vbmUpLiBUaGUgcG90Cm9ubHkgcmVjb3JkcyB3aG8gdm91Y2hlcyBmb3Igd2hpY2gga2V5OyBlYWNoIG1lbWJlcidzIG93biBhY2NvdW50IGRlY2lkZXMKd2hpY2ggcGFpcnMgb2YgaGVscGVycyBtYXkgcmVzdG9yZSBpdC4AAAAOc2V0X2hlbHBlcl9rZXkAAAAAAAIAAAAAAAAAAmJ5AAAAAAATAAAAAAAAAANrZXkAAAAD6AAAABMAAAAA",
         "AAAABAAAAAAAAAAAAAAABUVycm9yAAAAAAAAIgAAAAAAAAANVG9vRmV3TWVtYmVycwAAAAAAAAEAAAAAAAAADlRvb01hbnlNZW1iZXJzAAAAAAACAAAAAAAAAA9EdXBsaWNhdGVNZW1iZXIAAAAAAwAAAAAAAAAJQmFkTGltaXRzAAAAAAAABAAAAAAAAAAKQmFkUGVyaW9kcwAAAAAABQAAAAAAAAAMQmFkQXBwcm92YWxzAAAABgAAAAAAAAAJQmFkV2VpZ2h0AAAAAAAABwAAAAAAAAAITm9QYXJlbnQAAAAIAAAAAAAAAAtUZXh0VG9vTG9uZwAAAAAJAAAAAAAAAAlOb3RNZW1iZXIAAAAAAAAUAAAAAAAAAApOb3RTaWJsaW5nAAAAAAAVAAAAAAAAAAlCYWRBbW91bnQAAAAAAAAWAAAAAAAAAAtCYWRDYXRlZ29yeQAAAAAXAAAAAAAAABFJbnN1ZmZpY2llbnRGdW5kcwAAAAAAABgAAAAAAAAADEJpbGxOb3RGb3VuZAAAABkAAAAAAAAAC0JpbGxOb3RIZWxkAAAAABoAAAAAAAAAB093bkJpbGwAAAAAGwAAAAAAAAAPQWxyZWFkeUFwcHJvdmVkAAAAABwAAAAAAAAADE5vdFJlcXVlc3RlcgAAAB0AAAAAAAAACFBheVRvUG90AAAAHgAAAAAAAAALQ2Fubm90U3BlbmQAAAAAHwAAAAAAAAALUGF5ZWVFeGlzdHMAAAAAIAAAAAAAAAANUGF5ZWVOb3RGb3VuZAAAAAAAACEAAAAAAAAADVRvb01hbnlQYXllZXMAAAAAAAAiAAAAAAAAABBQcm9wb3NhbE5vdEZvdW5kAAAAIwAAAAAAAAAOUHJvcG9zYWxDbG9zZWQAAAAAACQAAAAAAAAADEFscmVhZHlWb3RlZAAAACUAAAAAAAAACE5vdFZvdGVyAAAAJgAAAAAAAAAJQmFkQ2hhbmdlAAAAAAAAJwAAAAAAAAAHQmFkQ2FyZQAAAAAoAAAAAAAAAAxCYWRIZWxwZXJLZXkAAAApAAAARlRoZSBlbWVyZ2VuY3kncyB3YWl0IGlzbid0IG92ZXIsIG9yIHRoZSBmYW1pbHkgdHVybmVkIHNlbGYtcGF5aW5nIG9mZi4AAAAAAAhUb29FYXJseQAAACoAAAAzT25seSBlbWVyZ2VuY2llcyB0byBhIHRydXN0ZWQgcGF5ZWUgcGF5IHRoZW1zZWx2ZXMuAAAAAApOb3RUcnVzdGVkAAAAAAArAAAARFNlbGYtcGF5aW5nIGVtZXJnZW5jaWVzIGNhbid0IHVzZSBtb3JlIHRoYW4gdGhlIHJlc2VydmUgaW4gYSBwZXJpb2QuAAAAC092ZXJSZXNlcnZlAAAAACw=",
         "AAAAAQAAADNFdmVyeSBwYXltZW50IG91dCBvZiB0aGUgcG90LCBwYWlkIGF0IG9uY2Ugb3IgaGVsZC4AAAAAAAAAAARCaWxsAAAADAAAAAAAAAAGYW1vdW50AAAAAAALAAAAAAAAAAlhcHByb3ZhbHMAAAAAAAPqAAAAEwAAAAAAAAAIY2F0ZWdvcnkAAAARAAAAAAAAAApjcmVhdGVkX2F0AAAAAAAGAAAAAAAAAAJpZAAAAAAABgAAAAAAAAAEbm90ZQAAABAAAAAAAAAABnJlYXNvbgAAAAAH0AAAAApIb2xkUmVhc29uAAAAAAAxc2hhMjU2IG9mIHRoZSByZWNlaXB0IHBob3RvLCBpZiBvbmUgd2FzIGF0dGFjaGVkLgAAAAAAAAdyZWNlaXB0AAAAA+gAAAPuAAAAIAAAAAAAAAAJcmVxdWVzdGVyAAAAAAAAEwAAAAAAAAAKc2V0dGxlZF9hdAAAAAAABgAAAAAAAAAGc3RhdHVzAAAAAAfQAAAACkJpbGxTdGF0dXMAAAAAAAAAAAACdG8AAAAAABM=",
@@ -564,6 +573,7 @@ export class Client extends ContractClient {
         payee_left: this.txFromJSON<i128>,
         period_now: this.txFromJSON<u64>,
         given_total: this.txFromJSON<i128>,
+        emergency_left: this.txFromJSON<i128>,
         set_helper_key: this.txFromJSON<null>
   }
 }

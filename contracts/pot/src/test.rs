@@ -754,18 +754,70 @@ fn an_emergency_pays_on_the_first_approval() {
     let f = setup_with(2); // normally two approvals
     f.pot.contribute(&f.tunde, &1_000);
     let note = s(&f.env, "Admission deposit");
-    let out = f.pot.emergency(&f.mama, &f.clinic, &900, &note);
+    // To a payee the family trusts, one yes pays any amount.
+    let out = f.pot.emergency(&f.mama, &f.pharmacy, &900, &note);
     assert_eq!(out.reason, HoldReason::Emergency);
     let bill = f.pot.bill(&out.bill_id);
     assert_eq!(bill.category, symbol_short!("hospital"));
     assert_eq!(f.pot.approve(&f.bisi, &out.bill_id), BillStatus::Paid);
-    assert_eq!(f.token.balance(&f.clinic), 900);
+    assert_eq!(f.token.balance(&f.pharmacy), 900);
     // Not to a family member, and not more than the pot holds.
     assert!(f.pot.try_emergency(&f.mama, &f.dayo, &10, &note).is_err());
     assert!(f
         .pot
         .try_emergency(&f.mama, &f.clinic, &5_000, &note)
         .is_err());
+}
+
+// Audit F-1: two people could empty the pot to any address through an emergency,
+// though the family asked for two approvals.
+#[test]
+fn two_people_cannot_empty_the_pot_through_an_emergency() {
+    let f = setup_with(2);
+    f.pot.contribute(&f.tunde, &1_000);
+    f.pot.contribute(&f.bisi, &1_000);
+    set_wait(&f, 0, 100); // a reserve of 100
+    let stranger = Address::generate(&f.env);
+    let note = s(&f.env, "emergency");
+    assert_eq!(f.pot.emergency_left(), 100);
+    // Over what is left of the reserve, one yes is not enough...
+    let big = f.pot.emergency(&f.tunde, &stranger, &2_000, &note);
+    assert_eq!(f.pot.approve(&f.bisi, &big.bill_id), BillStatus::Held);
+    assert_eq!(f.token.balance(&stranger), 0);
+    // ...the family's usual two approvals are.
+    assert_eq!(f.pot.approve(&f.kemi, &big.bill_id), BillStatus::Paid);
+    assert_eq!(f.pot.emergency_left(), 100);
+
+    // A new hospital within the reserve still pays on one yes, but only once per
+    // period's reserve: small emergencies can't add up to more.
+    let f = setup_with(2);
+    f.pot.contribute(&f.tunde, &1_000);
+    set_wait(&f, 0, 100);
+    let note = s(&f.env, "emergency");
+    let a = f.pot.emergency(&f.mama, &f.clinic, &60, &note);
+    assert_eq!(f.pot.approve(&f.bisi, &a.bill_id), BillStatus::Paid);
+    assert_eq!(f.pot.emergency_left(), 40);
+    let b = f.pot.emergency(&f.mama, &f.clinic, &60, &note);
+    assert_eq!(f.pot.approve(&f.bisi, &b.bill_id), BillStatus::Held);
+    assert_eq!(f.pot.approve(&f.kemi, &b.bill_id), BillStatus::Paid);
+    assert_eq!(f.pot.emergency_left(), 40);
+    // The budget starts again next period.
+    f.env.ledger().with_mut(|l| l.timestamp += MONTH);
+    assert_eq!(f.pot.emergency_left(), 100);
+}
+
+// Audit F-2: a sibling (who can't spend) could pay a trusted payee under its own limit.
+#[test]
+fn a_payees_own_limit_is_only_for_people_who_spend() {
+    let f = funded();
+    trust_clinic(&f, 600);
+    let out = pay(&f, &f.tunde, &f.clinic, 100);
+    assert_eq!(out.status, BillStatus::Held);
+    assert_eq!(f.token.balance(&f.clinic), 0);
+    assert_eq!(f.pot.payee_left(&f.clinic), 600);
+    // Mama and Dayo still can.
+    assert_eq!(pay(&f, &f.mama, &f.clinic, 100).status, BillStatus::Paid);
+    assert_eq!(pay(&f, &f.dayo, &f.clinic, 100).status, BillStatus::Paid);
 }
 
 // --------------------------------------------------------------------- care

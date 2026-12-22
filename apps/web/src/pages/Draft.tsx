@@ -423,6 +423,10 @@ function RulesText({ d }: { d: DraftView }) {
             ? `If an emergency to a trusted payee gets no answer within ${waitText(d.emergencyWait)}, anyone in the family can send it from the reserve. Anyone can still say no before then.`
             : "An emergency always waits for one yes from the family."}
         </li>
+        <li>
+          An emergency to a trusted payee pays on one yes. To anyone else, one yes pays only up to the reserve
+          each month; more needs the usual approvals.
+        </li>
         {share.length > 0 && (
           <li>Shares of the monthly cost: {share.map((m) => `${m.name} ${m.weight}`).join(", ")}.</li>
         )}

@@ -205,7 +205,8 @@ impl Pot {
             HoldReason::ToMember
         } else if let Some(p) = find_payee(&env, &to) {
             let ps = rolled_payee_spend(&env, &to);
-            if p.limit > 0 && amount <= p.limit - ps.spent {
+            // A payee's own limit is for the people who spend (parents and carers).
+            if me.role != Role::Sibling && p.limit > 0 && amount <= p.limit - ps.spent {
                 under_payee = Some(ps);
                 if keeps_reserve {
                     HoldReason::None
@@ -318,13 +319,22 @@ impl Pot {
         }
         .publish(&env);
 
-        // An emergency pays on the first approval.
-        let needed = if bill.reason == HoldReason::Emergency {
-            1
-        } else {
-            config(&env).approvals_needed
-        };
+        // An emergency pays on the first approval when it goes to a payee the
+        // family trusts, or fits what is left of the reserve this period for
+        // one-yes emergencies to other payees. Otherwise it needs the usual
+        // approvals, so two people can't empty the pot through an emergency.
+        let usual = config(&env).approvals_needed;
+        let trusted = is_payee(&env, &bill.to);
+        let quick = bill.reason == HoldReason::Emergency
+            && (trusted || bill.amount <= emergency_left_now(&env));
+        let needed = if quick { 1 } else { usual };
         if count >= needed {
+            if quick && !trusted && count < usual {
+                let key = DataKey::QuickPaid(current_period(&env));
+                let used: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+                env.storage().persistent().set(&key, &(used + bill.amount));
+                bump(&env, &key);
+            }
             if balance(&env) < bill.amount {
                 panic_with_error!(&env, Error::InsufficientFunds);
             }
@@ -433,7 +443,8 @@ impl Pot {
     }
 
     /// An emergency (a hospital bill): held for the family like any big bill,
-    /// but the first sibling to approve pays it, and it may use the reserve.
+    /// but one yes pays it if it goes to a trusted payee or fits the reserve's
+    /// one-yes budget (see `approve`), and it may use the reserve.
     pub fn emergency(
         env: Env,
         requester: Address,
@@ -757,6 +768,12 @@ impl Pot {
     }
 
     /// What the pot can still pay `payee` this period under its own limit.
+    /// How much more emergency money this period can go on one yes to payees
+    /// the family hasn't trusted (bigger ones need the usual approvals).
+    pub fn emergency_left(env: Env) -> i128 {
+        emergency_left_now(&env)
+    }
+
     pub fn payee_left(env: Env, payee: Address) -> i128 {
         match find_payee(&env, &payee) {
             Some(p) if p.limit > 0 => p.limit - rolled_payee_spend(&env, &payee).spent,
@@ -828,6 +845,15 @@ fn is_payee(env: &Env, who: &Address) -> bool {
 
 fn find_payee(env: &Env, who: &Address) -> Option<Payee> {
     payees(env).iter().find(|p| &p.addr == who)
+}
+
+fn emergency_left_now(env: &Env) -> i128 {
+    let used: i128 = env
+        .storage()
+        .persistent()
+        .get(&DataKey::QuickPaid(current_period(env)))
+        .unwrap_or(0);
+    (config(env).reserve - used).max(0)
 }
 
 fn rolled_payee_spend(env: &Env, who: &Address) -> PayeeSpend {

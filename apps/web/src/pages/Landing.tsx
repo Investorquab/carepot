@@ -242,7 +242,8 @@ export function Landing() {
                 <li>Money added in the app is recorded against the sibling who added it.</li>
                 <li>The first payment to someone new waits for the family, until a vote trusts them.</li>
                 <li>
-                  A reserve stays in the pot for emergencies. An emergency pays on one yes from anyone else.
+                  A reserve stays in the pot for emergencies. An emergency to a trusted hospital pays on one
+                  yes; to anyone else, one yes pays only up to the reserve.
                 </li>
                 <li>
                   Limits, trusted payees and the reserve change only by a family vote: a majority of the

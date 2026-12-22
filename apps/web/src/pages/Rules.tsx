@@ -106,7 +106,8 @@ export function Rules({ id }: { id: string }) {
             </ul>
             <p className="small muted">
               A bill over a limit needs {p.config.approvalsNeeded}{" "}
-              {p.config.approvalsNeeded === 1 ? "approval" : "approvals"}. An emergency needs one.
+              {p.config.approvalsNeeded === 1 ? "approval" : "approvals"}. An emergency needs one if it goes
+              to a trusted payee, or fits what the reserve has left this month for emergencies.
             </p>
           </section>
 

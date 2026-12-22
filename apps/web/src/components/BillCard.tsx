@@ -1,9 +1,10 @@
 import type { Currency } from "@carepot/core";
+import { useQuery } from "@tanstack/react-query";
 import { BILL, type BillView, HOLD, type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { ago, categoryLabel } from "../lib/hooks";
 import { show } from "../lib/money";
 import { waitText } from "../lib/rules";
-import { send } from "../lib/wallet";
+import { emergencyLeft, send } from "../lib/wallet";
 import type { Outcome } from "./Action";
 import { Receipt } from "./Receipt";
 
@@ -15,6 +16,9 @@ const WHY: Record<number, string> = {
   [HOLD.UsesReserve]: "It would dip into the emergency reserve.",
   [HOLD.Emergency]: "Emergency. One yes from anyone else pays it at once.",
 };
+/** An emergency to a payee the family hasn't trusted, bigger than the reserve has left for one-yes emergencies. */
+const BIG_EMERGENCY = (n: number) =>
+  `Emergency to someone the family hasn't trusted, bigger than the reserve allows on one yes, so it needs ${n} approvals.`;
 const STATUS = ["Waiting for the family", "Paid", "Declined", "Cancelled"];
 
 export function BillCard({
@@ -39,19 +43,28 @@ export function BillCard({
 }) {
   const held = bill.status === BILL.Held;
   const emergency = bill.reason === HOLD.Emergency;
-  // An emergency pays on the first yes from anyone but the person who raised it.
-  const needed = emergency ? 1 : pot.config.approvalsNeeded;
+  const trusted = (pot.payees ?? []).some((p) => p.addr === bill.to);
+  // An emergency pays on the first yes when it goes to a trusted payee, or fits
+  // what the reserve has left this period for one-yes emergencies; otherwise
+  // it needs the family's usual approvals.
+  const left = useQuery({
+    queryKey: ["emergency-left", pot.id],
+    queryFn: () => emergencyLeft(pot.id),
+    enabled: held && emergency && !trusted,
+  });
+  const quick = emergency && (trusted || (left.data !== undefined && BigInt(bill.amount) <= left.data));
+  const needed = quick ? 1 : pot.config.approvalsNeeded;
   const canDecide =
     held &&
     me &&
-    (emergency || me.role !== ROLE.Parent) &&
+    me.role !== ROLE.Parent &&
     me.addr !== bill.requester &&
     me.addr !== bill.to &&
     !bill.approvals.includes(me.addr);
   const canCancel = held && me?.addr === bill.requester;
   // An emergency to a trusted payee that nobody answers pays itself after the family's wait.
   const wait = pot.config.emergencyWait ?? 0;
-  const selfPays = held && emergency && wait > 0 && (pot.payees ?? []).some((p) => p.addr === bill.to);
+  const selfPays = held && emergency && wait > 0 && trusted;
   const dueAt = bill.createdAt + wait;
   const due = selfPays && Date.now() / 1000 >= dueAt;
   const paidItself =
@@ -132,7 +145,13 @@ export function BillCard({
         {bill.note && <p className="muted">“{bill.note}”</p>}
         {bill.receipt && <Receipt pot={pot.id} hash={bill.receipt} />}
       </div>
-      {held && <p>{WHY[bill.reason] ?? "The family has been asked."}</p>}
+      {held && (
+        <p>
+          {emergency && !quick && left.data !== undefined && pot.config.approvalsNeeded > 1
+            ? BIG_EMERGENCY(pot.config.approvalsNeeded)
+            : (WHY[bill.reason] ?? "The family has been asked.")}
+        </p>
+      )}
       {selfPays && (
         <p className="small" data-testid="self-pays">
           {due

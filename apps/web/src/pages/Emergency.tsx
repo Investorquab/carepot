@@ -15,8 +15,10 @@ import { recentPayees } from "./ParentHome";
 
 /**
  * Anyone in the family can raise an emergency: a hospital bill that can't wait
- * for the usual approvals. It can use the reserve, and the first yes from
- * anyone else (Mama included) pays it at once.
+ * for the usual approvals. It can use the reserve. The first yes from a brother,
+ * sister or carer pays it at once if it goes to a trusted payee, or fits what the
+ * reserve has left this month for one-yes emergencies; otherwise it needs the
+ * family's usual approvals.
  */
 export function Emergency({ id }: { id: string }) {
   const { pot, bills, rates } = usePot(id);
@@ -66,7 +68,13 @@ export function Emergency({ id }: { id: string }) {
   const wait = p.config.emergencyWait ?? 0;
   const trustedTo = (p.payees ?? []).some((x) => x.addr === to);
   const selfPays = wait > 0 && trustedTo && units <= BigInt(p.config.reserve ?? "0");
-  const others = p.members.filter((m) => m.addr !== me.addr).map((m) => m.name);
+  const others = p.members.filter((m) => m.addr !== me.addr && m.role !== ROLE.Parent).map((m) => m.name);
+  const usual = p.config.approvalsNeeded;
+  const firstYes = trustedTo
+    ? `The first yes pays ${"$AMOUNT"} to ${"$TO"} at once.`
+    : usual > 1
+      ? `The first yes pays ${"$AMOUNT"} to ${"$TO"} at once if it fits what the reserve has left this month for emergencies; otherwise it needs ${usual} approvals, because the family hasn't trusted ${"$TO"} yet.`
+      : `The first yes pays ${"$AMOUNT"} to ${"$TO"} at once.`;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,7 +88,7 @@ export function Emergency({ id }: { id: string }) {
       });
       return {
         title: "Everyone has been told",
-        detail: `${others.join(", ")} can approve it. The first yes pays ${show(units, currency, r)} to ${name(to)} at once.${selfPays ? ` If nobody answers within ${waitText(wait)}, it pays itself from the reserve.` : ""}`,
+        detail: `${others.join(", ")} can approve it. ${firstYes.replaceAll("$AMOUNT", show(units, currency, r)).replaceAll("$TO", name(to))}${selfPays ? ` If nobody answers within ${waitText(wait)}, it pays itself from the reserve.` : ""}`,
         hash: res.hash,
         tone: "held",
       };
@@ -93,9 +101,11 @@ export function Emergency({ id }: { id: string }) {
         <div className="stack">
           <h1>Emergency</h1>
           <p className="muted">
-            For a hospital bill that can't wait. It can use the reserve, and one yes from anyone else in the
-            family pays it straight away. If the family chose a wait, an emergency to a trusted payee that
-            nobody answers can be sent after it, from the reserve. Everyone sees it on the ledger.
+            For a hospital bill that can't wait. It can use the reserve, and one yes from a brother, sister or
+            carer pays a trusted payee straight away. A hospital the family hasn't trusted yet is paid on one
+            yes up to the reserve each month; more needs the family's usual approvals. If the family chose a
+            wait, an emergency to a trusted payee that nobody answers can be sent after it, from the reserve.
+            Everyone sees it on the ledger.
           </p>
         </div>
 

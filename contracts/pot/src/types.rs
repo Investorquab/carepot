@@ -250,6 +250,8 @@ pub enum DataKey {
     PayeeSpend(Address),
     /// Emergencies that paid themselves this period (they share the reserve).
     Released(u64),
+    /// Emergency money paid on one yes to a payee the family hasn't trusted, per period.
+    QuickPaid(u64),
 }
 
 /// What the pot has paid a payee this period under the payee's own limit.
