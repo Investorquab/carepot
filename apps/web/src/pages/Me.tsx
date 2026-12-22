@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Shell } from "../components/Shell";
 import { plainError } from "../lib/errors";
 import { useSession } from "../lib/session";
@@ -12,6 +12,12 @@ export function Me() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pots = recentPots();
+  const [, nav] = useLocation();
+  // Back to where the person was going (starting or joining a pot), only within this app.
+  const next = new URLSearchParams(location.search).get("next");
+  const after = () => {
+    if (next?.startsWith("/") && !next.startsWith("//")) nav(next);
+  };
   const go = (fn: () => Promise<unknown>) => async () => {
     setBusy(true);
     setError("");
@@ -53,6 +59,9 @@ export function Me() {
                 ))}
               </section>
             )}
+            <Link href="/start" className="btn secondary block">
+              Start a family pot
+            </Link>
             <button type="button" className="btn quiet" onClick={go(signOut)} disabled={busy}>
               Sign out on this device
             </button>
@@ -63,7 +72,7 @@ export function Me() {
               className="card stack"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (name.trim()) go(() => create(name.trim()))();
+                if (name.trim()) go(() => create(name.trim()).then(after))();
               }}
             >
               <h1>Join your family's pot</h1>
@@ -86,7 +95,12 @@ export function Me() {
             </form>
             <div className="stack">
               <p className="muted">Already have a Carepot passkey on this phone?</p>
-              <button type="button" className="btn secondary block" onClick={go(signIn)} disabled={busy}>
+              <button
+                type="button"
+                className="btn secondary block"
+                onClick={go(() => signIn().then(after))}
+                disabled={busy}
+              >
                 Sign in with my passkey
               </button>
               <p className="muted small">

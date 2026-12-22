@@ -1,15 +1,18 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { toUnits } from "@carepot/core";
 import { type Change, Client } from "@carepot/pot-client";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
+import { contract, Keypair, nativeToScVal, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { Context } from "hono";
 import { type BillView, createApp, type ProposalView } from "./app.js";
-import { getUsdc, horizon, server, TESTNET, USDC } from "./chain.js";
+import { EURC_SAC, friendbot, getUsdc, horizon, server, TESTNET, USDC, USDC_SAC, waitFor } from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type LoadedDemo, loadDemo, signDemoCall } from "./demo.js";
+import { constructorArgs, type Draft, DraftBoard } from "./drafts.js";
 import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, REFLECTOR_CEX_TESTNET, reflectorReader } from "./fx.js";
 import { pollOnce, registerPot, rpcChain } from "./indexer.js";
@@ -32,6 +35,13 @@ export function readConfig(env = process.env) {
     accountWasmHash:
       env.ACCOUNT_WASM_HASH ?? "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
     potWasmHashes: list(env.POT_WASM_HASHES),
+    /**
+     * The pot code new family pots are made from (already uploaded to the network).
+     * Defaults to the first of POT_WASM_HASHES. Empty: families can't start pots here.
+     */
+    potDeployHash: env.POT_DEPLOY_HASH ?? list(env.POT_WASM_HASHES)[0] ?? "",
+    /** Testnet only: let siblings in a USDC pot get test USDC from the app (TEST_MONEY=0 turns it off). */
+    testMoney: env.TEST_MONEY !== "0",
     /** "hash=release page" pairs for pot code built by the release workflow. */
     verifiedBuilds: Object.fromEntries(
       list(env.VERIFIED_BUILDS).flatMap((p) => {
@@ -203,7 +213,74 @@ export async function start(cfg: Config) {
     return submit(signed.func, signed.auth);
   };
 
+  const drafts = new DraftBoard(store.db);
+  drafts.recover();
+  /**
+   * Creates a family pot from a draft everyone agreed to. A throwaway testnet
+   * key, funded by Friendbot, deploys it: the contract has no admin, so the
+   * deployer gets no power over the pot. (On mainnet the organiser's own
+   * account would deploy it.)
+   */
+  const createPot = async (d: Draft) => {
+    if (!cfg.potDeployHash) throw new Error("POT_DEPLOY_HASH is not set");
+    const deployer = Keypair.random();
+    await friendbot(deployer.publicKey());
+    const tx = await Client.deploy(constructorArgs(d, d.token === "EURC" ? EURC_SAC : USDC_SAC), {
+      rpcUrl: TESTNET.rpcUrl,
+      networkPassphrase: TESTNET.passphrase,
+      publicKey: deployer.publicKey(),
+      ...contract.basicNodeSigner(deployer, TESTNET.passphrase),
+      wasmHash: cfg.potDeployHash,
+    });
+    const sent = await tx.signAndSend();
+    const hash = sent.sendTransactionResponse?.hash ?? "";
+    const fromLedger = (await waitFor(hash)).ledger;
+    console.log(`[drafts] created pot ${sent.result.options.contractId} for draft ${d.id}`);
+    return { pot: sent.result.options.contractId, fromLedger };
+  };
+  /** Testnet only: buys 50 test USDC on the testnet DEX with a Friendbot account and sends it. */
+  // Testnet sometimes drops a transaction; try the whole thing once more before giving up.
+  const testMoney = async (addr: string) => {
+    try {
+      return await testMoneyOnce(addr);
+    } catch (e) {
+      console.error("[testnet] money, trying again:", (e as Error).message);
+      return testMoneyOnce(addr);
+    }
+  };
+  const testMoneyOnce = async (addr: string) => {
+    const kp = Keypair.random();
+    await friendbot(kp.publicKey());
+    await getUsdc(kp, "50");
+    const acct = await server.getAccount(kp.publicKey());
+    let tx = new TransactionBuilder(acct, { fee: "1000000", networkPassphrase: TESTNET.passphrase })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract: USDC_SAC,
+          function: "transfer",
+          args: [
+            nativeToScVal(kp.publicKey(), { type: "address" }),
+            nativeToScVal(addr, { type: "address" }),
+            nativeToScVal(toUnits("50"), { type: "i128" }),
+          ],
+        }),
+      )
+      .setTimeout(60)
+      .build();
+    tx = await server.prepareTransaction(tx);
+    tx.sign(kp);
+    const s = await server.sendTransaction(tx);
+    await waitFor(s.hash);
+    return { hash: s.hash, amount: "50" };
+  };
+
   const app = createApp({
+    drafts: {
+      board: drafts,
+      limiter: new Limiter(20, 2000),
+      create: createPot,
+      ...(cfg.testMoney ? { testMoney } : {}),
+    },
     store,
     chain,
     rates: new Rates(

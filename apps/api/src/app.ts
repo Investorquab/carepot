@@ -3,8 +3,10 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
+import { USDC_SAC as USDC_SAC_ID } from "./chain.js";
 import type { Store } from "./db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
+import { checkNew, type Draft, type DraftBoard, problems } from "./drafts.js";
 import { checkRelay, type Limiter } from "./forwarder.js";
 import type { Rates } from "./fx.js";
 import { type ChainReader, registerPot } from "./indexer.js";
@@ -91,6 +93,15 @@ export interface Deps {
   allowedOrigins: string[];
   ipOf(c: Context): string;
   now(): number;
+  /** Family pots being set up in the app, before the contract exists. */
+  drafts?: {
+    board: DraftBoard;
+    limiter: Limiter;
+    /** Creates the pot contract for a draft everyone agreed to. */
+    create(d: Draft): Promise<{ pot: string; fromLedger: number }>;
+    /** Testnet only: sends a member some test money (USDC bought on the testnet DEX). */
+    testMoney?(addr: string): Promise<{ hash: string; amount: string }>;
+  };
   /** The demo family, when this server runs one. */
   demo?: { info: DemoInfo; act(call: DemoCall): Promise<SubmitResult>; limiter: Limiter };
 }
@@ -129,6 +140,83 @@ export function createApp(d: Deps): Hono {
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/fx", async (c) => c.json(await d.rates.get()));
   app.get("/proof", (c) => c.json(d.store.proof()));
+
+  // ------------------------------------------------ setting up a family pot
+  if (d.drafts) {
+    const dr = d.drafts;
+    const withProblems = (x: Draft) => ({ ...x, problems: problems(x) });
+    const body = async (c: Context) => (await c.req.json().catch(() => null)) as unknown;
+
+    app.post("/drafts", async (c) => {
+      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      const v = checkNew(await body(c));
+      if (!v.ok) return c.json({ error: v.error }, 400);
+      const made = dr.board.create(v);
+      return c.json({ ...made, draft: withProblems(made.draft) }, 201);
+    });
+    app.get("/drafts/:id", (c) => {
+      const x = dr.board.get(c.req.param("id"), c.req.query("invite"));
+      return x ? c.json(withProblems(x)) : c.json({ error: "this invite link isn't valid" }, 404);
+    });
+    app.post("/drafts/:id/join", async (c) => {
+      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      const r = dr.board.join(c.req.param("id"), await body(c));
+      return r.ok
+        ? c.json({ draft: withProblems(r.value.draft), memberKey: r.value.memberKey })
+        : c.json({ error: r.error }, 400);
+    });
+    app.post("/drafts/:id/rules", async (c) => {
+      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      const r = dr.board.setRules(c.req.param("id"), await body(c));
+      return r.ok ? c.json(withProblems(r.value)) : c.json({ error: r.error }, 400);
+    });
+    app.post("/drafts/:id/agree", async (c) => {
+      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      const r = dr.board.agree(c.req.param("id"), await body(c));
+      return r.ok ? c.json(withProblems(r.value)) : c.json({ error: r.error }, 400);
+    });
+    app.post("/drafts/:id/create", async (c) => {
+      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (d.store.pots().length >= d.maxPots) return c.json({ error: "this server is full" }, 503);
+      const id = c.req.param("id");
+      const b = (await body(c)) as { organiserKey?: unknown } | null;
+      const r = dr.board.startCreate(id, b?.organiserKey);
+      if (!r.ok) return c.json({ error: r.error }, 400);
+      try {
+        const made = await dr.create(r.value);
+        await registerPot(d.store, d.chain, made.pot, d.potWasmHashes, made.fromLedger);
+        dr.board.finishCreate(id, { pot: made.pot });
+      } catch (e) {
+        console.error("[drafts] create failed:", (e as Error).message);
+        dr.board.finishCreate(id, { error: "Creating the pot on Stellar failed. Try again in a minute." });
+      }
+      const x = dr.board.get(id, dr.board.inviteOf(id));
+      return x ? c.json(withProblems(x)) : c.json({ error: "gone" }, 404);
+    });
+    if (dr.testMoney) {
+      const money = dr.testMoney;
+      const given = new Map<string, number>();
+      app.post("/testnet/money", async (c) => {
+        if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+        const b = (await body(c)) as { addr?: unknown; pot?: unknown } | null;
+        const addr = b?.addr;
+        const pot = typeof b?.pot === "string" ? d.store.pot(b.pot) : null;
+        if (!pot || typeof addr !== "string" || !pot.members.some((m) => m.addr === addr && m.role === 0))
+          return c.json({ error: "test money goes to a brother or sister in a pot" }, 400);
+        if (pot.token !== USDC_SAC_ID) return c.json({ error: "test money is in USDC only" }, 400);
+        const last = given.get(addr) ?? 0;
+        if (d.now() - last < 86_400_000) return c.json({ error: "test money once a day per person" }, 429);
+        given.set(addr, d.now());
+        try {
+          return c.json(await money(addr));
+        } catch (e) {
+          given.delete(addr);
+          console.error("[testnet] money failed:", (e as Error).message);
+          return c.json({ error: "couldn't get test money right now" }, 502);
+        }
+      });
+    }
+  }
 
   app.post("/pots", async (c) => {
     if (!d.writeLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);

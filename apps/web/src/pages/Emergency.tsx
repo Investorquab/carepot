@@ -94,7 +94,8 @@ export function Emergency({ id }: { id: string }) {
           <h1>Emergency</h1>
           <p className="muted">
             For a hospital bill that can't wait. It can use the reserve, and one yes from anyone else in the
-            family pays it straight away. Everyone sees it on the ledger.
+            family pays it straight away. If the family chose a wait, an emergency to a trusted payee that
+            nobody answers can be sent after it, from the reserve. Everyone sees it on the ledger.
           </p>
         </div>
 

@@ -4,6 +4,7 @@ import { Bill } from "./pages/Bill";
 import { Care } from "./pages/Care";
 import { Contribute } from "./pages/Contribute";
 import { Demo } from "./pages/Demo";
+import { Draft } from "./pages/Draft";
 import { Emergency } from "./pages/Emergency";
 import { Landing } from "./pages/Landing";
 import { Ledger } from "./pages/Ledger";
@@ -12,6 +13,7 @@ import { Pay } from "./pages/Pay";
 import { PotHome } from "./pages/PotHome";
 import { Recovery } from "./pages/Recovery";
 import { Rules } from "./pages/Rules";
+import { Start } from "./pages/Start";
 import { Year } from "./pages/Year";
 
 export function App() {
@@ -20,6 +22,8 @@ export function App() {
       <Route path="/" component={Landing} />
       <Route path="/me" component={Me} />
       <Route path="/demo" component={Demo} />
+      <Route path="/start" component={Start} />
+      <Route path="/draft/:id">{(p) => <Draft id={p.id} />}</Route>
       <Route path="/pot/:id">{(p) => <PotHome id={p.id} />}</Route>
       <Route path="/pot/:id/add">{(p) => <Contribute id={p.id} />}</Route>
       <Route path="/pot/:id/pay">{(p) => <Pay id={p.id} />}</Route>

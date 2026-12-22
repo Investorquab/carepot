@@ -162,9 +162,9 @@ export function Landing() {
               <Link href="/demo" className="btn clay big">
                 Open the Adeyemi family pot
               </Link>
-              <a href="#how" className="btn secondary big">
-                How it works
-              </a>
+              <Link href="/start" className="btn secondary big">
+                Start your family's pot
+              </Link>
             </div>
             <p className="small muted">Demo on Stellar testnet. No wallet or sign-up needed.</p>
           </div>
@@ -407,9 +407,17 @@ export function Landing() {
 
         <section className="final">
           <h2>See a family's month on Stellar.</h2>
-          <Link href="/demo" className="btn clay big">
-            Open the Adeyemi family pot
-          </Link>
+          <div className="row">
+            <Link href="/demo" className="btn clay big">
+              Open the Adeyemi family pot
+            </Link>
+            <Link href="/start" className="btn secondary big">
+              Start your family's pot
+            </Link>
+          </div>
+          <p className="small muted">
+            Your own pot runs on Stellar testnet, with test money, so you can try it first.
+          </p>
         </section>
       </div>
     </Shell>
