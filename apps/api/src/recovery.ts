@@ -16,7 +16,10 @@ import { Address, StrKey, xdr } from "@stellar/stellar-sdk";
 
 export const MAX_REMOVES = 3;
 export const MAX_RULES = 45;
-const MAX_OPEN_PER_ACCOUNT = 3;
+/** Open requests one sender (by IP) may have for an account, so a stranger can't lock it. */
+const MAX_OPEN_PER_SENDER = 3;
+/** Open requests an account may have in all. */
+const MAX_OPEN_PER_ACCOUNT = 20;
 /** About two days of ledgers: how long helpers have to sign. */
 export const MAX_EXPIRY_LEDGERS = 34_560;
 const MIN_EXPIRY_LEDGERS = 720;
@@ -44,6 +47,8 @@ export interface RecoveryRequest {
   done: number;
   hashes: string[];
   status: "open" | "recovered" | "expired";
+  /** sha256 of the sender's IP; never shown. */
+  from?: string;
   error: string | null;
   createdAt: number;
 }
@@ -374,9 +379,18 @@ export class RecoveryBoard {
     pot: string,
     body: NewRecoveryBody & { code: string },
     now: number,
+    sender = "",
+    ledger = 0,
   ): { ok: true; req: RecoveryRequest } | { ok: false; error: string } {
-    const mine = this.list(pot).filter((r) => r.account === body.account && r.status === "open");
-    if (mine.length >= MAX_OPEN_PER_ACCOUNT)
+    const from = createHash("sha256").update(sender).digest("hex");
+    // Requests past their expiry don't count, even if nobody has looked at them yet.
+    const open = this.list(pot).filter(
+      (r) => r.account === body.account && r.status === "open" && r.expiration >= ledger,
+    );
+    if (
+      open.filter((r) => r.from === from).length >= MAX_OPEN_PER_SENDER ||
+      open.length >= MAX_OPEN_PER_ACCOUNT
+    )
       return { ok: false, error: "too many open requests for this account" };
     const req: RecoveryRequest = {
       id: randomUUID(),
@@ -388,6 +402,7 @@ export class RecoveryBoard {
       status: "open",
       error: null,
       createdAt: now,
+      from,
     };
     this.db
       .prepare("INSERT INTO recovery (id, pot, account, created_at, body) VALUES (?, ?, ?, ?, ?)")

@@ -378,13 +378,14 @@ export function createApp(d: Deps): Hono {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
     if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    const ledger = await d.latestLedger();
     const check = checkNewRequest(await c.req.json().catch(() => null), {
       isMember: isMemberOf(id),
       verifier: d.webauthnVerifier,
-      ledger: await d.latestLedger(),
+      ledger,
     });
     if (!check.ok) return c.json({ error: check.error }, 400);
-    const r = d.recovery.open(id, check.value, d.now());
+    const r = d.recovery.open(id, check.value, d.now(), d.ipOf(c), ledger);
     return r.ok ? c.json(publicView(r.req), 201) : c.json({ error: r.error }, 429);
   });
 

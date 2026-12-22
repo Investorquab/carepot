@@ -73,7 +73,7 @@ function setup(ledger = { n: 1000 }) {
     writeLimiter: new Limiter(100, 1000),
     maxPots: 3,
     allowedOrigins: [],
-    ipOf: () => "1.1.1.1",
+    ipOf: (c) => c.req.header("x-ip") ?? "1.1.1.1",
     now: () => 1_700_000_000_000,
   });
   return { app, store, submitted, ledger };
@@ -144,11 +144,11 @@ const helperSigs = (key: string, account = MAMA, expiration = 5000) => {
   return [one, one];
 };
 
-const post = (app: ReturnType<typeof setup>["app"], path: string, b: unknown) =>
+const post = (app: ReturnType<typeof setup>["app"], path: string, b: unknown, ip = "1.1.1.1") =>
   app.request(path, {
     method: "POST",
     body: JSON.stringify(b),
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-ip": ip },
   });
 
 describe("lost-phone recovery requests", () => {
@@ -302,5 +302,21 @@ describe("lost-phone recovery requests", () => {
     expect(r.requests.map((x: { status: string }) => x.status)).toEqual(["expired", "expired", "expired"]);
     ledger.n = 1000;
     expect((await post(app, `/pots/${POT}/recovery`, body())).status).toBe(201);
+  });
+
+  // Audit F-5: a stranger could fill every open slot for Mama's account and keep
+  // her new phone from ever asking her helpers.
+  it("doesn't let a stranger's requests lock a member out of recovery", async () => {
+    const { app, ledger } = setup();
+    for (let i = 0; i < 3; i++)
+      expect((await post(app, `/pots/${POT}/recovery`, body(), "6.6.6.6")).status).toBe(201);
+    expect((await post(app, `/pots/${POT}/recovery`, body(), "6.6.6.6")).status).toBe(429);
+    // Mama's new phone, elsewhere, can still ask.
+    expect((await post(app, `/pots/${POT}/recovery`, body(), "2.2.2.2")).status).toBe(201);
+    // Expired requests stop counting even if nobody has looked at the list.
+    ledger.n = 6000;
+    expect((await post(app, `/pots/${POT}/recovery`, body({ expiration: 7000 }), "6.6.6.6")).status).toBe(
+      201,
+    );
   });
 });
