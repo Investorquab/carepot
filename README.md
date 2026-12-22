@@ -4,7 +4,7 @@
 
 Built for Stellar Hacks: Full Orbit (December 2026). Runs on Stellar testnet.
 
-**[carepot.vercel.app](https://carepot.vercel.app)** · [Try the demo family](https://carepot.vercel.app/demo) (no sign-in) · [Start your own pot](https://carepot.vercel.app/start) · [Questions and answers](docs/faq.md) · [Features and evidence](docs/evidence.md)
+**[carepot.vercel.app](https://carepot.vercel.app)** · [Try the demo family](https://carepot.vercel.app/demo) (no sign-in) · [Start your own pot](https://carepot.vercel.app/start) · [Questions and answers](docs/faq.md) · [Features and evidence](docs/evidence.md) · [Internal audit](audit.md)
 
 ![Carepot landing page](docs/screenshots/landing.png)
 
@@ -81,7 +81,7 @@ Family payments are small and frequent. Low fees and fast settlement make a ₦3
 
 Real, on testnet: the contract, payments, approvals, votes, passkeys, sponsored fees and oracle rates. Mocked or limited:
 
-- **Test money only.** There is no third-party audit. Don't use it with real money.
+- **Test money only.** There is no third-party audit, only our own [internal audit](audit.md), which has two contract findings still open. Don't use it with real money.
 - **The naira cash-out anchor is our own mock.** The Stellar steps are real, but no bank is paid, and it skips SEP-10 sign-in.
 - **The demo family's keys are on the server,** so anyone can try the demo without signing in.
 - **W addresses** can't receive classic payments, which is what most exchanges send. Siblings can add money in the app instead.
