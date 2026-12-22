@@ -14,6 +14,7 @@
     "e2e:recovery": "NODE_USE_ENV_PROXY=1 tsx e2e/recovery.ts",
     "e2e:eurc": "NODE_USE_ENV_PROXY=1 tsx e2e/eurc.ts",
     "e2e:setup": "NODE_USE_ENV_PROXY=1 tsx e2e/setup.ts",
+    "e2e:cashout": "NODE_USE_ENV_PROXY=1 tsx e2e/cashout.ts",
     "recovery:proof": "NODE_USE_ENV_PROXY=1 tsx e2e/recovery-proof.ts"
   },
   "dependencies": {

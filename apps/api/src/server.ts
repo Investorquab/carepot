@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toUnits } from "@carepot/core";
@@ -8,8 +8,21 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
 import { contract, Keypair, nativeToScVal, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { Context } from "hono";
+import { AnchorBoard, settle } from "./anchor.js";
 import { type BillView, createApp, type ProposalView } from "./app.js";
-import { EURC_SAC, friendbot, getUsdc, horizon, server, TESTNET, USDC, USDC_SAC, waitFor } from "./chain.js";
+import {
+  classic,
+  EURC,
+  EURC_SAC,
+  friendbot,
+  getUsdc,
+  horizon,
+  server,
+  TESTNET,
+  USDC,
+  USDC_SAC,
+  waitFor,
+} from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type LoadedDemo, loadDemo, signDemoCall } from "./demo.js";
 import { constructorArgs, type Draft, DraftBoard } from "./drafts.js";
@@ -42,6 +55,8 @@ export function readConfig(env = process.env) {
     potDeployHash: env.POT_DEPLOY_HASH ?? list(env.POT_WASM_HASHES)[0] ?? "",
     /** Testnet only: let siblings in a USDC pot get test USDC from the app (TEST_MONEY=0 turns it off). */
     testMoney: env.TEST_MONEY !== "0",
+    /** The pretend naira anchor (SEP-24) for testnet cash-outs (ANCHOR=0 turns it off). */
+    anchor: env.ANCHOR !== "0",
     /** "hash=release page" pairs for pot code built by the release workflow. */
     verifiedBuilds: Object.fromEntries(
       list(env.VERIFIED_BUILDS).flatMap((p) => {
@@ -66,6 +81,20 @@ export function readConfig(env = process.env) {
 }
 
 export type Config = ReturnType<typeof readConfig>;
+
+/** Runs `fn` up to `tries` times, waiting longer each time, for testnet's passing hiccups. */
+async function retry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (i >= tries || !/queue full|retry later|timeout|ECONNRESET|503|429/i.test(msg)) throw e;
+      console.error(`[api] ${msg}; trying again`);
+      await new Promise((r) => setTimeout(r, 3000 * i));
+    }
+  }
+}
 
 async function readBills(pot: string, fromId: bigint | null, limit: number): Promise<BillView[]> {
   const client = new Client({
@@ -182,10 +211,15 @@ export async function start(cfg: Config) {
   const foodReceipts: (string | undefined)[] = [];
   if (cfg.demoFile && existsSync(cfg.demoFile)) {
     try {
-      const d = await loadDemo(cfg.demoFile, async (pot) => (await chain.potInfo(pot)).members);
+      const file = cfg.demoFile;
+      // Testnet RPC sometimes turns requests away for a moment ("queue full"); try a few times.
+      const d = await retry(async () => {
+        const x = await loadDemo(file, async (pot) => (await chain.potInfo(pot)).members);
+        if (!store.pot(x.info.pot))
+          await registerPot(store, chain, x.info.pot, cfg.potWasmHashes, x.fromLedger);
+        return x;
+      });
       demo = d;
-      if (!store.pot(d.info.pot))
-        await registerPot(store, chain, d.info.pot, cfg.potWasmHashes, d.fromLedger);
       console.log(`[api] demo family pot ${d.info.pot}`);
       for (let i = 0; existsSync(join(DEMO_RECEIPTS, `food-${i}.jpg`)); i++) {
         const r = receipts.put(d.info.pot, readFileSync(join(DEMO_RECEIPTS, `food-${i}.jpg`)));
@@ -274,7 +308,61 @@ export async function start(cfg: Config) {
     return { hash: s.hash, amount: "50" };
   };
 
+  // The pretend anchor's testnet account: made once, kept next to the database.
+  let anchorAccount: string | null = null;
+  const anchorBoard = new AnchorBoard(store.db);
+  if (cfg.anchor) {
+    try {
+      const file = cfg.dbPath === ":memory:" ? null : join(dirname(cfg.dbPath), "anchor-key.json");
+      let kp: Keypair | null = null;
+      if (file && existsSync(file)) kp = Keypair.fromSecret(JSON.parse(readFileSync(file, "utf8")).secret);
+      if (!kp) {
+        kp = Keypair.random();
+        await friendbot(kp.publicKey());
+        await classic(kp, [Operation.changeTrust({ asset: USDC }), Operation.changeTrust({ asset: EURC })]);
+        if (file) writeFileSync(file, `${JSON.stringify({ secret: kp.secret() })}\n`, { mode: 0o600 });
+      }
+      anchorAccount = kp.publicKey();
+      console.log(`[anchor] pretend naira anchor ${anchorAccount}`);
+      // In the demo, the anchor is one more place the demo family may pay.
+      if (demo && !demo.info.payees.some((p) => p.addr === anchorAccount))
+        demo.info.payees.push({ name: "Naira cash-out (test anchor)", addr: anchorAccount });
+    } catch (e) {
+      console.error("[anchor] off:", (e as Error).message);
+    }
+  }
+  const rates = new Rates(
+    reflectorReader(server, TESTNET.passphrase),
+    cfg.ngnPerUsd,
+    5 * 60_000,
+    Date.now,
+    cfg.cbnRates ? cbnReader() : null,
+    12 * 3600_000,
+    reflectorReader(server, TESTNET.passphrase, REFLECTOR_CEX_TESTNET),
+    (m) => console.log(`[fx] ${m}`),
+  );
+
   const app = createApp({
+    anchor: anchorAccount
+      ? {
+          account: anchorAccount,
+          board: anchorBoard,
+          limiter: new Limiter(20, 2000),
+          potAsset: (pot) => {
+            const t = store.pot(pot)?.token;
+            return t === USDC_SAC ? "USDC" : t === EURC_SAC ? "EURC" : null;
+          },
+          isSpender: (pot, addr) =>
+            !!store.pot(pot)?.members.some((m) => m.addr === addr && (m.role === 1 || m.role === 2)),
+          ngnPer: async (asset) => {
+            const r = await rates.get();
+            const ngn = r.NGN?.perUsd;
+            const base = asset === "EURC" ? r.EUR?.perUsd : 1;
+            return ngn && base ? ngn / base : null;
+          },
+          now: Date.now,
+        }
+      : undefined,
     drafts: {
       board: drafts,
       limiter: new Limiter(20, 2000),
@@ -283,16 +371,7 @@ export async function start(cfg: Config) {
     },
     store,
     chain,
-    rates: new Rates(
-      reflectorReader(server, TESTNET.passphrase),
-      cfg.ngnPerUsd,
-      5 * 60_000,
-      Date.now,
-      cfg.cbnRates ? cbnReader() : null,
-      12 * 3600_000,
-      reflectorReader(server, TESTNET.passphrase, REFLECTOR_CEX_TESTNET),
-      (m) => console.log(`[fx] ${m}`),
-    ),
+    rates,
     bills: readBills,
     proposals: readProposals,
     submit,
@@ -401,6 +480,26 @@ export async function start(cfg: Config) {
     }
   };
   void keeperLoop();
+
+  // The pretend anchor watches the pot's bills for the payments it is owed.
+  const anchorLoop = async () => {
+    while (!stopped && anchorAccount) {
+      try {
+        for (const w of anchorBoard.open()) {
+          const bills = w.status === "pending_user_transfer_start" ? await readBills(w.pot, null, 30) : [];
+          const next = settle(w, bills, anchorAccount, Date.now());
+          if (next !== w) {
+            anchorBoard.save(next);
+            if (next.status !== w.status) console.log(`[anchor] ${w.id.slice(0, 8)} ${next.status}`);
+          }
+        }
+      } catch (e) {
+        console.error("[anchor]", (e as Error).message);
+      }
+      await new Promise((r) => setTimeout(r, 8000));
+    }
+  };
+  void anchorLoop();
 
   const http = serve({ fetch: app.fetch, port: cfg.port });
   console.log(`[api] listening on ${cfg.port}`);

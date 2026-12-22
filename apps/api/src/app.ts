@@ -3,6 +3,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
+import { type AnchorBoard, type AnchorDeps, anchorRoutes } from "./anchor.js";
 import { USDC_SAC as USDC_SAC_ID } from "./chain.js";
 import type { Store } from "./db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
@@ -102,6 +103,8 @@ export interface Deps {
     /** Testnet only: sends a member some test money (USDC bought on the testnet DEX). */
     testMoney?(addr: string): Promise<{ hash: string; amount: string }>;
   };
+  /** The pretend naira anchor (SEP-24), on testnet. */
+  anchor?: AnchorDeps & { board: AnchorBoard; limiter: Limiter };
   /** The demo family, when this server runs one. */
   demo?: { info: DemoInfo; act(call: DemoCall): Promise<SubmitResult>; limiter: Limiter };
 }
@@ -140,6 +143,8 @@ export function createApp(d: Deps): Hono {
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/fx", async (c) => c.json(await d.rates.get()));
   app.get("/proof", (c) => c.json(d.store.proof()));
+
+  if (d.anchor) anchorRoutes(app, d.anchor, d.ipOf);
 
   // ------------------------------------------------ setting up a family pot
   if (d.drafts) {

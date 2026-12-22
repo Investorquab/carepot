@@ -82,6 +82,9 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
           <Link href={`/pot/${pot.id}/emergency`} className="btn urgent block">
             {t("emergency_now")}
           </Link>
+          <Link href={`/pot/${pot.id}/cashout`} className="btn secondary block">
+            {t("cash_out")}
+          </Link>
         </section>
 
         {waiting.length > 0 && (

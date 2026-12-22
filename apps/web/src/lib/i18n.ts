@@ -25,6 +25,7 @@ const S = {
     "{amount} ló kù fún oṣù yìí. Owó ńlá yóò lọ sọ́dọ̀ {names} fún ìfọwọ́sí.",
   ],
   pay_someone: ["Pay someone", "Pay person", "Sanwó fún ẹnìkan"],
+  cash_out: ["Cash out to my bank (naira)", "Collect naira for my bank", "Gba náírà sí àkáǹtì báńkì mi"],
   emergency_now: [
     "Emergency: hospital now",
     "Emergency: hospital now now",
