@@ -95,7 +95,7 @@ sequenceDiagram
 | Reflector | Exchange rates, refused when stale or when sources disagree |
 | SEP-1, SEP-6, SEP-24 | Bank transfers in, bank accounts and cash out |
 
-**What it costs.** Measured on testnet in December 2026, a payment by passkey costs about 0.07 XLM and a yes 0.03, under one US cent each. The server pays it. Nearly all of it is rent for keeping the bill on the ledger.
+**What it costs.** Measured on testnet in December 2026, a payment by passkey costs about 0.07 XLM and a yes 0.03, under one US cent each. The server pays it. Nearly all of it is rent for keeping the bill on the ledger. On the public network we [work it out](docs/faq.md#what-does-it-cost-and-who-pays) at under two cents a payment.
 
 ## What's real and what isn't
 

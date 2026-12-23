@@ -91,7 +91,9 @@ The family pays no network fees; the server does. Measured on testnet, with the 
 | A vote |  | 0.004 XLM |
 | Making the family's pot |  | 0.12 XLM |
 
-At about 11 US cents for an XLM (December 2026), each is around one US cent or less. Nearly all of a payment's fee is rent for the ledger. It covers 30 days from the last use; what is left alone longer is archived, not lost, and comes back for a fee when it is used again. The public network sets its own rent, which we haven't measured. `pnpm verify` prints the fee of every transaction it sends.
+At about 11 US cents for an XLM (December 2026), each is around one US cent or less. Nearly all of a payment's fee is rent for the ledger. It covers 30 days from the last use; what is left alone longer is archived, not lost, and comes back for a fee when it is used again. `pnpm verify` prints the fee of every transaction it sends.
+
+On the public network the rules are the same, but a new entry is paid for 120 days at once instead of 30. From what the measured transactions wrote and [that network's settings](https://developers.stellar.org/docs/networks/resource-limits-fees) of December 2026, we work out 0.14 XLM for somebody's first payment, 0.09 for the ones after it, 0.01 for a yes and 0.36 to make a pot: from a tenth of a US cent to four. Keeping the code that all families share would take about 12 XLM a month in total. That is a calculation, not a measurement, and a busy network charges more.
 
 ## Who holds the money, and how safe is it?
 
