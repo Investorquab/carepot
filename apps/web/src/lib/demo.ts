@@ -11,8 +11,6 @@ export interface DemoInfo {
   payees: { name: string; addr: string }[];
   /** A finished family pot to look at. Nobody can act in it. */
   example: string | null;
-  /** Servers from before every visitor had a family of their own have one pot for everybody. */
-  pot?: string;
 }
 
 /** One visitor's family: the pot, and the key that lets this visitor act in it. */
@@ -20,8 +18,6 @@ export interface Family {
   pot: string;
   token: string;
 }
-/** The key to the one pot for everybody, on a server that has it (see DemoInfo). */
-export const SHARED = "shared";
 
 export type DemoBody =
   | { method: "contribute" | "give_monthly"; amount: string }
@@ -69,8 +65,12 @@ const read = <T>(from: () => Storage, key: string): Partial<T> | null => {
     return null;
   }
 };
+/** What a family's key looks like. Phones may still hold something else, from when there was one demo for all. */
+const KEY = "[\\w-]{10,64}";
 const familyOf = (v: Partial<Family> | null): Family | null =>
-  v && typeof v.pot === "string" && typeof v.token === "string" ? { pot: v.pot, token: v.token } : null;
+  v && typeof v.pot === "string" && new RegExp(`^${KEY}$`).test(v.token ?? "")
+    ? { pot: v.pot, token: v.token as string }
+    : null;
 
 /** The family this tab is in, with the person chosen here, if any. */
 export function savedDemo(): { family: Family | null; as: string | null } {
@@ -129,7 +129,7 @@ export async function startFamily(
 /** Opens the same demo family on another phone. The key rides in the #fragment, so it reaches no server log. */
 export const familyLink = (f: Family) => `${location.origin}/demo#${f.pot}.${f.token}`;
 export function familyFromLink(hash: string): Family | null {
-  const m = /^#(C[A-Z2-7]{55})\.([\w-]{10,64})$/.exec(hash);
+  const m = new RegExp(`^#(C[A-Z2-7]{55})\\.(${KEY})$`).exec(hash);
   return m ? { pot: m[1] as string, token: m[2] as string } : null;
 }
 

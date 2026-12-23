@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { familyFromLink, familyLink, unitsToDecimal, whoWasRung } from "../src/lib/demo";
+import { familyFromLink, familyLink, savedDemo, unitsToDecimal, whoWasRung } from "../src/lib/demo";
 
 const family = { pot: `C${"A".repeat(55)}`, token: "k3y-of_this-family" };
 afterEach(() => vi.unstubAllGlobals());
@@ -22,6 +22,22 @@ describe("a demo family on a second phone", () => {
       `#X${family.pot}.${family.token}`,
     ])
       expect(familyFromLink(h), h).toBeNull();
+  });
+});
+
+describe("the family a phone remembers", () => {
+  const kept = (value: unknown) => {
+    vi.stubGlobal("sessionStorage", { getItem: () => null });
+    vi.stubGlobal("localStorage", { getItem: () => (value === undefined ? null : JSON.stringify(value)) });
+    return savedDemo().family;
+  };
+
+  it("is the one with a real key, and nothing else that was ever kept there", () => {
+    expect(kept(family)).toEqual(family);
+    // What the site kept when every visitor shared one demo family.
+    expect(kept({ pot: family.pot, token: "shared" })).toBeNull();
+    for (const v of [undefined, null, "x", {}, { pot: family.pot }, { token: family.token }])
+      expect(kept(v), JSON.stringify(v)).toBeNull();
   });
 });
 

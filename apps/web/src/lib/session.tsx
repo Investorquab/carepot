@@ -4,7 +4,6 @@ import {
   type Family,
   fetchDemo,
   payeeBook,
-  SHARED,
   saveDemo,
   savedDemo,
   setDemoActor,
@@ -14,7 +13,7 @@ import {
 import { createAccount, restore, signIn, signOut } from "./wallet";
 
 /** The demo as one visitor sees it: `pot` is their own family's, once they have one. */
-export type Demo = Omit<DemoInfo, "pot"> & { pot: string | null };
+export type Demo = DemoInfo & { pot: string | null };
 
 interface Session {
   /** Who the app acts as: the demo member chosen in this tab, else the signed-in wallet. */
@@ -87,13 +86,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const startDemo = useCallback<Session["startDemo"]>(
     async ({ from, fresh, onWait } = {}) => {
-      const got = info?.pot
-        ? { pot: info.pot, token: SHARED }
-        : await startFamily(from ?? family, { fresh, onWait });
+      const got = await startFamily(from ?? family, { fresh, onWait });
       play(got, got.pot === family?.pot ? as : null);
       return got.pot;
     },
-    [info, family, as, play],
+    [family, as, play],
   );
   const actAs = useCallback((addr: string | null) => play(savedDemo().family, addr), [play]);
   const demo = useMemo(() => (info ? { ...info, pot: family?.pot ?? null } : null), [info, family]);

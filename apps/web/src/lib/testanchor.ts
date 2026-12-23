@@ -1,6 +1,6 @@
 import { stellarToml } from "./anchor";
 import { post, Refused } from "./api";
-import { demoActor, SHARED } from "./demo";
+import { demoActor } from "./demo";
 import { signSignIn } from "./wallet";
 
 /**
@@ -24,8 +24,6 @@ async function ask<T>(url: string, init?: RequestInit): Promise<T> {
 /** Shows the anchor whose account this is. Its pass lets this phone start a transfer and follow it. */
 async function signInThere(account: string): Promise<string> {
   const demo = demoActor();
-  // The old server's one family for everybody has no such sign-in.
-  if (demo?.token === SHARED) throw new Refused("This demo can't use it yet. Carepot's test bank works", 503);
   if (demo) return (await post<{ token: string }>("/demo/anchor", demo)).token;
   const said = await stellarToml(`https://${HOME}`);
   const door = {
