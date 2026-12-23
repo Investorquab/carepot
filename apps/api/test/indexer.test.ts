@@ -2,7 +2,7 @@ import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { EURC_SAC, XLM_SAC } from "../src/chain.js";
 import { Store } from "../src/db.js";
-import { type ChainReader, pollPot, registerPot, Watcher } from "../src/indexer.js";
+import { type ChainReader, pollPot, readMonthly, registerPot, Watcher } from "../src/indexer.js";
 import { potEvents, potInfo } from "./helpers.js";
 
 function fakeChain(pageSize: number): ChainReader & { requests: unknown[] } {
@@ -75,22 +75,63 @@ describe("indexer when it falls behind", () => {
   });
 });
 
-describe("indexer after a family vote", () => {
+describe("indexer when the pot's own record changes", () => {
+  const sym = (s: string) => xdr.ScVal.scvSymbol(s);
+  const event = (topic: xdr.ScVal[], data: Record<string, xdr.ScVal>) => ({
+    ...(potEvents[6] as (typeof potEvents)[number]),
+    id: "new-1",
+    topic: topic.map((v) => v.toXDR("base64")),
+    value: xdr.ScVal.scvMap(
+      Object.entries(data).map(([key, val]) => new xdr.ScMapEntry({ key: sym(key), val })),
+    ).toXDR("base64"),
+  });
+
+  it("reads the monthly payments of a pot that can have them", async () => {
+    const pot = (monthly: () => Promise<unknown>) => readMonthly({ monthly } as never);
+    const says = (message: string) => async () => {
+      throw new Error(message);
+    };
+    const one = { by: "GKEMI", amount: 7n, left: 5, next: 1_800_000_000n };
+    expect(await pot(async () => ({ result: [one] }))).toEqual([
+      { by: "GKEMI", amount: "7", left: 5, next: 1_800_000_000 },
+    ]);
+    // What testnet answers for a pot made before v0.5.0.
+    const older = 'Transaction simulation failed: "HostError: Error(WasmVm, MissingValue)"';
+    expect(await pot(says(older))).toBeUndefined();
+    await expect(pot(says("fetch failed"))).rejects.toThrow("fetch failed");
+  });
+
+  it("reads the pot again when a monthly payment was set, stopped or taken, and only then", async () => {
+    const kemi = nativeToScVal(potInfo.members[2]?.addr, { type: "address" });
+    const amount = nativeToScVal(7n, { type: "i128" });
+    const flag = (v: boolean) => xdr.ScVal.scvBool(v);
+    const monthly = [{ by: potInfo.members[2]?.addr ?? "", amount: "7", left: 5, next: 1 }];
+    const recordAfter = async (e: ReturnType<typeof event>) => {
+      const s = new Store();
+      const chain = fakeChain(100);
+      await registerPot(s, chain, potInfo.id, ["aa"], 6264111);
+      chain.potInfo = async () => ({ ...potInfo, monthly });
+      chain.events = async () => ({ events: [e], latestLedger: 6264200, cursor: undefined });
+      await pollOnce(s, chain);
+      return s.pots()[0]?.monthly;
+    };
+    expect(await recordAfter(event([sym("monthly"), kemi], { amount, months: xdr.ScVal.scvU32(0) }))).toEqual(
+      monthly,
+    );
+    const gave = (byItself: boolean) =>
+      event([sym("contributed"), kemi], { amount, monthly: flag(byItself) });
+    expect(await recordAfter(gave(true))).toEqual(monthly);
+    expect(await recordAfter(gave(false))).toBeUndefined();
+  });
+
   it("reads the pot's rules again when a change passes", async () => {
     const s = new Store();
     const chain = fakeChain(100);
     await registerPot(s, chain, potInfo.id, ["aa"], 6264111);
-    const decided = {
-      ...(potEvents[6] as (typeof potEvents)[number]),
-      id: "decided-1",
-      topic: [xdr.ScVal.scvSymbol("decided"), nativeToScVal(1, { type: "u64" })].map((v) =>
-        v.toXDR("base64"),
-      ),
-      value: xdr.ScVal.scvMap([
-        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("kind"), val: xdr.ScVal.scvSymbol("trust") }),
-        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("passed"), val: xdr.ScVal.scvBool(true) }),
-      ]).toXDR("base64"),
-    };
+    const decided = event([sym("decided"), nativeToScVal(1, { type: "u64" })], {
+      kind: sym("trust"),
+      passed: xdr.ScVal.scvBool(true),
+    });
     const trusted = { ...potInfo, payees: [{ addr: "GPHARMACY", name: "Oja Pharmacy" }] };
     chain.potInfo = async () => trusted;
     chain.events = async () => ({ events: [decided], latestLedger: 6264200, cursor: undefined });

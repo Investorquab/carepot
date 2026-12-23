@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fairShare } from "../src/share.js";
+import { fairShare, monthNeeds, monthShare } from "../src/share.js";
 
 const U = 10_000_000n; // one USDC in units
 
@@ -47,5 +47,33 @@ describe("fairShare", () => {
     );
     expect(rows[0]?.diff).toBe(5n * U);
     expect(rows[1]?.diff).toBe(-5n * U);
+  });
+});
+
+describe("a month's share", () => {
+  const person = (addr: string, role: number, weight: number, periodLimit: string) => ({
+    addr,
+    role,
+    weight,
+    periodLimit,
+  });
+  const family = [
+    person("tunde", 0, 3, "0"),
+    person("bisi", 0, 3, "0"),
+    person("kemi", 0, 2, "0"),
+    person("dayo", 2, 1, "1000"),
+    person("mama", 1, 0, "3000"),
+  ];
+
+  it("splits what the month may cost by the agreed weights", () => {
+    expect(monthNeeds(family)).toBe(4000n);
+    expect(monthShare(family, "tunde")).toBe(1500n);
+    expect(monthShare(family, "kemi")).toBe(1000n);
+  });
+
+  it("asks nothing of the people who spend, or of strangers", () => {
+    // Dayo has a weight of his own, but only brothers and sisters share the cost.
+    for (const who of ["dayo", "mama", "somebody"]) expect(monthShare(family, who)).toBe(0n);
+    expect(monthShare(family.slice(3), "mama")).toBe(0n);
   });
 });

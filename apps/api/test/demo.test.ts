@@ -25,15 +25,21 @@ const demo: DemoInfo = {
 };
 
 describe("demo checks", () => {
-  it("lets a sibling add money up to the cap", () => {
-    expect(checkDemoAct({ method: "contribute", as: tunde, amount: "25" }, demo)).toEqual({
+  it("lets a sibling add money up to the cap, once or every month", () => {
+    for (const method of ["contribute", "give_monthly"]) {
+      expect(checkDemoAct({ method, as: tunde, amount: "100" }, demo)).toEqual({
+        ok: true,
+        call: { method, signer: tunde, amount: 1_000_000_000n },
+      });
+      expect(checkDemoAct({ method, as: tunde, amount: "100.01" }, demo)).toMatchObject({ ok: false });
+      expect(checkDemoAct({ method, as: tunde }, demo)).toMatchObject({ ok: false });
+      expect(checkDemoAct({ method, as: mama, amount: "5" }, demo)).toMatchObject({ ok: false });
+    }
+    expect(checkDemoAct({ method: "stop_monthly", as: tunde }, demo)).toEqual({
       ok: true,
-      call: { method: "contribute", signer: tunde, amount: 250_000_000n },
+      call: { method: "stop_monthly", signer: tunde },
     });
-    expect(checkDemoAct({ method: "contribute", as: tunde, amount: "25.01" }, demo)).toMatchObject({
-      ok: false,
-    });
-    expect(checkDemoAct({ method: "contribute", as: mama, amount: "5" }, demo)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ method: "stop_monthly", as: dayo }, demo)).toMatchObject({ ok: false });
   });
 
   it("lets Mama or the carer pay only demo payees, in known categories", () => {

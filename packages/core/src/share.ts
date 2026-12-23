@@ -23,6 +23,21 @@ export interface ShareRow {
   agreedBps: number;
 }
 
+/** What a month may cost: all that the people who spend (not the siblings, role 0) may spend in it. */
+export const monthNeeds = (members: { role: number; periodLimit: string }[]): bigint =>
+  members.filter((m) => m.role !== 0).reduce((sum, m) => sum + BigInt(m.periodLimit), 0n);
+
+/** One sibling's agreed part of what a month may cost. */
+export function monthShare(
+  members: { addr: string; role: number; weight: number; periodLimit: string }[],
+  who: string,
+): bigint {
+  const sibs = members.filter((m) => m.role === 0);
+  const weights = BigInt(sibs.reduce((sum, m) => sum + m.weight, 0));
+  const mine = BigInt(sibs.find((m) => m.addr === who)?.weight ?? 0);
+  return weights === 0n ? 0n : (monthNeeds(members) * mine) / weights;
+}
+
 export function fairShare(siblings: ShareInput[], given: Map<string, bigint>): ShareRow[] {
   const rows = siblings.filter((s) => s.weight > 0);
   const weights = BigInt(rows.reduce((a, s) => a + s.weight, 0));

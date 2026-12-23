@@ -148,12 +148,37 @@ describe("whose phone rings", () => {
     expect(said(event("decided", "", { ...vote, detail: false }))).toHaveLength(3);
   });
 
+  it("tells a giver that their monthly payment went in, and when it was the last", () => {
+    const next = Date.parse("2027-01-14T14:18:00Z") / 1000;
+    const giving = (left: number): PotRecord => ({
+      ...pot,
+      monthly: [{ by: addr("Tunde"), amount: "500000000", left, next }],
+    });
+    const rung = (p: PotRecord, detail: boolean) =>
+      ringsFor(p, event("contributed", "Tunde", { amount: 500_000_000n, detail }), undefined, perUsd);
+    const [one] = rung(giving(5), true);
+    const tunde = one?.to[0];
+    if (!one || !tunde) throw new Error("nobody was rung");
+    expect([one.to.map((m) => m.name), one.path, one.quiet]).toEqual([["Tunde"], "/pot/CPOT/add", true]);
+    expect(one.say(tunde, "en")).toEqual({
+      title: `£37.50 went into ${pot.name}`,
+      body: "Your monthly payment, 5 more to go. The next is on 14 January.",
+    });
+    const [last] = rung(giving(0), true);
+    expect(last?.quiet).toBe(false);
+    expect(last?.say(tunde, "en").body).toBe(
+      "That was the last of your monthly payments. Open Carepot to go on.",
+    );
+    // Whoever pays by hand is looking at the answer already.
+    expect(rung(giving(5), false)).toEqual([]);
+  });
+
   it("stays silent about everything else", () => {
     const direct = bill({ status: BillStatus.Paid, reason: HoldReason.None });
     expect(said(event("paid", "Mama"), direct)).toEqual([]);
     // Asked and answered before anyone could be rung.
     expect(said(event("held", "Mama"), bill({ status: BillStatus.Paid }))).toEqual([]);
-    for (const kind of ["deposit", "care", "approved", "voted", "helper"] as const)
+    for (const kind of ["deposit", "care", "approved", "voted", "helper", "monthly"] as const)
       expect(said(event(kind, "Tunde"), bill())).toEqual([]);
   });
 });
@@ -216,6 +241,28 @@ describe("ringing", () => {
       "/pot/CPOT/bill/7?as=G_TUNDE",
     ]);
     expect(new Set(service.got.map((g) => g.message.about)).size).toBe(2);
+  });
+
+  it("tells only the giver when a monthly payment couldn't go in", async () => {
+    const { service, bell } = await setup();
+    const m = { by: addr("Tunde"), amount: "500000000" };
+    await bell.turnOn(pot, who("Bisi"), service.phone("bisi"));
+    await bell.missed(pot, m, 160_000_000n);
+    expect(service.got).toHaveLength(1);
+    await bell.turnOn(pot, who("Tunde"), service.phone("tunde"));
+    await bell.missed(pot, m, 160_000_000n);
+    expect(service.got.slice(2).map((g) => [g.to, g.message])).toEqual([
+      [
+        "tunde",
+        expect.objectContaining({
+          title: "Your monthly £37.50 couldn't go in",
+          body: "Your Carepot account holds £12.00. Once it has enough, the payment goes in by itself.",
+          path: "/pot/CPOT/add",
+        }),
+      ],
+    ]);
+    await bell.missed(pot, m, null);
+    expect(service.got.at(-1)?.message.body).toContain("no longer has your permission");
   });
 
   it("waits for a bill that this network node doesn't have yet", async () => {

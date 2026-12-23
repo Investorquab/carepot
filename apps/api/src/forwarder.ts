@@ -13,6 +13,8 @@ import { Address, xdr } from "@stellar/stellar-sdk";
  */
 export const POT_FUNCTIONS = new Set([
   "contribute",
+  "give_monthly",
+  "stop_monthly",
   "pay",
   "approve",
   "decline",

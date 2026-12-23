@@ -16,11 +16,30 @@ export interface ChainReader {
   ): Promise<{ events: RawEvent[]; latestLedger: number; cursor?: string }>;
 }
 
+/**
+ * A pot's monthly payments. Pots made before v0.5.0 have no such function, which the
+ * network says in its own way; any other trouble is passed on.
+ */
+export async function readMonthly(pot: Pick<Client, "monthly">): Promise<PotRecord["monthly"]> {
+  try {
+    const { result } = await pot.monthly();
+    return result.map((m) => ({
+      by: m.by,
+      amount: m.amount.toString(),
+      left: m.left,
+      next: Number(m.next),
+    }));
+  } catch (e) {
+    if (/WasmVm, MissingValue/.test(whyOf(e))) return undefined;
+    throw e;
+  }
+}
+
 export function rpcChain(server: rpc.Server, rpcUrl: string, passphrase: string): ChainReader {
   return {
     async potInfo(id) {
       const client = new Client({ contractId: id, rpcUrl, networkPassphrase: passphrase });
-      const i = (await client.info()).result;
+      const [{ result: i }, monthly] = await Promise.all([client.info(), readMonthly(client)]);
       return {
         id,
         token: i.token,
@@ -43,6 +62,7 @@ export function rpcChain(server: rpc.Server, rpcUrl: string, passphrase: string)
           emergencyWait: Number(i.config.emergency_wait ?? 0),
         },
         payees: i.payees.map((p) => ({ addr: p.addr, name: p.name, limit: (p.limit ?? 0n).toString() })),
+        monthly,
         startedAt: Number(i.started_at),
       };
     },
@@ -75,6 +95,9 @@ export function filtersFor(pot: { id: string; token: string }): rpc.Server.GetEv
     { type: "contract", contractIds: [pot.token], topics: [[TRANSFER, "*", to, "**"]] },
   ];
 }
+
+/** With `detail` true these say that the pot's own record is out of date. */
+const CHANGES = new Set<Activity["kind"]>(["decided", "contributed"]);
 
 /**
  * Pulls a pot's new events into the store and returns them. Each pot keeps the
@@ -112,8 +135,9 @@ export async function pollPot(
       return a ? [a] : [];
     });
     news.push(...store.insert(rows));
-    // A passed vote changes the pot's rules (limits, payees, members): read them again.
-    if (rows.some((r) => r.kind === "decided" && r.detail === true)) {
+    // A passed vote changes the pot's rules (limits, payees, members), and a monthly payment
+    // was set, stopped or taken: read the pot again.
+    if (rows.some((r) => r.kind === "monthly" || (r.detail === true && CHANGES.has(r.kind)))) {
       store.addPot(await chain.potInfo(pot.id), pot.nextLedger);
     }
     if (res.events.length < pageSize || !res.cursor) {

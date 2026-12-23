@@ -11,6 +11,7 @@ export interface Activity {
   kind:
     | "deposit"
     | "contributed"
+    | "monthly"
     | "paid"
     | "held"
     | "approved"
@@ -31,6 +32,7 @@ export interface Activity {
   /** paid/held: spending category; care: kind of care; proposed/decided: kind of change. */
   category: string | null;
   /**
+   * contributed: whether it came in by itself; monthly: for how many months (0: stopped);
    * held: hold reason; paid: whether it needed approval; approved: approvals so far;
    * voted: yes or no; decided: whether the change passed; helper: whether a key is set.
    */
@@ -42,6 +44,7 @@ export interface Activity {
 const decode = (b64: string) => scValToNative(xdr.ScVal.fromXDR(b64, "base64"));
 const POT_EVENTS = new Set([
   "contributed",
+  "monthly",
   "paid",
   "held",
   "approved",
@@ -84,7 +87,23 @@ export function activityFromEvent(e: RawEvent, pot: string, token: string): Acti
   const big = (x: unknown) => (x === undefined || x === null ? null : BigInt(x as bigint));
   switch (name) {
     case "contributed":
-      return { ...base, ...none, kind: name, actor: String(topics[1]), amount: big(v.amount) };
+      return {
+        ...base,
+        ...none,
+        kind: name,
+        actor: String(topics[1]),
+        amount: big(v.amount),
+        detail: v.monthly === true,
+      };
+    case "monthly":
+      return {
+        ...base,
+        ...none,
+        kind: name,
+        actor: String(topics[1]),
+        amount: big(v.amount),
+        detail: Number(v.months),
+      };
     case "paid":
     case "held":
       return {

@@ -97,6 +97,21 @@ describe("activityFromEvent on vote and care events", () => {
     });
   });
 
+  it("reads a monthly payment being set, coming in by itself, and stopped", () => {
+    const kemi = member("Kemi");
+    const amount = nativeToScVal(20n * U, { type: "i128" });
+    const set = (months: number) =>
+      decodeOne([sym("monthly"), addr(kemi)], map({ amount, months: xdr.ScVal.scvU32(months) }));
+    expect(set(6)).toMatchObject({ kind: "monthly", actor: kemi, amount: 20n * U, detail: 6 });
+    expect(set(0)).toMatchObject({ kind: "monthly", detail: 0 });
+    const gave = (more: Record<string, xdr.ScVal>) =>
+      decodeOne([sym("contributed"), addr(kemi)], map({ amount, ...more, period: u64(1) }));
+    expect(gave({ monthly: xdr.ScVal.scvBool(true) })).toMatchObject({ kind: "contributed", detail: true });
+    expect(gave({ monthly: xdr.ScVal.scvBool(false) })?.detail).toBe(false);
+    // Pots made before monthly payments don't say.
+    expect(gave({})?.detail).toBe(false);
+  });
+
   it("reads a recovery helper key being set and cleared", () => {
     const tunde = member("Tunde");
     const key = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";

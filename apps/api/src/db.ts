@@ -31,6 +31,11 @@ export interface PotRecord {
    * ("0": none; pots made before payee limits leave it out).
    */
   payees?: { addr: string; name: string; limit?: string }[];
+  /**
+   * Payments that come in by themselves; missing on pots made before v0.5.0, which can't
+   * have them. `left`: months still to go, 0 once it has ended. `next`: when the next is due.
+   */
+  monthly?: { by: string; amount: string; left: number; next: number }[];
   startedAt: number;
 }
 
@@ -44,7 +49,7 @@ export interface LedgerRow {
   /** For deposits: the member credited (by W id, or the sender if a member), else null. */
   member: string | null;
   /** For deposits: how the money came in. */
-  via: "w" | "app" | "direct" | null;
+  via: "w" | "app" | "monthly" | "direct" | null;
   to: string | null;
   amount: string | null;
   billId: number | null;
@@ -258,7 +263,8 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT a.*,
-           EXISTS (SELECT 1 FROM activity c WHERE c.tx = a.tx AND c.pot = a.pot AND c.kind = 'contributed') AS app,
+           (SELECT COALESCE(c.detail, 'false') FROM activity c
+             WHERE c.tx = a.tx AND c.pot = a.pot AND c.kind = 'contributed') AS app,
            a.kind = 'paid' AND a.detail = 'false' AND EXISTS (
              SELECT 1 FROM activity h WHERE h.pot = a.pot AND h.kind = 'held' AND h.bill_id = a.bill_id
            ) AS unanswered
@@ -277,7 +283,7 @@ export class Store {
       let via: LedgerRow["via"] = null;
       if (deposit) {
         member = creditedMember(pot, String(r.actor), mux);
-        via = mux !== null ? "w" : r.app ? "app" : "direct";
+        via = mux !== null ? "w" : r.app === null ? "direct" : r.app === "true" ? "monthly" : "app";
       }
       return {
         eventId: String(r.event_id),

@@ -5,7 +5,7 @@ import type { RawEvent } from "@carepot/core";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
-import { Address, nativeToScVal, type rpc } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, Operation, type rpc } from "@stellar/stellar-sdk";
 import type { Context } from "hono";
 import { once, open, ownKeys, topUp } from "./accounts.js";
 import { AnchorBoard, settle } from "./anchor.js";
@@ -14,6 +14,7 @@ import { BankDesk } from "./bank.js";
 import { Bell } from "./bell.js";
 import { Births } from "./births.js";
 import {
+  ask,
   contractExists,
   EURC,
   EURC_SAC,
@@ -44,6 +45,7 @@ import {
 import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, REFLECTOR_CEX_TESTNET, reflectorReader } from "./fx.js";
 import { registerPot, rpcChain, Watcher } from "./indexer.js";
+import { Collector } from "./monthly.js";
 import { passkeysOf } from "./passkey.js";
 import { Payers } from "./payers.js";
 import { createPot, putCode, readBills, readProposals, shared } from "./pots.js";
@@ -395,6 +397,23 @@ export async function start(cfg: Config) {
     })();
   };
   every("indexer", cfg.pollMs, () => watcher.round());
+  const collector = new Collector({
+    pots: () => store.pots(),
+    holds: async (token, who) =>
+      (await retry(() => ask<bigint>(token, "balance", new Address(who).toScVal()))) ?? 0n,
+    collect: (pot, from) =>
+      payers.send(
+        Operation.invokeContractFunction({
+          contract: pot,
+          function: "collect",
+          args: [new Address(from).toScVal()],
+        }),
+      ),
+    refresh: async (pot) => store.addPot(await retry(() => chain.potInfo(pot)), 0),
+    missed: (pot, m, has) => bell.missed(pot, m, has),
+    now: Date.now,
+  });
+  every("monthly", 3 * cfg.pollMs, () => collector.round());
   if (families) every("demo", 3000, async () => families.tend());
   if (cfg.anchor) {
     // Cash-outs (SEP-24): the anchor looks for the payments it is owed among the pot's bills.

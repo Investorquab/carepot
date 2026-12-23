@@ -1,4 +1,4 @@
-import { toUnits } from "@carepot/core";
+import { MONTHS, permissionUntil, toUnits } from "@carepot/core";
 import { type Change, Client } from "@carepot/pot-client";
 import { contract, type Keypair, rpc, type xdr } from "@stellar/stellar-sdk";
 
@@ -34,6 +34,8 @@ const NO_FACTS: DemoFacts = { hasReceipt: () => false, atAnchor: () => false };
 
 export const DEMO_METHODS = [
   "contribute",
+  "give_monthly",
+  "stop_monthly",
   "pay",
   "approve",
   "decline",
@@ -47,7 +49,7 @@ export const DEMO_METHODS = [
 export type DemoMethod = (typeof DEMO_METHODS)[number];
 export const CATEGORIES = ["medicine", "hospital", "food", "bills", "school", "transport", "other"];
 export const DEMO_CAP: Record<"contribute" | "pay", bigint> = {
-  contribute: toUnits("25"),
+  contribute: toUnits("100"),
   pay: toUnits("50"),
 };
 const MAX_NOTE = 140;
@@ -60,7 +62,8 @@ const LIMIT_RANGE = [toUnits("5"), toUnits("500")] as const;
 const RESERVE_MAX = toUnits("100");
 
 export type DemoCall =
-  | { method: "contribute"; signer: string; amount: bigint }
+  | { method: "contribute" | "give_monthly"; signer: string; amount: bigint }
+  | { method: "stop_monthly"; signer: string }
   | {
       method: "pay";
       signer: string;
@@ -99,8 +102,9 @@ export function checkDemoAct(body: unknown, demo: DemoInfo, facts: DemoFacts = N
   const me = demo.members.find((m) => m.addr === b.as);
   if (!me) return no("choose a member of the demo family");
 
-  if (method === "contribute") {
+  if (method === "contribute" || method === "give_monthly" || method === "stop_monthly") {
     if (me.role !== 0) return no("only siblings add money in the demo");
+    if (method === "stop_monthly") return { ok: true, call: { method, signer: me.addr } };
     const amount = amountOf(b.amount, DEMO_CAP.contribute);
     if (typeof amount === "string") return no(amount);
     return { ok: true, call: { method, signer: me.addr, amount } };
@@ -266,7 +270,8 @@ export async function signDemoCall(
   o: ChainOpts,
 ): Promise<{ func: string; auth: string[] }> {
   const client = new Client({ contractId: pot, rpcUrl: o.rpcUrl, networkPassphrase: o.passphrase });
-  const tx = await buildDemoCall(client, call);
+  const latest = async () => (await new rpc.Server(o.rpcUrl).getLatestLedger()).sequence;
+  const tx = await buildDemoCall(client, call, latest);
   // A refused simulation has no auth to sign; pass on the network's reason instead.
   if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) throw new Error(tx.simulation.error);
   const { signAuthEntry } = contract.basicNodeSigner(kp, o.passphrase);
@@ -278,10 +283,19 @@ export async function signDemoCall(
   return { func: op.func.toXDR("base64"), auth: (op.auth ?? []).map((a) => a.toXDR("base64")) };
 }
 
-function buildDemoCall(client: Client, call: DemoCall) {
+async function buildDemoCall(client: Client, call: DemoCall, latestLedger: () => Promise<number>) {
   switch (call.method) {
     case "contribute":
       return client.contribute({ from: call.signer, amount: call.amount });
+    case "give_monthly":
+      return client.give_monthly({
+        by: call.signer,
+        amount: call.amount,
+        months: MONTHS,
+        until_ledger: permissionUntil(await latestLedger()),
+      });
+    case "stop_monthly":
+      return client.stop_monthly({ by: call.signer });
     case "pay":
       return client.pay({
         spender: call.signer,

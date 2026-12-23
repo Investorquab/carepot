@@ -41,6 +41,28 @@ describe("Store", () => {
     expect(l[6]?.member).toBe(member("Tunde"));
   });
 
+  it("says which money came in by itself", () => {
+    const s = new Store();
+    s.addPot(potInfo, 6264111);
+    // The first is one a member paid in by hand; the second is stored as it was before monthly payments.
+    const [byHand, before] = rows.filter((r) => r.kind === "contributed");
+    if (!byHand || !before) throw new Error("fixture");
+    const deposit = rows.find((r) => r.kind === "deposit" && r.tx === byHand.tx);
+    if (!deposit) throw new Error("fixture");
+    const third = { tx: "ef".repeat(32), ledger: byHand.ledger + 9 };
+    s.insert([
+      ...rows.filter((r) => r !== before),
+      { ...before, detail: null },
+      { ...deposit, ...third, eventId: "z1" },
+      { ...byHand, ...third, eventId: "z2", detail: true },
+    ]);
+    const via = s.ledger(potInfo.id).flatMap((r) => (r.via ? [r.via] : []));
+    expect(via).toEqual(["monthly", "w", "app", "app"]);
+    // It counts like any other money of theirs.
+    const gave = (id: Store) => id.totals(potInfo.id).given.get(deposit.actor) ?? 0n;
+    expect(gave(s) - gave(loaded())).toBe(deposit.amount);
+  });
+
   it("pages with before", () => {
     const s = loaded();
     const first = s.ledger(potInfo.id, 3);

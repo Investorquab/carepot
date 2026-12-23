@@ -93,6 +93,12 @@ const RULE: Record<string, string> = {
 const listOf = (names: string[]) =>
   names.length < 2 ? (names[0] ?? "Someone") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
+/** "22 January", from the pot's own clock (seconds). */
+const dayOf = (secs: number) =>
+  new Date(secs * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+/** The money a pot holds, by its token. */
+const moneyOf = (pot: PotRecord) => (pot.token === EURC_SAC ? "EUR" : "USD");
+
 /** Whose phones ring for one thing that happened, and what they say. Most things ring nobody. */
 export function ringsFor(
   pot: PotRecord,
@@ -140,6 +146,26 @@ export function ringsFor(
     ];
   }
 
+  if (a.kind === "contributed") {
+    // Only what came in by itself: whoever pays by hand is looking at the answer already.
+    const m = a.detail === true ? pot.monthly?.find((x) => x.by === a.actor) : undefined;
+    if (!m) return [];
+    return [
+      {
+        path: `/pot/${pot.id}/add`,
+        about: "monthly",
+        to: pot.members.filter((x) => x.addr === a.actor),
+        say: (who) => ({
+          title: `${showIn(a.amount ?? 0n, moneyOf(pot), currencyFor(who.city), perUsd)} went into ${pot.name}`,
+          body: m.left
+            ? `Your monthly payment, ${m.left} more to go. The next is on ${dayOf(m.next)}.`
+            : "That was the last of your monthly payments. Open Carepot to go on.",
+        }),
+        quiet: m.left > 0,
+      },
+    ];
+  }
+
   // A bill that was never held is nobody else's business right now: it's on the ledger.
   if (!bill || bill.reason === HoldReason.None) return [];
   const asker = pot.members.find((m) => m.addr === bill.requester);
@@ -147,8 +173,7 @@ export function ringsFor(
   const trusted = pot.payees?.find((p) => p.addr === bill.to);
   const typed = nameInNote(bill.note);
   const payee = nameOf(bill.to) ?? trusted?.name ?? (typed || "someone new");
-  const own = pot.token === EURC_SAC ? "EUR" : "USD";
-  const amount = (who: Member) => showIn(BigInt(bill.amount), own, currencyFor(who.city), perUsd);
+  const amount = (who: Member) => showIn(BigInt(bill.amount), moneyOf(pot), currencyFor(who.city), perUsd);
   const page = { path: `/pot/${pot.id}/bill/${bill.id}`, about: `bill-${bill.id}` };
   /** Everyone who was asked, for the moment they no longer have to do anything. */
   const asked = deciders.filter((m) => ![bill.requester, bill.to, a.actor].includes(m.addr));
@@ -344,6 +369,25 @@ export class Bell {
   /** Who in this pot has a phone that rings. */
   on(pot: string): string[] {
     return [...new Set(this.phones(pot).map((p) => p.addr))];
+  }
+
+  /** A monthly payment couldn't go in: its giver's account has only `has`, or (null) the permission is gone. */
+  async missed(pot: PotRecord, m: { by: string; amount: string }, has: bigint | null): Promise<void> {
+    if (!this.on(pot.id).includes(m.by)) return;
+    const perUsd = await this.d.perUsd().catch(() => ({}));
+    const show = (who: Member, units: bigint) => showIn(units, moneyOf(pot), currencyFor(who.city), perUsd);
+    await this.ring(pot.id, {
+      path: `/pot/${pot.id}/add`,
+      about: "monthly",
+      to: pot.members.filter((x) => x.addr === m.by),
+      say: (who) => ({
+        title: `Your monthly ${show(who, BigInt(m.amount))} couldn't go in`,
+        body:
+          has === null
+            ? "The pot no longer has your permission to take it. Open Carepot to set it up again."
+            : `Your Carepot account holds ${show(who, has)}. Once it has enough, the payment goes in by itself.`,
+      }),
+    });
   }
 
   /** Something new happened in a pot. */
