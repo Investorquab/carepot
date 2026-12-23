@@ -87,17 +87,17 @@ function ProofStrip() {
   const proof = useQuery({ queryKey: ["proof"], queryFn: api.proof, refetchInterval: 15_000 });
   const { demo } = useSession();
   const p = proof.data;
-  const items: [string, number | undefined][] = [
+  const items = [
+    ["demo families opened", p?.demoFamilies],
     ["payments made", p?.payments],
     ["bills held for the family", p?.held],
     ["approvals", p?.approvals],
     ["deposits to W addresses", p?.wDeposits],
-    ["fee-sponsored actions", p?.sponsored],
-  ];
+  ].filter(([, n]) => !p || n !== undefined) as [string, number | undefined][];
   return (
     <section className="proof" aria-labelledby="proof-h">
       <h2 id="proof-h" className="eyebrow">
-        Live from Stellar testnet, counted by our indexer
+        Live from Stellar testnet, counted from each pot's events
       </h2>
       <ul className="proof-items">
         {items.map(([label, n]) => (

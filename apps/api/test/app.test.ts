@@ -343,7 +343,6 @@ describe("phones that ring", () => {
           ready: () => 0,
           take: () => null,
           full: () => false,
-          taken: () => 0,
           holds: (pot, token) => pot === FAMILY.pot && token === FAMILY.token,
         },
         act: async () => ({}),

@@ -185,14 +185,7 @@ export class Families {
     /** How many to keep ready, and the most to make in a day. */
     private want: { ready: number; perDay: number },
     private now: () => number = Date.now,
-  ) {
-    db.exec(`CREATE TABLE IF NOT EXISTS demo_pots (
-      pot TEXT PRIMARY KEY,
-      token TEXT NOT NULL,
-      made_at INTEGER NOT NULL,
-      taken_at INTEGER
-    );`);
-  }
+  ) {}
 
   private count(where: string, ...args: number[]): number {
     const r = this.db.prepare(`SELECT COUNT(*) AS n FROM demo_pots WHERE ${where}`).get(...args);
@@ -201,11 +194,6 @@ export class Families {
 
   ready(): number {
     return this.count("taken_at IS NULL AND made_at > ?", this.now() - FRESH_MS);
-  }
-
-  /** How many visitors have had a family. */
-  taken(): number {
-    return this.count("taken_at IS NOT NULL");
   }
 
   /** Too many were made today; nothing new until tomorrow. */

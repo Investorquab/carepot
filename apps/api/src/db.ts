@@ -62,6 +62,12 @@ CREATE TABLE IF NOT EXISTS pots (
   added_at TEXT NOT NULL,
   demo INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS demo_pots (
+  pot TEXT PRIMARY KEY,
+  token TEXT NOT NULL,
+  made_at INTEGER NOT NULL,
+  taken_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS activity (
   event_id TEXT PRIMARY KEY,
   pot TEXT NOT NULL,
@@ -117,7 +123,7 @@ export class Store {
       this.db.exec("ALTER TABLE pots ADD COLUMN demo INTEGER NOT NULL DEFAULT 0");
   }
 
-  /** `demo`: a visitor's demo family, which counts towards nothing on the landing page. */
+  /** `demo`: a family this server made. Only what a visitor does in it counts on the landing page. */
   addPot(p: PotRecord, fromLedger: number, demo = false): void {
     this.db
       .prepare(
@@ -460,15 +466,18 @@ export class Store {
   }
 
   /**
-   * Live counts for the landing page's proof strip. Demo families are left out:
-   * this server makes them itself, so their activity proves nothing.
+   * Live counts for the landing page: what families did in their own pots and what
+   * visitors did in their demo family. The steps this server takes to set a demo
+   * family up are left out, because they prove nothing.
    */
   proof(): Record<string, number> {
     const one = (sql: string) => Number((this.db.prepare(sql).get() as { n: number }).n);
     const rows = (where: string) =>
-      one(`SELECT COUNT(*) AS n FROM activity a JOIN pots p ON p.id = a.pot WHERE p.demo = 0 AND a.${where}`);
+      one(`SELECT COUNT(*) AS n FROM activity a JOIN pots p ON p.id = a.pot LEFT JOIN demo_pots d ON d.pot = p.id
+        WHERE (p.demo = 0 OR unixepoch(a.at) * 1000 >= d.taken_at) AND a.${where}`);
     return {
       pots: this.familyCount(),
+      demoFamilies: one("SELECT COUNT(*) AS n FROM demo_pots WHERE taken_at IS NOT NULL"),
       deposits: rows("kind = 'deposit'"),
       wDeposits: rows("kind = 'deposit' AND a.mux_id IS NOT NULL"),
       payments: rows("kind = 'paid'"),

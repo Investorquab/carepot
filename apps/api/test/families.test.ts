@@ -1,5 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { Store } from "../src/db.js";
 import { Families } from "../src/families.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -8,7 +8,7 @@ const HOUR = 3_600_000;
 function shelf(want = { ready: 2, perDay: 100 }, make?: () => Promise<string>) {
   let t = Date.parse("2026-12-23T00:00:00Z");
   let n = 0;
-  const db = new DatabaseSync(":memory:");
+  const db = new Store().db;
   const f = new Families(db, make ?? (async () => `C${++n}`), want, () => t);
   return { f, pass: (ms: number) => (t += ms), made: () => n };
 }
@@ -24,7 +24,6 @@ describe("the shelf of demo families", () => {
     pass(1000);
     const a = f.take();
     expect(a?.pot).toBe("C1");
-    expect(f.taken()).toBe(1);
     f.tend();
     await tick();
     expect([f.ready(), made()]).toEqual([2, 3]);
@@ -47,7 +46,7 @@ describe("the shelf of demo families", () => {
   });
 
   it("nobody can use a family that is still on the shelf", async () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new Store().db;
     const f = new Families(db, async () => "C1", { ready: 1, perDay: 5 });
     f.tend();
     await tick();

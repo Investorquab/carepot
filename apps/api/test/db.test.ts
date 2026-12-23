@@ -77,6 +77,7 @@ describe("Store", () => {
     s.logRelay("pot-call", potInfo.id, "pay", null, false);
     expect(s.proof()).toEqual({
       pots: 1,
+      demoFamilies: 0,
       deposits: 3,
       wDeposits: 1,
       payments: 2,
@@ -100,6 +101,19 @@ describe("Store", () => {
     s.addPot({ ...potInfo, id: "CDEMO" }, 6264111);
     expect(s.familyCount()).toBe(1);
     expect(s.ledger("CDEMO")).toHaveLength(7);
+  });
+
+  it("counts what a visitor does in their demo family, not the steps that set it up", () => {
+    const s = loaded();
+    s.addPot({ ...potInfo, id: "CDEMO" }, 6264111, true);
+    s.insert(rows.map((r) => ({ ...r, eventId: `demo-${r.eventId}`, pot: "CDEMO" })));
+    const payments = rows.filter((r) => r.kind === "paid").map((r) => Date.parse(r.at));
+    const taken = Math.max(...payments);
+    expect(payments.filter((at) => at === taken)).toHaveLength(1);
+    s.db.prepare("INSERT INTO demo_pots VALUES ('CDEMO', 'token', ?, NULL)").run(taken - 60_000);
+    expect(s.proof()).toMatchObject({ demoFamilies: 0, payments: 2 });
+    s.db.prepare("UPDATE demo_pots SET taken_at = ?").run(taken);
+    expect(s.proof()).toMatchObject({ pots: 1, demoFamilies: 1, payments: 3 });
   });
 
   it("knows everyone a pot has paid or been asked to pay", () => {

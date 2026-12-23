@@ -139,7 +139,7 @@ export interface Deps {
   /** The demo: a family pot of their own for every visitor. */
   demo?: {
     info: DemoInfo;
-    families: Pick<Families, "ready" | "take" | "holds" | "full" | "taken">;
+    families: Pick<Families, "ready" | "take" | "holds" | "full">;
     act(pot: string, call: DemoCall): Promise<SubmitResult>;
     limiter: Limiter;
     /** How many new families one visitor may take. */
@@ -195,9 +195,7 @@ export function createApp(d: Deps): Hono {
     }),
   );
   app.get("/fx", async (c) => c.json(await d.rates.get()));
-  app.get("/proof", (c) =>
-    c.json({ ...d.store.proof(), ...(d.demo ? { demoFamilies: d.demo.families.taken() } : {}) }),
-  );
+  app.get("/proof", (c) => c.json(d.store.proof()));
 
   if (d.anchor) anchorRoutes(app, d.anchor, d.ipOf);
   if (d.bank) bankRoutes(app, d.bank, d.ipOf);
