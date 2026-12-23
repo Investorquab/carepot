@@ -299,6 +299,9 @@ export function createApp(d: Deps): Hono {
     }
   });
 
+  /** The family pots of an account, for whoever signs in on a phone that hasn't opened theirs yet. */
+  app.get("/accounts/:addr/pots", (c) => c.json(d.store.potsOf(c.req.param("addr"))));
+
   app.get("/pots/:id", async (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);

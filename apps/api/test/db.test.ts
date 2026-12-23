@@ -109,6 +109,21 @@ describe("Store", () => {
     expect(loaded().paidTo("CUNKNOWN")).toEqual([]);
   });
 
+  it("finds the family pots of an account, and leaves the demo's out", () => {
+    const s = loaded();
+    s.addPot({ ...potInfo, id: "CDEMO" }, 1, true);
+    const others = potInfo.members.filter((m) => m.addr !== member("Mama"));
+    s.addPot({ ...potInfo, id: "CWITHOUT", members: others }, 1);
+    expect(s.potsOf(member("Mama"))).toEqual([{ id: potInfo.id, name: potInfo.name }]);
+    expect(
+      s
+        .potsOf(member("Kemi"))
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual([potInfo.id, "CWITHOUT"].sort());
+    expect(s.potsOf("GNOBODY")).toEqual([]);
+  });
+
   it("opens a database from before demo families, whose pots all count", () => {
     const dir = mkdtempSync(join(tmpdir(), "carepot-"));
     try {

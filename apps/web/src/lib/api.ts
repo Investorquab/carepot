@@ -264,6 +264,8 @@ export const api = {
   year: (id: string, y: number) => get<YearView>(`/pots/${id}/year/${y}`),
   payouts: (id: string) => get<Payout[]>(`/pots/${id}/payouts`),
   code: (id: string) => get<{ wasmHash: string | null; release: string | null }>(`/pots/${id}/code`),
+  /** The family pots an account is a member of. */
+  potsOf: (addr: string) => get<{ id: string; name: string }[]>(`/accounts/${addr}/pots`),
   rates: () => get<Rates>("/fx"),
   proof: () => get<Record<string, number>>("/proof"),
 };

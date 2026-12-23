@@ -156,6 +156,19 @@ export class Store {
     return this.pots().some((p) => p.members.some((m) => m.addr === addr));
   }
 
+  /** The family pots `addr` is a member of, newest first. Demo families are left out. */
+  potsOf(addr: string): { id: string; name: string }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, json_extract(info, '$.name') AS name FROM pots
+         WHERE demo = 0 AND EXISTS (
+           SELECT 1 FROM json_each(info, '$.members') WHERE json_extract(value, '$.addr') = ?)
+         ORDER BY added_at DESC LIMIT 20`,
+      )
+      .all(addr) as { id: string; name: string }[];
+    return rows.map((r) => ({ id: r.id, name: r.name }));
+  }
+
   /** Each sibling's current recovery helper key, from the pot's helper events. */
   helpers(potId: string): { member: string; key: string }[] {
     const rows = this.db

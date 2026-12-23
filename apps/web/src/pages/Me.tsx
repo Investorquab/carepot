@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { Shell } from "../components/Shell";
 import { plainError } from "../lib/errors";
 import { useSession } from "../lib/session";
-import { recentPots } from "./recent";
+import { useMyPots } from "./recent";
 
 /** Sign in with a passkey, or make one. No passwords, no seed phrases, no XLM. */
 export function Me() {
@@ -11,7 +11,7 @@ export function Me() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const pots = recentPots();
+  const { pots } = useMyPots();
   const [, nav] = useLocation();
   // Back to where the person was going (starting or joining a pot), only within this app.
   const next = new URLSearchParams(location.search).get("next");

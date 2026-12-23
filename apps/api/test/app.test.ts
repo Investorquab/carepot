@@ -99,6 +99,13 @@ describe("API", () => {
     expect(p.shares.map((s: { agreedBps: number }) => s.agreedBps)).toEqual([3750, 3750, 2500]);
   });
 
+  it("tells someone who signs in on a new phone which pots are theirs", async () => {
+    const { app } = setup();
+    const mine = await (await app.request(`/accounts/${member("Mama")}/pots`)).json();
+    expect(mine.map((p: { id: string }) => p.id).sort()).toEqual([potInfo.id, relay.pot].sort());
+    expect(await (await app.request("/accounts/GNOBODY/pots")).json()).toEqual([]);
+  });
+
   it("serves the ledger and 404s unknown pots", async () => {
     const { app } = setup();
     const l = await (await app.request(`/pots/${potInfo.id}/ledger?limit=2`)).json();
