@@ -17,7 +17,7 @@
     "build": "pnpm -r --if-present build",
     "contracts:check": "node scripts/contracts.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm contracts:check",
-    "bindings": "stellar contract build --quiet --manifest-path contracts/Cargo.toml && stellar contract bindings typescript --wasm contracts/target/wasm32v1-none/release/carepot_pot.wasm --output-dir private/tmp-bindings --overwrite && cp private/tmp-bindings/src/index.ts packages/pot-client/src/index.ts && node packages/pot-client/scripts/fix-imports.mjs"
+    "bindings": "node scripts/bindings.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

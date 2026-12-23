@@ -46,7 +46,7 @@ jobs:
         working-directory: contracts
         run: rustup toolchain install && rustc --version && stellar --version
 
-      - name: Format, lints, tests and build
+      - name: Format, lints, tests, build and the generated client
         run: node scripts/contracts.mjs
 
       - name: This source builds the release that is live
@@ -61,10 +61,3 @@ jobs:
           echo "listed $listed"
           echo "kept   $kept"
           [ "$built" = "$listed" ] && [ "$kept" = "$listed" ]
-
-      - name: The TypeScript client matches the contract
-        run: |
-          corepack enable
-          mkdir -p private
-          pnpm bindings
-          git diff --exit-code packages/pot-client

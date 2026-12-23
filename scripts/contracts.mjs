@@ -1,4 +1,5 @@
-// Checks the pot contract: format, lints, tests, and the wasm build.
+// Checks the pot contract: format, lints, tests, the wasm build, and that the
+// TypeScript client in packages/pot-client is the one this contract gives.
 // It needs Rust and stellar-cli. Where one is missing it says what it left out;
 // a check that didn't run is never reported as passed, and in CI it fails.
 import { spawnSync } from "node:child_process";
@@ -27,6 +28,7 @@ step("format", "cargo", RUST, "cargo", "fmt", "--check");
 step("lints", "cargo", RUST, "cargo", "clippy", "--all-targets", "--", "-D", "warnings");
 step("tests", "cargo", RUST, "cargo", "test", "--quiet");
 step("wasm build", "stellar", CLI, "stellar", "contract", "build", "--quiet");
+step("TypeScript client", "stellar", CLI, process.execPath, "../scripts/bindings.mjs", "--check");
 
 if (skipped.length) {
   console.log(`\n[contracts] NOT CHECKED on this machine:\n  ${skipped.join("\n  ")}`);
