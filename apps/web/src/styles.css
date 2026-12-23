@@ -731,11 +731,10 @@ h1 .num,
   padding: var(--s3);
 }
 .qr {
-  width: 168px;
-  height: 168px;
+  width: 176px;
+  height: 176px;
   background: #fff;
   border-radius: var(--r-control);
-  padding: var(--s2);
 }
 
 /* ---------- Status sheet ---------- */

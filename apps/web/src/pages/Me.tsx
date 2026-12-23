@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
+import { CopyButton } from "../components/CopyButton";
 import { Shell } from "../components/Shell";
 import { plainError } from "../lib/errors";
 import { useSession } from "../lib/session";
@@ -41,13 +42,7 @@ export function Me() {
               <div className="address" data-testid="my-address">
                 {me}
               </div>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => navigator.clipboard.writeText(me)}
-              >
-                Copy address
-              </button>
+              <CopyButton text={me}>Copy address</CopyButton>
             </div>
             {pots.length > 0 && (
               <section className="stack">

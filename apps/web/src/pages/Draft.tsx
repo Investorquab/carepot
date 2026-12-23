@@ -1,6 +1,7 @@
 import { fromUnits, toUnits } from "@carepot/core";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
+import { CopyButton } from "../components/CopyButton";
 import { NewPayeeFields, NOBODY } from "../components/NewPayee";
 import { Shell } from "../components/Shell";
 import { contractLink, txLink } from "../lib/config";
@@ -163,13 +164,7 @@ export function Draft({ id }: { id: string }) {
               {inviteLink(id, invite)}
             </div>
             <div className="bill-actions">
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => navigator.clipboard.writeText(inviteLink(id, invite))}
-              >
-                Copy link
-              </button>
+              <CopyButton text={inviteLink(id, invite)}>Copy link</CopyButton>
               {"share" in navigator && (
                 <button
                   type="button"
