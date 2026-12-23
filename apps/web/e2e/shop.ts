@@ -2,8 +2,10 @@
 // visitor who has no pot opens the link it holds and pays as Mama: her family
 // trusts that account, so it is paid at once. Then somebody puts a code with the
 // pharmacy's name and another account in its place: Mama is warned, the pot holds
-// the payment, and Tunde is warned too and says no. Last, the pharmacy sends one
-// bill as a link, with its amount filled in.
+// the payment, and Tunde is warned too and says no. After that the other account is
+// nowhere to be picked, typing it in by hand gives the same warning, and so does a
+// vote to trust it. Last, the pharmacy sends one bill as a link, with its amount
+// filled in.
 //   pnpm --filter @carepot/web e2e:shop
 import { stage } from "./stage.js";
 
@@ -68,6 +70,52 @@ await shot(phone, "shop-swapped-tunde");
 await bill.getByRole("button", { name: "Decline" }).click();
 txs.declined = (await said(phone, "Declined")).tx;
 check("Tunde is warned too, and turns it down", !!txs.declined, txs.declined);
+
+// ------------------------------------------------- it doesn't come back by another way
+await s.become(phone, "Mama");
+const offered: string[] = [];
+for (const page of ["", "/pay", "/emergency"]) {
+  // The bills are what could bring the other account back, so wait until the page has them.
+  await Promise.all([phone.waitForResponse((r) => r.url().endsWith("/bills")), phone.goto(`${home}${page}`)]);
+  await phone.locator(".payee", { hasText: "GTBank ••4821" }).waitFor({ timeout: 60_000 });
+  await phone.waitForTimeout(500);
+  offered.push(...(await phone.locator(".payee").allTextContents()));
+}
+check(
+  "the other account isn't offered on her home, on Pay or in an emergency",
+  offered.filter((x) => x.includes("Oja Pharmacy")).length === 3 && !offered.some((x) => x.includes("5678")),
+  [...new Set(offered)],
+);
+
+const fill = async () => {
+  await phone.getByLabel("Their name").fill("Oja pharmacy");
+  await phone.getByRole("combobox", { name: /^Bank/ }).selectOption("Opay");
+  await phone.getByLabel("Account number").fill("8012345678");
+  return phone.getByRole("alert").filter({ hasText: "this is not the Oja Pharmacy your family trusts" });
+};
+await phone.goto(`${home}/pay`);
+await phone.getByRole("button", { name: "Pay someone else" }).click({ timeout: 60_000 });
+await (await fill()).waitFor({ timeout: 30_000 });
+await shot(phone, "shop-typed");
+check('typed in by hand ("our bank details have changed"), it gets the same warning', true);
+
+await s.become(phone, "Bisi");
+await phone.goto(`${home}/rules`);
+await phone.getByRole("button", { name: "Trust a payee" }).click({ timeout: 60_000 });
+await (await fill()).waitFor({ timeout: 30_000 });
+await phone.getByRole("button", { name: "Ask the family" }).click();
+txs.asked = (await said(phone, "The family has been asked")).tx;
+await s.become(phone, "Tunde");
+await phone.goto(`${home}/rules`);
+const vote = phone.locator("article.vote").filter({ hasText: "Trust Oja pharmacy as a payee" });
+await vote.getByTestId("lookalike").filter({ hasText: "Opay ••5678" }).waitFor({ timeout: 60_000 });
+const warned = (await vote.getByTestId("lookalike").textContent()) ?? "";
+await shot(phone, "shop-vote");
+check(
+  "a vote to trust it says which account it is, and which one they know",
+  /GTBank ••4821.*Opay ••5678/.test(warned),
+  warned,
+);
 
 // ------------------------------------------------- one bill, sent as a link
 await s.become(phone, "Mama");

@@ -23,7 +23,7 @@ import {
   toPotUnits,
   usableCurrency,
 } from "../lib/money";
-import { payeeChoices, payeeOf } from "../lib/payees";
+import { copied, payeeChoices, payeeOf } from "../lib/payees";
 import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
 import { billRequest, whatsappLink } from "../lib/share";
@@ -67,7 +67,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
   const search = useSearch();
   const params = new URLSearchParams(search);
   const code = readShopCode(search);
-  const [to, setTo] = useState(params.get("to") ?? "");
+  const [picked, setTo] = useState(params.get("to") ?? "");
   /** Who to pay comes from a shop's code, from the people this pot knows, or from the form for someone new. */
   const [from, setFrom] = useState<"code" | "known" | "new">(code ? "code" : "known");
   const [fresh, setFresh] = useState(NOBODY);
@@ -95,11 +95,14 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
 
   const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 12);
   const asking = from === "new" || (from === "known" && choices.length === 0);
+  // A link can't choose anybody the page doesn't show.
+  const to = from === "code" || choices.some((c) => c.addr === picked) ? picked : "";
   const scanned = from === "code" && code ? { name: code.name, bank: bank.data ?? null } : undefined;
   const chosen = !asking && to ? payeeOf(p, bills.data, to, scanned) : null;
   /** An address with an id that the bank never gave out: money sent there reaches nobody. */
   const nobodys = !!scanned && !chosen?.trusted && to.startsWith("M") && bank.data === null;
   const target = asking ? fresh.addr : to;
+  const like = asking && fresh.addr ? copied(p, fresh.name, fresh.addr) : undefined;
   const payee = asking ? fresh.name.trim() : (chosen?.name ?? "");
   const units =
     currency === potCurrency()
@@ -228,6 +231,11 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           {asking && (
             <>
               <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} t={t} />
+              {like && (
+                <p className="note error" role="alert">
+                  {t("code_lookalike", { name: like.name })}
+                </p>
+              )}
               <p className="small muted">{t("np_scan")}</p>
               <p className="small muted">{t("new_payee_waits")}</p>
             </>

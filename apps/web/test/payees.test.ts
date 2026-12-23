@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BillView, PotView } from "../src/lib/api";
-import { namer, payeeChoices, payeeOf } from "../src/lib/payees";
+import { copied, namer, payeeChoices, payeeOf } from "../src/lib/payees";
 
 const clinic = "M_CLINIC";
 const pot = {
@@ -55,8 +55,17 @@ describe("who an address is", () => {
     expect(payeeOf(pot, [], "M_STRANGER").name).toBe("Opay ••6789");
     expect(payeeOf(pot, [], "GABCDEFGHIJKLMNOP").name).toBe("GABC…MNOP");
     expect(namer(pot, [])("G_MAMA")).toBe("Mama");
-    const copied = namer(pot, [bill("M_STRANGER", "Ring Road Clinic, X-ray")]);
-    expect(copied("M_STRANGER")).toBe("Ring Road Clinic (another account)");
+    const says = namer(pot, [bill("M_STRANGER", "Ring Road Clinic, X-ray")]);
+    expect(says("M_STRANGER")).toBe("Ring Road Clinic (another account)");
+  });
+
+  it("knows whose name an account borrows, for a payee typed in or put to the vote", () => {
+    expect(copied(pot, "Ring Road Clinic", "M_STRANGER")?.addr).toBe(clinic);
+    // The clinic's own account is the clinic's, whatever name is typed over it.
+    expect(copied(pot, "Ring Road Clinic", clinic)).toBeUndefined();
+    expect(copied(pot, "Oja", clinic)).toBeUndefined();
+    expect(copied(pot, "Dr Bello", "M_STRANGER")).toBeUndefined();
+    expect(copied(undefined, "Oja", "M_STRANGER")).toBeUndefined();
   });
 });
 
@@ -65,5 +74,10 @@ describe("the people a pot can pay", () => {
     const bills = [bill("M_OLD", "Old shop", "food"), bill("G_MAMA", "x"), bill("M_NEW", "New shop", "food")];
     expect(payeeChoices(pot, bills).map((c) => c.addr)).toEqual([clinic, "M_OJA", "M_NEW", "M_OLD"]);
     expect(payeeChoices(pot, bills).at(-1)?.category).toBe("food");
+  });
+
+  it("leaves out an account under a trusted payee's name, so it can't be picked by mistake", () => {
+    const bills = [bill("M_NEW", "New shop", "food"), bill("M_STRANGER", "Ring Road Clinic, X-ray")];
+    expect(payeeChoices(pot, bills).map((c) => c.addr)).toEqual([clinic, "M_OJA", "M_NEW"]);
   });
 });

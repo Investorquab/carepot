@@ -7,6 +7,7 @@ import { type Outcome, useAction } from "../components/Action";
 import { NewPayeeFields, NOBODY } from "../components/NewPayee";
 import { PayeeTiles } from "../components/PayeeTiles";
 import { Shell, Waiting } from "../components/Shell";
+import { bankLabel } from "../lib/anchor";
 import {
   type ChangeView,
   type MemberView,
@@ -28,6 +29,7 @@ import {
   viewerCurrency,
 } from "../lib/hooks";
 import { show, toPotUnits } from "../lib/money";
+import { copied, short } from "../lib/payees";
 import { DEMO_WAITS, isNoCap, NO_CAP, votesFor, WAITS, waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
 import { send, votesNeeded } from "../lib/wallet";
@@ -247,6 +249,47 @@ export function changeText(
   }
 }
 
+/**
+ * Trust goes to one account, whatever its name, so the vote says which account it
+ * is, and warns when the family already knows that name by another one.
+ */
+function TrustedAccount({
+  pot,
+  payee,
+  called,
+  by,
+  open,
+}: {
+  pot: PotView;
+  payee: string;
+  called: string;
+  by: string;
+  open: boolean;
+}) {
+  const known = pot.banks?.[payee];
+  const label = useQuery({
+    queryKey: ["bank-label", payee],
+    queryFn: () => bankLabel(payee),
+    enabled: !known && payee.startsWith("M"),
+    staleTime: Infinity,
+  });
+  const where = known ?? label.data ?? (label.isLoading ? "…" : short(payee));
+  const like = open ? copied(pot, called, payee) : undefined;
+  if (!like)
+    return (
+      <p className="small muted" data-testid="account">
+        Paid at {where}.{open && ` The name is ${by}'s; ask if you don't know them.`}
+      </p>
+    );
+  const usual = pot.banks?.[like.addr];
+  return (
+    <p className="note error" data-testid="lookalike">
+      Careful: this is not the {like.name} your family trusts{usual ? ` (${usual})` : ""}. The money would go
+      to another account ({where}). Call them on a number you know before anyone votes yes.
+    </p>
+  );
+}
+
 function ProposalCard({
   x,
   pot,
@@ -314,6 +357,9 @@ function ProposalCard({
       <p id={`vote-${x.id}`} className="lead">
         {changeText(x.change, name, currency, rates)}
       </p>
+      {x.change.kind === "trust" && (
+        <TrustedAccount pot={pot} payee={x.change.payee} called={x.change.name} by={name(x.by)} open={open} />
+      )}
       <p className="small muted">
         Asked by {name(x.by)}. {x.yes.length} yes{x.yes.length ? ` (${x.yes.map(name).join(", ")})` : ""} ·{" "}
         {x.no.length} no{x.no.length ? ` (${x.no.map(name).join(", ")})` : ""}
@@ -381,6 +427,7 @@ function Propose({
   let change: Change | null = null;
   let body: DemoChange | null = null;
   const known = trusted.find((t) => t.addr === fresh.addr);
+  const like = fresh.addr ? copied(pot, fresh.name, fresh.addr) : undefined;
   if (kind === "trust") {
     const n = fresh.name.trim();
     if (fresh.addr && n && !known && own >= 0n) {
@@ -470,6 +517,12 @@ function Propose({
         <>
           <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} />
           {known && <p className="note error">The family already trusts this one, as {known.name}.</p>}
+          {like && (
+            <p className="note error" role="alert">
+              Careful: this is not the {like.name} your family trusts. The name is alike, but it is another
+              account. Call them on a number you know before you ask.
+            </p>
+          )}
         </>
       )}
 

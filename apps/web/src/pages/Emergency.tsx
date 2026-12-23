@@ -12,7 +12,7 @@ import { unitsToDecimal } from "../lib/demo";
 import { deciders, orList, reach, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { displayAmount, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
-import { payeeChoices, payeeOf } from "../lib/payees";
+import { copied, payeeChoices, payeeOf } from "../lib/payees";
 import { waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
 import { billRequest, whatsappLink } from "../lib/share";
@@ -52,7 +52,7 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
   const { t, lang } = useI18n();
   const currency = usableCurrency(me.city, r);
   const params = new URLSearchParams(useSearch());
-  const [to, setTo] = useState(params.get("to") ?? "");
+  const [picked, setTo] = useState(params.get("to") ?? "");
   const [adding, setAdding] = useState(false);
   const [fresh, setFresh] = useState(NOBODY);
   const [amount, setAmount] = useState(() => displayAmount(params.get("usdc"), currency, r));
@@ -65,7 +65,10 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
 
   const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 10);
   const asking = adding || choices.length === 0;
+  // A link can't choose anybody the page doesn't show.
+  const to = choices.some((c) => c.addr === picked) ? picked : "";
   const target = asking ? fresh.addr : to;
+  const like = asking && fresh.addr ? copied(p, fresh.name, fresh.addr) : undefined;
   const payee = asking
     ? { name: fresh.name.trim(), trusted: false }
     : to
@@ -168,7 +171,14 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
             <h2>{t("em_who")}</h2>
           </legend>
           {asking ? (
-            <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} t={t} />
+            <>
+              <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} t={t} />
+              {like && (
+                <p className="note error" role="alert">
+                  {t("code_lookalike", { name: like.name })}
+                </p>
+              )}
+            </>
           ) : (
             <PayeeTiles
               pot={p}

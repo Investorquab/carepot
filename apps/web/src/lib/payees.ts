@@ -23,6 +23,10 @@ export interface Payee {
 
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
+/** The trusted payee this name could be mistaken for, when the money would go to another account. */
+export const copied = (pot: PotView | undefined, name: string, addr: string) =>
+  pot?.payees?.some((p) => p.addr === addr) ? undefined : pot?.payees?.find((p) => copiesName(name, p.name));
+
 /** `code`: what a shop's code says about this address, and the bank account the server knows it by. */
 export function payeeOf(
   pot: PotView | undefined,
@@ -41,8 +45,7 @@ export function payeeOf(
   const last = [...(bills ?? [])].reverse().find((b) => b.to === addr && b.note);
   const said = last ? nameInNote(last.note) : code?.name;
   if (!said) return { ...base, name: bank ?? short(addr) };
-  const lookalike = pot?.payees?.find((p) => copiesName(said, p.name))?.name ?? null;
-  return { ...base, name: said, claimed: true, lookalike };
+  return { ...base, name: said, claimed: true, lookalike: copied(pot, said, addr)?.name ?? null };
 }
 
 /** A readable name for any address in the pot. One that copies a trusted payee's name says so. */
@@ -67,6 +70,8 @@ export interface Choice {
 /**
  * The people this pot can pay, for the big tiles: trusted ones first (paying them
  * never waits because they are new), then others it has been asked to pay, newest first.
+ * An account under a trusted payee's name is left out: a swapped code the family turned
+ * down must not come back as a tile beside the real shop.
  */
 export function payeeChoices(pot: PotView, bills: BillView[] | undefined, extra: string[] = []): Choice[] {
   const members = new Set(pot.members.map((m) => m.addr));
@@ -77,6 +82,6 @@ export function payeeChoices(pot: PotView, bills: BillView[] | undefined, extra:
     ...extra,
   ];
   return [...new Set(order)]
-    .filter((a) => !members.has(a))
+    .filter((a) => !members.has(a) && !payeeOf(pot, bills, a).lookalike)
     .map((addr) => ({ addr, category: lastTo.get(addr) ?? "" }));
 }
