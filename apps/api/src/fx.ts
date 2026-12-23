@@ -151,8 +151,12 @@ export function guardRate(
   };
 }
 
+/** How soon to ask again when a rate is missing. */
+const RETRY_MS = 20_000;
+
 export class Rates {
-  private cache: { at: number; rates: Record<string, Rate> } | null = null;
+  private cache: { at: number; rates: Record<string, Rate>; keep: number } | null = null;
+  private reading: Promise<Record<string, Rate>> | null = null;
   private ngn: { at: number; rate: Rate } | null = null;
 
   constructor(
@@ -194,8 +198,16 @@ export class Rates {
     return null;
   }
 
+  /** The rates we have, read again when they are old. People who ask at the same moment share one reading. */
   async get(): Promise<Record<string, Rate>> {
-    if (this.cache && this.now() - this.cache.at < this.ttlMs) return this.cache.rates;
+    if (this.cache && this.now() - this.cache.at < this.cache.keep) return this.cache.rates;
+    this.reading ??= this.readAll().finally(() => {
+      this.reading = null;
+    });
+    return this.reading;
+  }
+
+  private async readAll(): Promise<Record<string, Rate>> {
     const rates: Record<string, Rate> = {
       USD: { perUsd: 1, source: "base", at: Math.floor(this.now() / 1000) },
     };
@@ -224,7 +236,9 @@ export class Rates {
     });
     const ngn = await this.naira();
     if (ngn) rates.NGN = ngn;
-    this.cache = { at: this.now(), rates };
+    // A currency that couldn't be read just now is asked for again soon, not in five minutes.
+    const missing = Object.keys(this.withheld).length > 0 || (!ngn && !!this.readNgn);
+    this.cache = { at: this.now(), rates, keep: missing ? Math.min(RETRY_MS, this.ttlMs) : this.ttlMs };
     return rates;
   }
 }

@@ -50,6 +50,32 @@ describe("Rates", () => {
     expect(r.GBP).toBeUndefined();
     expect(rates.withheld.GBP).toBe("no price");
   });
+
+  it("asks again soon for a currency it couldn't read, and shares one reading between callers", async () => {
+    let t = now();
+    let calls = 0;
+    let naira: { perUsd: number; date: string } | null = null;
+    const rates = new Rates(
+      async (c) => history(prices[c] ?? 0),
+      null,
+      5 * 60_000,
+      () => t,
+      async () => {
+        calls++;
+        return naira;
+      },
+    );
+    const [a, b] = await Promise.all([rates.get(), rates.get()]);
+    expect(a).toBe(b);
+    expect([a?.NGN, calls]).toEqual([undefined, 1]);
+    naira = { perUsd: 1400, date: new Date(t).toISOString().slice(0, 10) };
+    t += 21_000;
+    expect((await rates.get()).NGN?.perUsd).toBe(1400);
+    // All there: kept for the full five minutes again.
+    t += 21_000;
+    await rates.get();
+    expect(calls).toBe(2);
+  });
 });
 
 describe("price guard", () => {
