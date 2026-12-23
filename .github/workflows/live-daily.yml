@@ -1,0 +1,38 @@
+# Once a day, the judge's path on the hosted site, https://carepot.vercel.app,
+# then every step of the demo checked on Stellar's public RPC. GitHub emails the
+# repository's owner when a scheduled run fails. Can also be started by hand.
+name: Live demo, every day
+
+on:
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ["--filter @carepot/web e2e:live", "verify"]
+    name: ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.run != 'verify'
+        run: pnpm --filter @carepot/web exec playwright-core install --with-deps chromium
+      - run: pnpm ${{ matrix.run }}
+      - name: Keep the screenshots and transaction hashes
+        if: always() && matrix.run != 'verify'
+        uses: actions/upload-artifact@v4
+        with:
+          name: live
+          path: /tmp/carepot-e2e
