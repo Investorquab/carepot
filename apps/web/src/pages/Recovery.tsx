@@ -5,7 +5,7 @@ import { useAction } from "../components/Action";
 import { Loading, Shell, Waiting } from "../components/Shell";
 import { type PotView, ROLE } from "../lib/api";
 import { plainError } from "../lib/errors";
-import { useMember, usePot } from "../lib/hooks";
+import { orList, useMember, usePot } from "../lib/hooks";
 import {
   accountRules,
   askForHelp,
@@ -15,12 +15,10 @@ import {
   helperKeypair,
   helpWith,
   type PendingRecovery,
-  pairRules,
-  pairsFor,
   pendingRecovery,
   protectAccount,
 } from "../lib/recovery";
-import { type Helper, type RecoveryRequestView, recoveryApi } from "../lib/recoveryBoard";
+import { type Helper, isProtected, type RecoveryRequestView, recoveryApi } from "../lib/recoveryBoard";
 import { useSession } from "../lib/session";
 
 /**
@@ -113,16 +111,13 @@ function SignedIn({
   const here = helperKeypair(pot.id, me.addr);
   const holdsKey = !!onPot && here?.publicKey() === onPot.key;
 
-  const want = pairsFor(me.addr, helpers);
-  const have = rules.data ? pairRules(me.addr, rules.data) : [];
-  const key = (ks: string[]) => [...ks].sort().join("+");
-  const haveSet = new Set(have.map((r) => key(r.keys)));
-  const wantSet = new Set(want.map((pair) => key(pair.map((h) => h.key))));
-  const upToDate =
-    want.length > 0 &&
-    want.every((pr) => haveSet.has(key(pr.map((h) => h.key)))) &&
-    have.every((r) => wantSet.has(key(r.keys)));
+  const upToDate = isProtected(me.addr, helpers, rules.data ?? []);
   const others = helpers.filter((h) => h.member !== me.addr);
+  const names = orList(
+    others.map((h) => nameOf(h.member)),
+    "and",
+  );
+  const siblings = pot.members.filter((m) => m.role === ROLE.Sibling && m.addr !== me.addr).length;
 
   // Open requests, and finished ones this phone helped with in the last day.
   const myKey = here?.publicKey();
@@ -178,7 +173,13 @@ function SignedIn({
       {me.addr.startsWith("C") && (
         <section className="card stack" aria-labelledby="mine-h">
           <h2 id="mine-h">Who can restore your account</h2>
-          {others.length < 2 ? (
+          {siblings < 2 ? (
+            <p>
+              It takes two other brothers or sisters, and this family has{" "}
+              {siblings === 1 ? "only one" : "none"}. You can sign in on any phone that has your passkey. If
+              you lose every one of them, the others can still move the money to a new pot.
+            </p>
+          ) : others.length < 2 ? (
             <p>
               Two other brothers or sisters need to be helpers first.{" "}
               {others.length === 1 ? `${nameOf(others[0]?.member ?? "")} is one.` : "Nobody is yet."}
@@ -188,9 +189,13 @@ function SignedIn({
           ) : (
             <>
               <p data-testid="protect-status">
-                {upToDate
-                  ? `Any two of ${others.map((h) => nameOf(h.member)).join(", ")} can put a new phone on your account.`
-                  : `${others.map((h) => nameOf(h.member)).join(", ")} are helpers. Let any two of them put a new phone on your account if you lose yours.`}
+                {others.length === 2
+                  ? upToDate
+                    ? `${names} together can put a new phone on your account.`
+                    : `${names} are helpers. Let them put a new phone on your account, together, if you lose yours.`
+                  : upToDate
+                    ? `Any two of ${names} can put a new phone on your account.`
+                    : `${names} are helpers. Let any two of them put a new phone on your account if you lose yours.`}
               </p>
               {!upToDate && (
                 <button
@@ -388,11 +393,17 @@ function NewPhone({ pot, pending }: { pot: PotView; pending: PendingRecovery }) 
   const name = nameIn(pot)(pending.account);
   return (
     <section className="card stack" aria-labelledby="new-h" data-testid="new-phone">
-      <h2 id="new-h">Waiting for your helpers, {name}</h2>
+      <h2 id="new-h">
+        {signedIn
+          ? `Welcome back, ${name}`
+          : req?.status === "recovered"
+            ? `Your account is back, ${name}`
+            : `Waiting for your helpers, ${name}`}
+      </h2>
       {req?.status === "recovered" ? (
         signedIn ? (
           <p data-testid="recovered">
-            Welcome back. This phone is on your account now.{" "}
+            This phone is on your account now, and the old one is off it.{" "}
             <Link href={`/pot/${pot.id}`}>Go to the pot</Link>
           </p>
         ) : (

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { DemoBanner } from "../components/DemoBanner";
 import { DisplayPrefs } from "../components/DisplayPrefs";
+import { GetReady } from "../components/GetReady";
 import { Wordmark } from "../components/Kolo";
 import { Ring } from "../components/Ring";
 import { BILL, type MemberView, type PotView } from "../lib/api";
@@ -94,6 +95,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
         )}
 
         <Ring pot={pot} me={me} />
+        <GetReady pot={pot} me={me} />
 
         {known.length > 0 && (
           <section className="stack" aria-labelledby="payees-h">

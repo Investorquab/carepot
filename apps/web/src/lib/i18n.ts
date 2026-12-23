@@ -26,6 +26,7 @@ export const WORDS = {
     "{amount} ló kù fún oṣù yìí. Owó ńlá yóò lọ sọ́dọ̀ {names} fún ìfọwọ́sí.",
   ],
   or: ["or", "or", "tàbí"],
+  and: ["and", "and", "àti"],
   pay_someone: ["Pay someone", "Pay person", "Sanwó fún ẹnìkan"],
   cash_out: ["Cash out to my bank (naira)", "Collect naira for my bank", "Gba náírà sí àkáǹtì báńkì mi"],
   emergency_now: [
@@ -69,6 +70,13 @@ export const WORDS = {
   not_now: ["Not now", "No be now", "Kì í ṣe nísinsìnyí"],
   ringing_now: ["Ringing now: {names}.", "E dey ring now: {names}.", "Ó ń dún lọ́wọ́lọ́wọ́: {names}."],
   lostPhone: ["If my phone is lost", "If my phone lost", "Bí fóònù mi bá sọnù"],
+  ready_offer: ["If you lose this phone", "If dis phone lost", "Bí fóònù yìí bá sọnù"],
+  ready_why: [
+    "{names} can put your next phone on this account, if you let them now. The money stays in the pot.",
+    "{names} fit put your new phone for dis account, if you gree for dem now. The money go still dey the pot.",
+    "{names} lè fi fóònù yín tuntun sí àkáǹtì yìí, bí ẹ bá gbà fún wọn nísinsìnyí. Owó ẹbí kò ní kúrò níbẹ̀.",
+  ],
+  ready_do: ["Let them", "Gree for dem", "Gbà fún wọn"],
   big_text: ["Bigger text", "Make writing big", "Ọ̀rọ̀ ńlá"],
   language: ["Language", "Language", "Èdè"],
   can_pay_up_to: [

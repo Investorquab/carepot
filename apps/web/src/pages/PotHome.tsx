@@ -7,6 +7,7 @@ import { CareCard } from "../components/CareCard";
 import { CodeBadge } from "../components/CodeBadge";
 import { ExampleStory } from "../components/ExampleStory";
 import { Feed } from "../components/Feed";
+import { GetReady } from "../components/GetReady";
 import { KoloPanel } from "../components/KoloPanel";
 import { Ring } from "../components/Ring";
 import { Shell, Waiting } from "../components/Shell";
@@ -153,6 +154,7 @@ export function PotHome({ id }: { id: string }) {
         )}
 
         {me && <Ring pot={p} me={me} />}
+        {me && <GetReady pot={p} me={me} />}
 
         <div className="grid-2">
           <div className="stack">

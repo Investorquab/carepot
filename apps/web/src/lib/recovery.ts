@@ -16,7 +16,14 @@ import { Client as AccountClient } from "smart-account-kit-bindings";
 import { get, post } from "./api";
 import { config } from "./config";
 import { describeEntry, entryAccount, recoveryRuleName, signAsHelper } from "./recoveryAuth";
-import { type Helper, helperSlot, type RecoveryRequestView } from "./recoveryBoard";
+import {
+  type Helper,
+  helperSlot,
+  pairKey,
+  pairRules,
+  pairsFor,
+  type RecoveryRequestView,
+} from "./recoveryBoard";
 import { addedTo, type Birth, getKit, send, walletStorage } from "./stellar";
 
 // ------------------------------------------------------------------ helpers
@@ -67,31 +74,6 @@ export async function accountRules(account: string): Promise<ContextRule[]> {
       // A removed rule.
     }
   }
-  return out;
-}
-
-/** Rules that let exactly two helper keys act for the account itself. */
-export function pairRules(account: string, rules: ContextRule[]): { id: number; keys: string[] }[] {
-  return rules.flatMap((r) => {
-    const t = r.context_type as { tag: string; values?: unknown[] };
-    const selfOnly = t.tag === "CallContract" && String(t.values?.[0]) === account;
-    const keys = r.signers.flatMap((s) =>
-      s.tag === "Delegated" && String(s.values[0]).startsWith("G") ? [String(s.values[0])] : [],
-    );
-    return selfOnly && r.policies.length === 0 && r.signers.length === 2 && keys.length === 2
-      ? [{ id: r.id, keys }]
-      : [];
-  });
-}
-
-const pairKey = (keys: string[]) => [...keys].sort().join("+");
-
-/** Which pairs of the family's helpers (other than you) can restore your account. */
-export function pairsFor(me: string, helpers: Helper[]): Helper[][] {
-  const others = helpers.filter((h) => h.member !== me);
-  const out: Helper[][] = [];
-  for (let i = 0; i < others.length; i++)
-    for (let j = i + 1; j < others.length; j++) out.push([others[i] as Helper, others[j] as Helper]);
   return out;
 }
 

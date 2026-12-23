@@ -30,10 +30,11 @@ check("the pot is registered with the server", (await s.register(pot)).status ==
 await sendTo(funder, pot.pot, "20");
 const page = `${app}/pot/${pot.pot}`;
 
-// --- Tunde and Kemi become helpers
+// --- Tunde and Kemi become helpers. Their home page brings it up by itself.
 await Promise.all(
   [["Tunde", tunde.page] as const, ["Kemi", kemi.page] as const].map(async ([who, p]) => {
-    await p.goto(`${page}/recovery`);
+    await p.goto(page);
+    await p.getByTestId("get-ready").getByRole("link", { name: "Be a helper" }).click();
     await p.getByRole("button", { name: "Be a helper" }).click();
     check(`${who} became a helper with a passkey`, !!(await said(p, "You're a helper")).tx);
   }),
@@ -44,7 +45,13 @@ await shot(tunde.page, "recovery-helper");
 
 // --- Mama lets them restore her account
 const m = mama.page;
-await m.goto(`${page}/recovery`);
+await m.goto(page);
+const offer = m.getByTestId("get-ready");
+await offer.waitFor({ timeout: 90_000 });
+const says = await offer.textContent();
+check("Mama's home asks her to get ready for a lost phone", /Tunde and Kemi can put/.test(says ?? ""), says);
+await shot(m, "recovery-offer");
+await offer.getByRole("link", { name: "Let them" }).click();
 const allow = m.getByRole("button", { name: "Let them restore my account" });
 await allow.waitFor({ timeout: 90_000 });
 await shot(m, "recovery-protect");
@@ -52,7 +59,15 @@ await allow.click();
 check("Mama added the recovery rule with her passkey", !!(await said(m, "Done")).tx);
 await m.reload();
 const status = await m.getByTestId("protect-status").textContent({ timeout: 60_000 });
-check("her page says any two helpers can restore her account", /Any two of/.test(status ?? ""), status);
+check(
+  "her page says that they can now, together",
+  status === "Tunde and Kemi together can put a new phone on your account.",
+  status,
+);
+await m.goto(page);
+await m.getByTestId("available").waitFor();
+await m.waitForTimeout(5_000);
+check("and her home stops asking", (await m.getByTestId("get-ready").count()) === 0);
 
 // --- Mama loses her phone
 const fresh = await s.phone("Mama's new phone", { passkeys: true });
