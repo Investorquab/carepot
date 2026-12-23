@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { AddressBox } from "../components/AddressBox";
+import { BankPayIn } from "../components/BankPayIn";
 import { Problem, Shell, Waiting } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
@@ -120,6 +121,16 @@ export function Contribute({ id }: { id: string }) {
             </div>
           )}
         </form>
+
+        {potCode() === "USDC" && (
+          <BankPayIn
+            account={me.wAddress}
+            units={units}
+            currency={currency}
+            shown={show(units, currency, r)}
+            onDone={refresh}
+          />
+        )}
 
         <section className="card stack" aria-labelledby="w-h">
           <h2 id="w-h">Or send to your deposit address</h2>

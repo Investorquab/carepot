@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { Problem, Shell, Waiting } from "../components/Shell";
-import { BILL, ROLE } from "../lib/api";
+import { sep24 } from "../lib/anchor";
+import { BILL, Refused, ROLE } from "../lib/api";
 import { config } from "../lib/config";
 import { unitsToDecimal } from "../lib/demo";
+import { plainError } from "../lib/errors";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
 import { potCode } from "../lib/money";
 import { useSession } from "../lib/session";
@@ -24,14 +26,6 @@ interface Sep24Tx {
   external_transaction_id: string | null;
   message: string;
   bill_id: string | null;
-}
-
-/** SEP-1: the anchor says where its SEP-24 server is in its stellar.toml. */
-async function transferServer(): Promise<string> {
-  const toml = await (await fetch(`${config.homeDomain}/.well-known/stellar.toml`)).text();
-  const url = /^TRANSFER_SERVER_SEP0024\s*=\s*"([^"]+)"/m.exec(toml)?.[1];
-  if (!url) throw new Error("The anchor has no SEP-24 server.");
-  return url;
 }
 
 const naira = (s: string | null) => (s ? `₦${Number(s).toLocaleString("en-NG")}` : "");
@@ -66,7 +60,7 @@ export function CashOut({ id }: { id: string }) {
     if (!k) return;
     (async () => {
       try {
-        const s = await transferServer();
+        const s = await sep24();
         const r = (await (await fetch(`${s}/transaction?id=${k}`)).json()) as { transaction?: Sep24Tx };
         if (r.transaction) {
           setServer(s);
@@ -123,7 +117,7 @@ export function CashOut({ id }: { id: string }) {
     const win = window.open("", "_blank");
     setStarting(true);
     try {
-      const s = await transferServer();
+      const s = await sep24();
       setServer(s);
       const r = await fetch(`${s}/transactions/withdraw/interactive`, {
         method: "POST",
@@ -131,7 +125,7 @@ export function CashOut({ id }: { id: string }) {
         body: JSON.stringify({ asset_code: code, account: me.addr, pot: id, amount: unitsToDecimal(units) }),
       });
       const j = (await r.json()) as { url?: string; id?: string; error?: string };
-      if (!r.ok || !j.url || !j.id) throw new Error(j.error ?? "The anchor didn't answer.");
+      if (!r.ok || !j.url || !j.id) throw new Refused(j.error ?? "the anchor didn't answer", r.status);
       setAnchorUrl(j.url);
       if (win) win.location.href = j.url;
       setTx({
@@ -149,7 +143,7 @@ export function CashOut({ id }: { id: string }) {
       });
     } catch (x) {
       win?.close();
-      setError((x as Error).message);
+      setError(plainError(x));
     } finally {
       setStarting(false);
     }
