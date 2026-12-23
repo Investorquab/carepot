@@ -2,7 +2,7 @@ import {
   Asset,
   BASE_FEE,
   Horizon,
-  type Keypair,
+  Keypair,
   Networks,
   Operation,
   rpc,
@@ -29,9 +29,29 @@ export const XLM_SAC = Asset.native().contractId(Networks.TESTNET);
 export const server = new rpc.Server(TESTNET.rpcUrl);
 export const horizon = new Horizon.Server(TESTNET.horizonUrl);
 
+const PASSING =
+  /queue full|retry later|try again|timeout|timed out|fetch failed|ECONNRESET|ETIMEDOUT|50[234]|429/i;
+
+/** Runs `fn` again, waiting longer each time, when testnet has one of its passing hiccups. */
+export async function retry<T>(fn: () => Promise<T>, tries = 4, waitMs = 1500): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (i >= tries || !PASSING.test(msg)) throw e;
+      console.error(`[stellar] ${msg.slice(0, 200)}; trying again`);
+      await new Promise((r) => setTimeout(r, waitMs * i));
+    }
+  }
+}
+
+/** Gives a new testnet account 10,000 XLM. An account that exists already is left as it is. */
 export async function friendbot(publicKey: string): Promise<void> {
-  const r = await fetch(`${TESTNET.friendbot}/?addr=${encodeURIComponent(publicKey)}`);
-  if (!r.ok && r.status !== 400) throw new Error(`friendbot ${r.status}`);
+  await retry(async () => {
+    const r = await fetch(`${TESTNET.friendbot}/?addr=${encodeURIComponent(publicKey)}`);
+    if (!r.ok && r.status !== 400) throw new Error(`friendbot ${r.status}`);
+  });
 }
 
 /** Submits classic operations from `kp` through Horizon and waits. Returns the tx hash. */
@@ -59,16 +79,35 @@ export async function getUsdc(kp: Keypair, usdc: string): Promise<string> {
   ]);
 }
 
+/**
+ * Buys test USDC on the testnet DEX with a new Friendbot account's XLM and
+ * delivers it to `to`, which must already trust USDC. Returns the tx hash.
+ */
+export async function buyUsdcFor(to: string, usdc: string): Promise<string> {
+  const kp = Keypair.random();
+  await friendbot(kp.publicKey());
+  return classic(kp, [
+    Operation.pathPaymentStrictReceive({
+      sendAsset: Asset.native(),
+      sendMax: "9900",
+      destination: to,
+      destAsset: USDC,
+      destAmount: usdc,
+    }),
+  ]);
+}
+
 export async function trustUsdc(kp: Keypair): Promise<string> {
   return classic(kp, [Operation.changeTrust({ asset: USDC })]);
 }
 
 export async function waitFor(hash: string): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
-  for (let i = 0; i < 40; i++) {
-    const r = await server.getTransaction(hash);
+  for (let i = 0; i < 60; i++) {
+    const r = await retry(() => server.getTransaction(hash));
     if (r.status === rpc.Api.GetTransactionStatus.SUCCESS) return r;
-    if (r.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error(`tx failed ${hash}`);
-    await new Promise((res) => setTimeout(res, 1500));
+    if (r.status === rpc.Api.GetTransactionStatus.FAILED)
+      throw new Error(`tx failed ${hash} ${JSON.stringify(r.resultXdr.result)}`);
+    await new Promise((res) => setTimeout(res, 1000));
   }
   throw new Error(`tx timeout ${hash}`);
 }
