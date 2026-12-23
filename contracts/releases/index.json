@@ -1,9 +1,13 @@
 {
   "pot": [
     {
+      "version": "v0.5.0",
+      "wasm": "d82e52e49e38618d23722d38f0b4a4fb007086270bddb3b68fd5b39d0a0eef6a",
+      "file": "carepot_pot-v0.5.0.wasm"
+    },
+    {
       "version": "v0.4.0",
-      "wasm": "5039a884870c0b429c750af66a3b5e618147ffddaa9beec6780da2c794d93fd8",
-      "file": "carepot_pot-v0.4.0.wasm"
+      "wasm": "5039a884870c0b429c750af66a3b5e618147ffddaa9beec6780da2c794d93fd8"
     },
     {
       "version": "v0.3.0",
