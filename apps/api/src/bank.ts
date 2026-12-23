@@ -322,6 +322,17 @@ export function bankRoutes(app: Hono, d: BankDeps, ipOf: (c: Context) => string 
     });
   });
 
+  /**
+   * Beyond SEP-6: the bank account behind an address, as "GTBank ••4821". A shop's
+   * code carries the address, and nobody has to believe what the code says about it.
+   */
+  app.get("/sep6/bank_account", async (c) => {
+    if (!d.limiter.take(await ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    const address = c.req.query("address") ?? "";
+    const [label] = Object.values(d.desk.labels([address]));
+    return label ? c.json({ address, label }) : c.json({ error: "this bank has no such account" }, 404);
+  });
+
   /** Where to send a bank transfer so that a sibling's money reaches the pot. */
   app.post("/sep6/deposit", async (c) => {
     if (!d.limiter.take(await ipOf(c))) return c.json({ error: "too many requests" }, 429);

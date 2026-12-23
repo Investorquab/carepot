@@ -152,6 +152,20 @@ describe("the bank's routes", () => {
       expect((await post("/sep6/withdraw", { ...ask, ...bad })).status).toBe(400);
   });
 
+  it("says which bank account an address pays, and nothing about addresses it never gave out", async () => {
+    const { post, app } = setup();
+    const { body } = await post("/sep6/withdraw", {
+      asset_code: "USDC",
+      type: "bank_account",
+      dest: "0000004821",
+      dest_extra: "GTBank",
+    });
+    const ask = (address: unknown) => app.request(`/sep6/bank_account?address=${address}`);
+    expect(await (await ask(body.address)).json()).toEqual({ address: body.address, label: "GTBank ••4821" });
+    const others = [mAddress(ANCHOR, 5n), mAddress(Keypair.random().publicKey(), body.memo as string)];
+    for (const a of [...others, ANCHOR, POT, "", "__proto__"]) expect((await ask(a)).status, a).toBe(404);
+  });
+
   it("pays a bank transfer into the sibling's own deposit address, once", async () => {
     const { post, sent, app } = setup();
     const w = wAddress(POT, 1);
