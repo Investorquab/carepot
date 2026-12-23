@@ -1,9 +1,4 @@
-import { config } from "./config";
-import { plainError } from "./errors";
-
-/** The setup server's own answers are already written for people; show them as they are. */
-class DraftError extends Error {}
-export const draftError = (e: unknown) => (e instanceof DraftError ? e.message : plainError(e));
+import { get, post } from "./api";
 
 /** A family pot being set up: who joined, the proposed rules, who agreed. Amounts in 7-decimal units. */
 export interface DraftMember {
@@ -36,6 +31,8 @@ export interface Draft {
   pot: string | null;
   error: string | null;
   problems: string[];
+  /** Which payees are bank accounts at the test bank, as "GTBank ••4821". */
+  banks?: Record<string, string>;
 }
 
 /** What this phone keeps for a draft: the invite, and its own keys (never shared). */
@@ -63,31 +60,16 @@ export function saveDraftKeys(id: string, k: DraftKeys) {
 /** The link the organiser shares. The invite rides in the #fragment, so it never reaches a server log. */
 export const inviteLink = (id: string, invite: string) => `${location.origin}/draft/${id}#${invite}`;
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(`${config.apiUrl}${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const j = (await r.json().catch(() => ({}))) as { error?: string };
-  if (!r.ok) {
-    if (!j.error) throw new Error(`The Carepot server answered ${r.status}`);
-    const m = j.error.charAt(0).toUpperCase() + j.error.slice(1);
-    throw new DraftError(/[.?!]$/.test(m) ? m : `${m}.`);
-  }
-  return j as T;
-}
-
 export const drafts = {
   start: (b: { by: string; name: string; token: string; me: { name: string; city: string; role: number } }) =>
-    call<{ draft: Draft; invite: string; organiserKey: string; memberKey: string }>("/drafts", b),
-  get: (id: string, invite: string) => call<Draft>(`/drafts/${id}?invite=${encodeURIComponent(invite)}`),
+    post<{ draft: Draft; invite: string; organiserKey: string; memberKey: string }>("/drafts", b),
+  get: (id: string, invite: string) => get<Draft>(`/drafts/${id}?invite=${encodeURIComponent(invite)}`),
   join: (id: string, b: { invite: string; addr: string; name: string; city: string; role: number }) =>
-    call<{ draft: Draft; memberKey: string }>(`/drafts/${id}/join`, b),
-  rules: (id: string, b: Record<string, unknown>) => call<Draft>(`/drafts/${id}/rules`, b),
+    post<{ draft: Draft; memberKey: string }>(`/drafts/${id}/join`, b),
+  rules: (id: string, b: Record<string, unknown>) => post<Draft>(`/drafts/${id}/rules`, b),
   agree: (id: string, b: { invite: string; addr: string; memberKey: string; version: number }) =>
-    call<Draft>(`/drafts/${id}/agree`, b),
-  create: (id: string, organiserKey: string) => call<Draft>(`/drafts/${id}/create`, { organiserKey }),
+    post<Draft>(`/drafts/${id}/agree`, b),
+  create: (id: string, organiserKey: string) => post<Draft>(`/drafts/${id}/create`, { organiserKey }),
   testMoney: (pot: string, addr: string) =>
-    call<{ hash: string; amount: string }>("/testnet/money", { pot, addr }),
+    post<{ hash: string; amount: string }>("/testnet/money", { pot, addr }),
 };

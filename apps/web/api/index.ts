@@ -51,7 +51,8 @@ export async function forward(
     return new Response(r.body, { status: r.status, headers: out });
   } catch (e) {
     console.error("[api] server unreachable:", (e as Error).message);
-    return Response.json({ error: "the Carepot server can't be reached" }, { status: 502 });
+    // `offline` tells the app that nothing was asked of the server at all.
+    return Response.json({ error: "the Carepot server can't be reached", offline: true }, { status: 502 });
   }
 }
 

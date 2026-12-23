@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { Rates } from "../src/lib/api";
-import { plainError } from "../src/lib/errors";
 import {
   currencyFor,
   nairaSource,
@@ -103,16 +102,5 @@ describe("a EURC pot", () => {
       setPotToken(undefined);
     }
     expect(potCode()).toBe("USDC");
-  });
-});
-
-describe("plainError", () => {
-  it("explains contract refusals in plain words", () => {
-    expect(plainError(new Error("HostError: Error(Contract, #24)"))).toMatch(/isn't enough in the pot/);
-    expect(plainError(new Error("Error(Contract, #27)"))).toMatch(/can't approve your own bill/);
-    expect(
-      plainError(new Error("NotAllowedError: The operation either timed out or was not allowed")),
-    ).toMatch(/passkey/);
-    expect(plainError("weird")).toMatch(/nothing was sent/);
   });
 });

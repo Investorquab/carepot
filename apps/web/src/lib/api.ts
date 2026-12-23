@@ -58,6 +58,8 @@ export interface PotView {
    * `limit`: what the pot pays them a month beyond anyone's own limits ("0": none).
    */
   payees?: { addr: string; name: string; limit?: string }[];
+  /** Which of the addresses this pot pays are bank accounts at the test bank, as "GTBank ••4821". */
+  banks?: Record<string, string>;
   startedAt: number;
   totals: {
     in: string;
@@ -123,6 +125,8 @@ export interface ProposalView {
   change: ChangeView;
   yes: string[];
   no: string[];
+  /** While the vote is open: how many yes votes it takes, by the pot's own count. */
+  needs: number | null;
   status: number;
   createdAt: number;
   closesAt: number;
@@ -165,8 +169,24 @@ export interface BillView {
   status: number;
   reason: number;
   approvals: string[];
+  /** While the bill waits: how many people have to say yes, by the pot's own count. */
+  needs: number | null;
   createdAt: number;
   settledAt: number;
+}
+
+/** What the test bank sent on, in pretend naira, after the pot paid a bank account. */
+export interface Payout {
+  billId: string | null;
+  tx: string;
+  to: string;
+  /** "GTBank ••4821" */
+  label: string;
+  /** Whole naira. */
+  ngn: number;
+  feePercent: number;
+  ref: string;
+  at: string;
 }
 
 export interface Rate {
@@ -185,21 +205,54 @@ export class Offline extends Error {
     super("Can't reach the Carepot server. Check your connection and try again.");
   }
 }
-export class NotFound extends Error {}
+/** "no such transfer" becomes "No such transfer." */
+const sentence = (s: string) => {
+  const t = s.charAt(0).toUpperCase() + s.slice(1);
+  return /[.?!]$/.test(t) ? t : `${t}.`;
+};
+/** Something the server said no to, in its own words. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(sentence(message));
+  }
+}
+export class NotFound extends Refused {}
 
-/** Reads JSON from the server. */
-export async function get<T>(path: string): Promise<T> {
-  const r = await fetch(`${config.apiUrl}${path}`).catch(() => {
+/** `path` is on the Carepot server, or a full address (an anchor's own server). */
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(path.startsWith("http") ? path : `${config.apiUrl}${path}`, init).catch(() => {
     throw new Offline();
   });
-  if (r.status === 404) throw new NotFound("not found");
-  // 502 to 504 come from whatever stands in front of the server when it is down.
-  if (r.status >= 502 && r.status <= 504) throw new Offline();
-  if (!r.ok) throw new Error(`The Carepot server answered ${r.status}`);
-  return r.json().catch(() => {
-    throw new Offline();
-  }) as Promise<T>;
 }
+
+/**
+ * The server's answer. Whatever stands in front of the server when it is down
+ * says so (`offline`, from the site's /api) or answers with something that isn't
+ * JSON. A refusal is thrown with the server's own reason.
+ */
+async function answer<T>(r: Response): Promise<T> {
+  const j = (await r.json().catch(() => null)) as (T & { error?: string; offline?: true }) | null;
+  if (j === null || j.offline) throw new Offline();
+  if (r.ok) return j;
+  const why = j.error ?? `the Carepot server answered ${r.status}`;
+  throw r.status === 404 ? new NotFound(why, 404) : new Refused(why, r.status);
+}
+
+/** Reads JSON from the server. */
+export const get = async <T>(path: string): Promise<T> => answer<T>(await call(path));
+
+/** Sends JSON to the server. */
+export const post = async <T>(path: string, body: unknown): Promise<T> =>
+  answer<T>(
+    await call(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
 
 export const api = {
   pot: (id: string) => get<PotView>(`/pots/${id}`),
@@ -207,6 +260,7 @@ export const api = {
   bills: (id: string) => get<BillView[]>(`/pots/${id}/bills`),
   proposals: (id: string) => get<ProposalView[]>(`/pots/${id}/proposals`),
   year: (id: string, y: number) => get<YearView>(`/pots/${id}/year/${y}`),
+  payouts: (id: string) => get<Payout[]>(`/pots/${id}/payouts`),
   code: (id: string) => get<{ wasmHash: string | null; release: string | null }>(`/pots/${id}/code`),
   rates: () => get<Rates>("/fx"),
   proof: () => get<Record<string, number>>("/proof"),

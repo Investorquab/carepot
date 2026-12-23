@@ -13,6 +13,7 @@ import {
   createWebAuthnSigner,
 } from "smart-account-kit";
 import { Client as AccountClient } from "smart-account-kit-bindings";
+import { get, post } from "./api";
 import { config } from "./config";
 import { describeEntry, entryAccount, recoveryRuleName, signAsHelper } from "./recoveryAuth";
 import { getKit, send, walletStorage } from "./wallet";
@@ -38,20 +39,9 @@ export interface RecoveryRequestView {
   createdAt: number;
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(`${config.apiUrl}${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const j = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (!r.ok) throw new Error(j.error ?? `The Carepot server answered ${r.status}`);
-  return j;
-}
-
 export const recoveryApi = {
   board: (pot: string) =>
-    call<{ helpers: Helper[]; requests: RecoveryRequestView[] }>(`/pots/${pot}/recovery`),
+    get<{ helpers: Helper[]; requests: RecoveryRequestView[] }>(`/pots/${pot}/recovery`),
 };
 
 // ------------------------------------------------------------------ helpers
@@ -158,7 +148,7 @@ export async function protectAccount(
       c.birthConstructorArgsHash,
   );
   if (mine)
-    await call(`/pots/${pot}/recovery/birth`, {
+    await post(`/pots/${pot}/recovery/birth`, {
       account: me,
       birth: {
         birthWasmHash: mine.birthWasmHash,
@@ -291,7 +281,7 @@ export async function askForHelp(pot: string, account: string, name: string): Pr
     entries.push(entryLike(addEntry, f));
   }
   const ledger = (await new rpc.Server(config.rpcUrl).getLatestLedger()).sequence;
-  const req = await call<RecoveryRequestView>(`/pots/${pot}/recovery`, {
+  const req = await post<RecoveryRequestView>(`/pots/${pot}/recovery`, {
     account,
     funcs: funcs.map((f) => f.toXDR("base64")),
     entries: entries.map((e) => e.toXDR("base64")),
@@ -317,7 +307,7 @@ interface Birth {
  * account was born; the kit checks that record against the chain.
  */
 export async function finishRecovery(p: PendingRecovery): Promise<string> {
-  const births = await call<Birth[]>(`/pots/${p.pot}/recovery/birth/${p.account}`);
+  const births = await get<Birth[]>(`/pots/${p.pot}/recovery/birth/${p.account}`);
   if (births.length === 0)
     throw new Error("This account's setup record is missing. Ask the family for help.");
   let last: unknown = null;
@@ -391,5 +381,5 @@ export async function helpWith(
     sigs[r.id] = entries.map((e) =>
       signAsHelper(config.passphrase, e, req.expiration, r.id, kp).toXDR("base64"),
     );
-  return call<RecoveryRequestView>(`/pots/${pot}/recovery/${req.id}/help`, { helper: kp.publicKey(), sigs });
+  return post<RecoveryRequestView>(`/pots/${pot}/recovery/${req.id}/help`, { helper: kp.publicKey(), sigs });
 }

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Shell } from "../components/Shell";
-import { draftError, drafts, saveDraftKeys } from "../lib/drafts";
+import { drafts, saveDraftKeys } from "../lib/drafts";
+import { plainError } from "../lib/errors";
 import { useSession } from "../lib/session";
 import { RoleChips } from "./Draft";
 
@@ -39,7 +40,7 @@ export function Start() {
       });
       go(`/draft/${r.draft.id}#${r.invite}`);
     } catch (x) {
-      setError(draftError(x));
+      setError(plainError(x));
       setBusy(false);
     }
   };

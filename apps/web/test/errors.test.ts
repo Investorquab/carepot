@@ -1,0 +1,29 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { Offline, Refused } from "../src/lib/api";
+import { CONTRACT, plainError } from "../src/lib/errors";
+
+describe("plainError", () => {
+  it("has words for every error the pot contract can give", () => {
+    const source = readFileSync(new URL("../../../contracts/pot/src/error.rs", import.meta.url), "utf8");
+    const codes = [...source.matchAll(/^\s+\w+ = (\d+),/gm)].map((m) => Number(m[1]));
+    expect(codes.length).toBeGreaterThan(30);
+    expect(codes.filter((c) => !CONTRACT[c])).toEqual([]);
+    // And none for errors it doesn't have.
+    expect(Object.keys(CONTRACT).filter((c) => !codes.includes(Number(c)))).toEqual([]);
+  });
+
+  it("explains refusals in plain words", () => {
+    expect(plainError(new Error("HostError: Error(Contract, #24)"))).toMatch(/isn't enough in the pot/);
+    expect(plainError(new Error("Error(Contract, #27)"))).toMatch(/someone else in the family has to decide/);
+    expect(
+      plainError(new Error("NotAllowedError: The operation either timed out or was not allowed")),
+    ).toMatch(/passkey/);
+    expect(plainError("weird")).toMatch(/nothing was sent/);
+  });
+
+  it("passes on what the server said itself, and says when it can't be reached", () => {
+    expect(plainError(new Refused("this link has expired", 403))).toBe("This link has expired.");
+    expect(plainError(new Offline())).toBe(new Offline().message);
+  });
+});

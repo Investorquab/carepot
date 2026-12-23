@@ -6,12 +6,12 @@ import { contractLink, txLink } from "../lib/config";
 import {
   type DraftMember,
   type Draft as DraftView,
-  draftError,
   draftKeys,
   drafts,
   inviteLink,
   saveDraftKeys,
 } from "../lib/drafts";
+import { plainError } from "../lib/errors";
 import { DEMO_WAITS, isNoCap, NO_CAP, waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
 import { rememberPot } from "./recent";
@@ -80,7 +80,7 @@ export function Draft({ id }: { id: string }) {
     try {
       setD(await drafts.get(id, invite));
     } catch (e) {
-      setError(draftError(e));
+      setError(plainError(e));
     }
   }, [id, invite]);
   useEffect(() => {
@@ -117,7 +117,7 @@ export function Draft({ id }: { id: string }) {
         setDone(ok);
         await load();
       } catch (e) {
-        setError(draftError(e));
+        setError(plainError(e));
         // Show what changed (new rules, someone new) along with the message.
         await load();
       } finally {
@@ -309,7 +309,7 @@ function Created({ d, me }: { d: DraftView; me: string | null }) {
                 setHash(r.hash);
                 setMsg(`$${r.amount} in test money is on your account.`);
               } catch (e) {
-                setMsg(draftError(e));
+                setMsg(plainError(e));
               } finally {
                 setBusy(false);
               }
@@ -358,7 +358,7 @@ function Join({ d, me, invite, reload }: { d: DraftView; me: string; invite: str
           saveDraftKeys(d.id, { ...k, invite, memberKeys: { ...k?.memberKeys, [me]: r.memberKey } });
           reload();
         } catch (x) {
-          setError(draftError(x));
+          setError(plainError(x));
         } finally {
           setBusy(false);
         }
@@ -510,7 +510,7 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
       setSaved("Saved. Everyone, you included, now agrees again to the new rules.");
       reload();
     } catch (x) {
-      setError(draftError(x));
+      setError(plainError(x));
     } finally {
       setBusy(false);
     }
@@ -573,7 +573,7 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
                     await drafts.rules(d.id, { organiserKey, remove: p.addr });
                     reload();
                   } catch (x) {
-                    setError(draftError(x));
+                    setError(plainError(x));
                   }
                 }}
               >
