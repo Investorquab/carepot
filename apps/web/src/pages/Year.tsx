@@ -138,8 +138,7 @@ function YearBody({
                     <span className="num">
                       {show(m.given, currency, rates)}
                       <span className="muted small">
-                        {" "}
-                        · {Math.round(pct(BigInt(m.given), givenBySibs))}% (agreed{" "}
+                        {Math.round(pct(BigInt(m.given), givenBySibs))}% (agreed{" "}
                         {Math.round((m.weight / weights) * 100)}%)
                       </span>
                     </span>

@@ -31,7 +31,7 @@ export function CareCard({ pot }: { pot: PotView }) {
                   style={{ display: "block", width: `${(m.month / max) * 100}%`, background: m.color }}
                 />
               </span>
-              <span className="num care-time">
+              <span className="num">
                 {minutesLabel(m.month)}
                 {m.total > m.month && <span className="muted small">{minutesLabel(m.total)} in all</span>}
               </span>

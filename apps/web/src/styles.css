@@ -737,7 +737,7 @@ h1 .num,
 .bars {
   list-style: none;
   display: grid;
-  grid-template-columns: fit-content(45%) minmax(0, 1fr) max-content;
+  grid-template-columns: fit-content(38%) minmax(0, 1fr) fit-content(50%);
   column-gap: var(--s3);
 }
 .bars li {
@@ -750,10 +750,7 @@ h1 .num,
 .bars li > :last-child {
   text-align: right;
 }
-.care-time {
-  text-align: right;
-}
-.care-time .small {
+.bars .small {
   display: block;
 }
 .bars .track {
