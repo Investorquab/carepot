@@ -54,7 +54,7 @@ export function KoloPanel({
                   <span className="who">
                     <b>{m.name}</b>
                     <span>
-                      {m.city} · agreed {percent(s?.agreedBps ?? 0)}
+                      {m.city && `${m.city} · `}agreed {percent(s?.agreedBps ?? 0)}
                     </span>
                   </span>
                   <span className="amt num">

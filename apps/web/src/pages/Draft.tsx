@@ -14,6 +14,8 @@ import {
   saveDraftKeys,
 } from "../lib/drafts";
 import { plainError } from "../lib/errors";
+import { orList } from "../lib/hooks";
+import { percent } from "../lib/money";
 import { short } from "../lib/payees";
 import { DEMO_WAITS, isNoCap, NO_CAP, votesFor, waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
@@ -199,11 +201,7 @@ export function Draft({ id }: { id: string }) {
 
         <section className="stack" aria-labelledby="who-h">
           <h2 id="who-h">Who's in</h2>
-          <ul
-            className="stack"
-            style={{ listStyle: "none", padding: 0, margin: 0 }}
-            data-testid="draft-members"
-          >
+          <ul className="stack" style={{ listStyle: "none" }} data-testid="draft-members">
             {d.members.map((m) => (
               <li key={m.addr} className="spread">
                 <span>
@@ -241,7 +239,7 @@ export function Draft({ id }: { id: string }) {
         )}
 
         {d.status !== "created" && d.problems.length > 0 && (
-          <ul className="note small" data-testid="draft-problems">
+          <ul className="note small listed" data-testid="draft-problems">
             {d.problems.map((p) => (
               <li key={p}>{p}</li>
             ))}
@@ -384,6 +382,7 @@ function RulesText({ d }: { d: DraftView }) {
   const spenders = d.members.filter((m) => m.role !== 0);
   const voters = d.members.filter((m) => m.role !== 1);
   const share = voters.filter((m) => m.role === 0 && m.weight > 0);
+  const shares = share.reduce((n, m) => n + m.weight, 0);
   const { stricter, looser } = votesFor(voters.length, d.approvals);
   return (
     <section
@@ -393,7 +392,7 @@ function RulesText({ d }: { d: DraftView }) {
       data-version={d.version}
     >
       <h2 id="rules-h">The rules everyone agrees to</h2>
-      <ul className="stack small" style={{ margin: 0, paddingLeft: "1.2em" }}>
+      <ul className="stack small listed">
         {spenders.map((m) => (
           <li key={m.addr}>
             <b>{m.name}</b> can pay up to {money(m.day, d.token)} a day and {money(m.period, d.token)} a month
@@ -402,8 +401,7 @@ function RulesText({ d }: { d: DraftView }) {
         ))}
         <li>
           A bill that waits needs {d.approvals} yes{d.approvals === 1 ? "" : "es"} from{" "}
-          {voters.map((m) => m.name).join(", ") || "the brothers, sisters and carers"} (not the person
-          asking).
+          {orList(voters.map((m) => m.name)) || "the brothers, sisters and carers"} (not the person asking).
         </li>
         <li>{money(d.reserve, d.token)} is kept back as an emergency reserve.</li>
         {d.payees.map((p) => (
@@ -427,7 +425,10 @@ function RulesText({ d }: { d: DraftView }) {
             : "An emergency nobody answers keeps waiting."}
         </li>
         {share.length > 0 && (
-          <li>Shares of the monthly cost: {share.map((m) => `${m.name} ${m.weight}`).join(", ")}.</li>
+          <li>
+            Shares of the monthly cost:{" "}
+            {share.map((m) => `${m.name} ${percent((m.weight * 10_000) / shares)}`).join(", ")}.
+          </li>
         )}
         {voters.length > 1 && (
           <li>

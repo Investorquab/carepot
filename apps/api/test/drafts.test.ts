@@ -65,7 +65,7 @@ describe("starting a family pot in the app", () => {
     expect(set.ok).toBe(true);
     d = board.get(draft.id, invite) as Draft;
     expect(d.members.find((m) => m.name === "Mama")).toMatchObject({ day: String(40n * U), weight: 0 });
-    expect(problems(d)).toEqual(["Waiting for Tunde, Bisi, Mama to agree to these rules."]);
+    expect(problems(d)).toEqual(["Waiting for Tunde, Bisi and Mama to agree to these rules."]);
     expect(board.startCreate(draft.id, organiserKey)).toMatchObject({ ok: false });
 
     // Each person agrees from their own phone, to the version they read.
@@ -87,7 +87,7 @@ describe("starting a family pot in the app", () => {
 
     // Any change to the rules means everyone agrees again.
     board.setRules(draft.id, { organiserKey, ...rulesFor(d, { reserve: String(40n * U) }) });
-    expect(problems(board.get(draft.id, invite) as Draft)[0]).toMatch(/^Waiting for Tunde, Bisi, Mama/);
+    expect(problems(board.get(draft.id, invite) as Draft)[0]).toMatch(/^Waiting for Tunde, Bisi and Mama/);
 
     d = board.get(draft.id, invite) as Draft;
     for (const [addr, k] of [

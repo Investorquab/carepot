@@ -203,9 +203,11 @@ export function PotHome({ id }: { id: string }) {
                       </a>
                     );
                   })}
-                <Link href={`/pot/${id}/year/${new Date().getFullYear()}`} className="small">
-                  See the family's {new Date().getFullYear()}
-                </Link>
+                <p>
+                  <Link href={`/pot/${id}/year/${new Date().getFullYear()}`} className="small">
+                    See the family's {new Date().getFullYear()}
+                  </Link>
+                </p>
               </section>
             )}
           </div>
@@ -245,7 +247,8 @@ export function PotHome({ id }: { id: string }) {
                 <span className="who">
                   <b>{m.name}</b>
                   <span>
-                    {["Sibling", "Parent", "Carer at home"][m.role]} · {m.city}
+                    {["Sibling", "Parent", "Carer at home"][m.role]}
+                    {m.city && ` · ${m.city}`}
                   </span>
                 </span>
                 <span className="rule num">

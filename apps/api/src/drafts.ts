@@ -117,7 +117,8 @@ export function problems(d: Draft): string[] {
       out.push(`${m.name}'s monthly limit must be at least the daily limit.`);
   }
   const waiting = d.members.filter((m) => m.agreed !== d.version).map((m) => m.name);
-  if (waiting.length) out.push(`Waiting for ${waiting.join(", ")} to agree to these rules.`);
+  const names = waiting.join(", ").replace(/, ([^,]*)$/, " and $1");
+  if (waiting.length) out.push(`Waiting for ${names} to agree to these rules.`);
   return out;
 }
 

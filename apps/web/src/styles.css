@@ -282,7 +282,8 @@ h1 .num,
   justify-content: center;
   gap: var(--s2);
   min-height: 48px;
-  padding: 0 var(--s5);
+  padding: var(--s1) var(--s5);
+  text-align: center;
   border-radius: var(--r-control);
   border: 2px solid var(--indigo);
   background: var(--indigo);
@@ -494,7 +495,7 @@ h1 .num,
   box-shadow: var(--hard);
   animation: pulse-once 1.2s ease-out 1;
 }
-.bill .tag {
+.tag {
   display: inline-block;
   font-size: 13px;
   font-weight: 700;
@@ -504,11 +505,11 @@ h1 .num,
   background: var(--held);
   color: #fff;
 }
-.bill .tag.paid {
+.tag.paid {
   background: var(--ok);
 }
-.bill .tag.declined,
-.bill .tag.cancelled {
+.tag.declined,
+.tag.cancelled {
   background: var(--muted);
 }
 .bill .big {
@@ -593,6 +594,9 @@ h1 .num,
 /* ---------- Feed ---------- */
 .listed {
   padding-left: 1.2em;
+}
+.note.listed {
+  padding-left: 2.2em; /* the bullets stay inside the box */
 }
 .feed {
   list-style: none;
