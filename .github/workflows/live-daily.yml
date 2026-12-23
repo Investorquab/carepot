@@ -29,7 +29,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - if: matrix.run != 'verify'
         run: pnpm --filter @carepot/web exec playwright-core install --with-deps chromium
-      - run: pnpm ${{ matrix.run }}
+      # A slow page on testnet shouldn't wake anyone: a real breakage fails twice.
+      - run: pnpm ${{ matrix.run }} || pnpm ${{ matrix.run }}
       - name: Keep the screenshots and transaction hashes
         if: always() && matrix.run != 'verify'
         uses: actions/upload-artifact@v4
