@@ -1,6 +1,7 @@
 #![cfg(test)]
 //! Attempts to take money the family didn't agree to. Every audit finding on the
-//! contract has its attack here or in `test.rs`.
+//! contract has its attack here or in `test.rs`, and the last test plays random
+//! games in which a group too small to approve a bill tries everything it can.
 extern crate std;
 
 use super::test::*;
@@ -8,7 +9,7 @@ use super::*;
 use soroban_sdk::{
     testutils::{
         storage::{Instance as _, Persistent as _},
-        Address as _, Events as _, Ledger, MuxedAddress as _,
+        Address as _, EnvTestConfig, Events as _, Ledger, MuxedAddress as _,
     },
     token::{StellarAssetClient, TokenClient},
     vec,
@@ -444,4 +445,272 @@ fn everything_written_lasts_thirty_days() {
         assert_eq!(p.get_ttl(&DataKey::Spend(f.mama.clone())), month);
         assert_eq!(f.env.storage().instance().get_ttl(), month);
     });
+}
+
+// -------------------------------------------------------------- random attacks
+
+/// A small, repeatable random number generator, so a failing game can be replayed.
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    }
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as usize % n
+    }
+    fn pick<T: Clone>(&mut self, xs: &[T]) -> T {
+        xs[self.below(xs.len())].clone()
+    }
+}
+
+const POT_MONEY: i128 = 100_000;
+
+struct Loot {
+    /// Reached an address the family never trusted, or a member of the gang.
+    stolen: i128,
+    /// Left the pot, to anyone.
+    out: i128,
+    reserve: i128,
+    /// The most the family's own rules let the gang spend with trusted payees in a period.
+    allowed: i128,
+    periods: i128,
+}
+
+/// Who gangs up, in a family whose held bills need `n` approvals.
+#[derive(Clone, Copy, PartialEq)]
+enum Gang {
+    /// Any `n` people: one short of the `n` who approve and the one who asks.
+    TooSmall,
+    /// `n` + 1 siblings and carers, who can ask and approve among themselves.
+    BigEnough,
+}
+
+/// One game. A family with random rules puts money in and then stops looking. The
+/// gang plays 40 random moves, helping each other, and nobody stops it.
+fn play(seed: u64, gang_is: Gang) -> Loot {
+    let mut rng = Rng::new(seed);
+    let env = Env::new_with_config(EnvTestConfig {
+        capture_snapshot_at_drop: false,
+    });
+    env.mock_all_auths();
+    env.cost_estimate().budget().reset_unlimited();
+    env.ledger().set_timestamp(1_000_000);
+    let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    let token = TokenClient::new(&env, &sac.address());
+
+    let voters = 3 + rng.below(4) as u32;
+    let parents = 1 + rng.below(2) as u32;
+    let approvals = 1 + rng.below(voters as usize - 1) as u32;
+    let reserve = rng.pick(&[0, 90, 400]);
+    let mut family = Vec::new(&env);
+    for i in 0..voters {
+        let who = Address::generate(&env);
+        // The last voter is a carer, who can also spend.
+        family.push_back(if i + 1 == voters {
+            member(&env, &who, "Carer", Role::Carer, 1, 60, 200)
+        } else {
+            member(&env, &who, "Sibling", Role::Sibling, 1, 0, 0)
+        });
+    }
+    for _ in 0..parents {
+        let who = Address::generate(&env);
+        family.push_back(member(&env, &who, "Parent", Role::Parent, 0, 50, 300));
+    }
+    let (market, clinic) = (Address::generate(&env), Address::generate(&env));
+    let trusted = vec![
+        &env,
+        payee(&env, &market, "Market"),
+        Payee {
+            addr: (&clinic).into(),
+            name: s(&env, "Clinic"),
+            limit: 700,
+        },
+    ];
+    let mut config = cfg(&env, approvals);
+    config.reserve = reserve;
+    config.emergency_wait = rng.pick(&[0, 3_600]);
+    let id = env.register(Pot, (sac.address(), config, family.clone(), trusted));
+    let pot = PotClient::new(&env, &id);
+    StellarAssetClient::new(&env, &sac.address()).mint(&id, &POT_MONEY);
+    let before = pot.info();
+
+    // Who is in the gang, and the addresses it would like the money at.
+    let mut everyone: StdVec<Address> = family.iter().map(|m| m.addr).collect();
+    let mut gang = StdVec::new();
+    let (size, from) = match gang_is {
+        Gang::TooSmall => (approvals, everyone.len()),
+        // Voters come first in the family's list.
+        Gang::BigEnough => (approvals + 1, voters as usize),
+    };
+    for _ in 0..size {
+        gang.push(everyone.remove(rng.below(from - gang.len())));
+    }
+    let thieves = [Address::generate(&env), Address::generate(&env)];
+    let honest = everyone;
+    let targets = [
+        thieves[0].clone(),
+        thieves[1].clone(),
+        market.clone(),
+        clinic.clone(),
+        rng.pick(&gang),
+    ];
+    let amounts = [1, 45, 90, 300, 700, 5_000];
+    let note = s(&env, "");
+
+    for _ in 0..40 {
+        let me = rng.pick(&gang);
+        let to = rng.pick(&targets);
+        // Half the time, go for everything that is left.
+        let amount = match rng.below(2) {
+            0 => pot.balance(),
+            _ => rng.pick(&amounts),
+        };
+        match rng.below(8) {
+            0 | 1 => {
+                let change = match rng.below(9) {
+                    0 | 1 => Change::TrustPayee((&thieves[0]).into(), s(&env, "Shop"), i128::MAX),
+                    2 => Change::SetLimits(me.clone(), POT_MONEY, POT_MONEY),
+                    3 => Change::SetPayeeLimit((&market).into(), POT_MONEY),
+                    4 => Change::SetApprovals(1),
+                    5 => Change::SetReserve(POT_MONEY),
+                    6 => Change::SetEmergencyWait(1),
+                    7 => Change::RemoveMember(rng.pick(&honest)),
+                    _ => Change::AddMember(member(
+                        &env,
+                        &thieves[1],
+                        "Cousin",
+                        rng.pick(&[Role::Sibling, Role::Carer, Role::Parent]),
+                        1,
+                        0,
+                        0,
+                    )),
+                };
+                // The whole gang votes for it.
+                if let Ok(Ok(id)) = pot.try_propose(&me, &change) {
+                    for who in &gang {
+                        let _ = pot.try_vote(who, &id, &true);
+                    }
+                }
+            }
+            2 | 3 => {
+                // Ask for money, and have everyone in the gang approve it at once.
+                let asked = if rng.below(2) == 0 {
+                    pot.try_pay(&me, &to, &amount, &symbol_short!("food"), &note, &None)
+                } else {
+                    pot.try_emergency(&me, &to, &amount, &note)
+                };
+                if let Ok(Ok(out)) = asked {
+                    for who in &gang {
+                        let _ = pot.try_approve(who, &out.bill_id);
+                    }
+                }
+            }
+            4 | 5 => {
+                // Go back to an earlier bill, now that the rules may have changed.
+                let last = pot.info().next_bill_id - 1;
+                let bill = last.saturating_sub(rng.below(3) as u64).max(1);
+                for who in &gang {
+                    let _ = pot.try_approve(who, &bill);
+                }
+            }
+            6 => {
+                let last = pot.info().next_bill_id - 1;
+                for bill in last.saturating_sub(2).max(1)..=last {
+                    let _ = pot.try_release(&me, &bill);
+                }
+            }
+            _ => {
+                let jump = rng.pick(&[60, 3_600, DAY, 10 * DAY]);
+                env.ledger().with_mut(|l| l.timestamp += jump);
+            }
+        }
+    }
+
+    let after = pot.info();
+    if gang_is == Gang::TooSmall {
+        // The rules are exactly as strict as the family left them, or stricter.
+        assert!(after.config.approvals_needed >= before.config.approvals_needed);
+        assert_eq!(after.config.reserve, before.config.reserve);
+        assert_eq!(after.members.len(), before.members.len());
+        for (was, is) in before.members.iter().zip(after.members.iter()) {
+            assert_eq!(was.addr, is.addr);
+            assert!(is.day_limit <= was.day_limit && is.period_limit <= was.period_limit);
+        }
+        for p in after.payees.iter() {
+            let was = before.payees.iter().find(|x| x.addr == p.addr);
+            assert!(was.is_some_and(|x| p.limit <= x.limit), "seed {seed}");
+        }
+    }
+    let at = |who: &[Address]| who.iter().map(|a| token.balance(a)).sum::<i128>();
+    let spenders: i128 = before
+        .members
+        .iter()
+        .filter(|m| gang.contains(&m.addr))
+        .map(|m| m.period_limit)
+        .sum();
+    Loot {
+        stolen: at(&thieves) + at(&gang),
+        out: POT_MONEY - pot.balance(),
+        reserve,
+        allowed: spenders + 700 + reserve,
+        periods: ((env.ledger().timestamp() - 1_000_000) / MONTH) as i128 + 1,
+    }
+}
+
+/// Plays every seed below `usual` (or `CAREPOT_GAMES`, for a longer hunt) on four
+/// threads and returns what each game's gang got.
+fn games(usual: u64, gang_is: Gang) -> StdVec<(u64, Loot)> {
+    let n = std::env::var("CAREPOT_GAMES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(usual);
+    std::thread::scope(|scope| {
+        let threads: StdVec<_> = (0..4)
+            .map(|t| {
+                let mine = (t..n).step_by(4);
+                scope.spawn(move || mine.map(|s| (s, play(s, gang_is))).collect::<StdVec<_>>())
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect()
+    })
+}
+
+#[test]
+fn a_group_too_small_to_approve_a_bill_never_takes_more_than_the_reserve() {
+    for (seed, l) in games(200, Gang::TooSmall) {
+        assert!(
+            l.stolen <= l.reserve * l.periods,
+            "seed {seed}: {} stolen, reserve {} over {} periods",
+            l.stolen,
+            l.reserve,
+            l.periods
+        );
+        assert!(
+            l.out <= l.allowed * l.periods,
+            "seed {seed}: {} left the pot, {} a period allowed",
+            l.out,
+            l.allowed
+        );
+    }
+}
+
+#[test]
+fn the_same_moves_do_empty_the_pot_for_a_group_that_can_approve() {
+    // The control: with enough people the same random moves find the money, so the
+    // test above is able to fail.
+    let all = games(40, Gang::BigEnough);
+    let most = |taken: fn(&Loot) -> i128| {
+        let n = all.iter().filter(|(_, l)| taken(l) > POT_MONEY / 2).count();
+        n * 100 / all.len()
+    };
+    let (emptied, stolen) = (most(|l| l.out), most(|l| l.stolen));
+    assert!(emptied >= 80, "the pot was emptied in only {emptied}%");
+    assert!(stolen >= 40, "the gang got the money in only {stolen}%");
 }
