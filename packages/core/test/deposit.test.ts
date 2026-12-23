@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { depositFromEvent, isContractId, parseWAddress, type RawEvent, wAddress } from "../src/index.js";
+import {
+  depositFromEvent,
+  isContractId,
+  isPayee,
+  mAddress,
+  parseMAddress,
+  parseWAddress,
+  type RawEvent,
+  wAddress,
+} from "../src/index.js";
 
 // Real events recorded from testnet in spike 1 (scripts/record-fixtures.mjs).
 const events: RawEvent[] = JSON.parse(
@@ -25,6 +34,23 @@ describe("W addresses", () => {
     expect(isContractId(POT)).toBe(true);
     expect(isContractId("GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5")).toBe(false);
     expect(isContractId("nonsense")).toBe(false);
+  });
+});
+
+describe("M addresses", () => {
+  const ANCHOR = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+  it("round-trips the largest and smallest ids, and gives each id its own address", () => {
+    for (const id of [0n, 1n, 0xffff_ffff_ffff_ffffn])
+      expect(parseMAddress(mAddress(ANCHOR, id))).toEqual({ account: ANCHOR, id });
+    expect(mAddress(ANCHOR, "7")).not.toBe(mAddress(ANCHOR, "8"));
+    expect(() => mAddress(ANCHOR, -1n)).toThrow();
+    expect(() => parseMAddress(ANCHOR)).toThrow();
+  });
+
+  it("knows what a pot can pay: accounts, contracts and M addresses, but not W addresses", () => {
+    expect([ANCHOR, POT, mAddress(ANCHOR, 5n)].every(isPayee)).toBe(true);
+    for (const bad of [wAddress(POT, 1), "", "GABC", null, 5]) expect(isPayee(bad)).toBe(false);
   });
 });
 

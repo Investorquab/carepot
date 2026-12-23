@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isPayee } from "@carepot/core";
 import { StrKey } from "@stellar/stellar-sdk";
 
 /**
@@ -16,6 +17,8 @@ import { StrKey } from "@stellar/stellar-sdk";
  */
 
 export const ROLE = { Sibling: 0, Parent: 1, Carer: 2 } as const;
+/** With two people, one could change every rule alone. The contract asks for three as well. */
+export const MIN_MEMBERS = 3;
 export const MAX_MEMBERS = 10;
 export const MAX_PAYEES = 20;
 const MAX_TEXT = 140;
@@ -100,7 +103,7 @@ const voters = (ms: DraftMember[]) => ms.filter((m) => m.role !== ROLE.Parent).l
 /** Why the pot can't be created yet, in words; empty when it can. */
 export function problems(d: Draft): string[] {
   const out: string[] = [];
-  if (d.members.length < 2) out.push("At least two people need to join.");
+  if (d.members.length < MIN_MEMBERS) out.push("At least three people need to join.");
   if (!d.members.some((m) => m.role === ROLE.Parent)) out.push("Someone needs to join as the parent.");
   if (!d.members.some((m) => m.role === ROLE.Sibling))
     out.push("At least one brother or sister needs to join.");
@@ -171,7 +174,7 @@ export function checkRules(
   if (!Array.isArray(b.payees) || b.payees.length > MAX_PAYEES) return no("up to 20 trusted payees");
   const payees: DraftPayee[] = [];
   for (const p of b.payees as Record<string, unknown>[]) {
-    if (!p || !isAccount(p.addr)) return no("a payee's Stellar address isn't valid");
+    if (!p || !isPayee(p.addr)) return no("a payee's address isn't valid");
     const name = text(p.name, MAX_NAME);
     if (!name || name.length > MAX_NAME) return no("name each payee");
     const limit = amount(p.limit, true);

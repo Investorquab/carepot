@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { mAddress } from "@carepot/core";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { Store } from "../src/db.js";
@@ -118,7 +119,7 @@ describe("starting a family pot in the app", () => {
   it("says what is missing before a pot can be made", () => {
     const { board, draft, invite, organiserKey, join } = started();
     expect(problems(board.get(draft.id, invite) as Draft)).toEqual([
-      "At least two people need to join.",
+      "At least three people need to join.",
       "Someone needs to join as the parent.",
       "A held bill needs 1 approval from someone other than the person asking, so at least 2 brothers, sisters or carers must join.",
       "Waiting for Tunde to agree to these rules.",
@@ -144,6 +145,9 @@ describe("starting a family pot in the app", () => {
     const swapped = rulesFor(d);
     (swapped.members[1] as { day: string }).day = String(300n * U);
     expect(board.setRules(draft.id, { organiserKey, ...swapped })).toMatchObject({ ok: false });
+    // A bank account at an anchor is a payee too: the anchor's account and the bank account's id.
+    const bank = mAddress(CLINIC, 4821n);
+    expect(bad({ payees: [{ addr: bank, name: "Clinic's bank", limit: "0" }] }).ok).toBe(true);
     // "No cap" is allowed for a hospital the family fully trusts.
     expect(bad({ payees: [{ addr: CLINIC, name: "Clinic", limit: NO_CAP.toString() }] }).ok).toBe(true);
   });
