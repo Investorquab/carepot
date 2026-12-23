@@ -3,11 +3,13 @@
   --indigo: #1c2545;
   --indigo-2: #3b4a7a;
   --clay: #c4572e;
+  --clay-deep: #b54a25; /* behind text: the clay itself is too light for small letters */
   --clay-soft: #f1e4da;
   --ochre: #d99a2b;
   --leaf: #3e7a5a;
   --plum: #6a3e6e;
   --held: #b4482a;
+  --urgent: #8e2a1e;
   --held-soft: #f8e6df;
   --ok: #2f6b4f;
   --ok-soft: #e3efe8;
@@ -294,8 +296,8 @@ h1 .num,
   color: var(--indigo);
 }
 .btn.clay {
-  background: var(--clay);
-  border-color: var(--clay);
+  background: var(--clay-deep);
+  border-color: var(--clay-deep);
 }
 .btn.ok {
   background: var(--ok);
@@ -521,8 +523,8 @@ h1 .num,
   font-weight: 700;
 }
 .btn.urgent {
-  background: var(--held);
-  border-color: var(--held);
+  background: var(--urgent);
+  border-color: var(--urgent);
   color: #fff;
 }
 .trusted {
@@ -613,6 +615,7 @@ h1 .num,
 }
 .feed .when {
   display: block;
+  padding: 3px 0; /* a line of small letters is too low to tap */
   font-size: 13px;
   color: var(--muted);
 }
@@ -1147,7 +1150,7 @@ h1 .num,
   .hero,
   .quotes,
   .rules {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .steps {
     grid-template-columns: 1fr 1fr;
@@ -1342,6 +1345,19 @@ html.big-text form.parent {
     grid-template-columns: 1fr;
   }
 }
+@media (max-width: 360px) {
+  .btn.big {
+    padding: 0 var(--s3);
+    font-size: 19px;
+  }
+  .hero-art {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: var(--s3);
+  }
+  .hero-bill {
+    padding: var(--s3);
+  }
+}
 
 /* Bank details to copy into a bank's own app. */
 .details {
@@ -1357,4 +1373,10 @@ html.big-text form.parent {
 }
 .details dd {
   font-weight: 700;
+}
+
+/* The photo button is a label around a hidden file input, which is what the keyboard reaches. */
+.photo:has(:focus-visible) {
+  outline: 3px solid var(--ochre);
+  outline-offset: 2px;
 }

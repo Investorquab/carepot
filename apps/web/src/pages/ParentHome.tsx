@@ -52,9 +52,9 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
       <main className="shell-main narrow stack-lg">
         <DisplayPrefs />
         <section className="stack">
-          <p className="eyebrow" style={{ fontSize: 19 }}>
+          <h1 className="eyebrow" style={{ fontSize: 19 }}>
             {t("hello_spend", { name: me.name })}
-          </p>
+          </h1>
           <div className="available num" data-testid="available">
             {today === null ? "…" : show(today, currency, r)}
           </div>

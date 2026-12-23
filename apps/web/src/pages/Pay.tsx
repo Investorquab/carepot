@@ -264,7 +264,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
               </button>
             </div>
           ) : (
-            <label className="btn secondary block">
+            <label className="btn secondary block photo">
               {t("take_photo")}
               <input
                 type="file"

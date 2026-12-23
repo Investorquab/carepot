@@ -30,7 +30,7 @@ export function Shell({
       <DemoBanner />
       <header className="shell-header">
         <div className="shell-bar">
-          <Link href="/" className="brand" aria-label="Carepot home">
+          <Link href="/" className="brand">
             <Wordmark />
           </Link>
           {potName && <span className="shell-pot">{potName}</span>}
