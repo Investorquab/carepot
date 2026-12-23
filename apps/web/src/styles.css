@@ -401,16 +401,24 @@ h1 .num,
 }
 
 /* ---------- The kolo ---------- */
+/* Side by side when both fit, the drawing on top when they don't. */
 .kolo-wrap {
-  display: grid;
-  grid-template-columns: minmax(160px, 240px) 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--s5);
   align-items: center;
+  justify-content: center;
+}
+.kolo-wrap > * {
+  flex: 1 1 300px;
 }
 .kolo {
   width: 100%;
   height: auto;
   display: block;
+}
+.kolo-wrap .kolo {
+  flex: 0 1 200px;
 }
 .kolo .band {
   transition:
@@ -763,14 +771,6 @@ h1 .num,
   }
   .grid-2 {
     grid-template-columns: 1fr;
-  }
-  .kolo-wrap {
-    grid-template-columns: 1fr;
-    gap: var(--s4);
-  }
-  .kolo-wrap .kolo {
-    max-width: 180px;
-    margin: 0 auto;
   }
   h1 {
     font-size: 28px;

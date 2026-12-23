@@ -1,7 +1,7 @@
 import type { Currency } from "@carepot/core";
 import type { PotView, Rates } from "../lib/api";
 import { siblings } from "../lib/hooks";
-import { show } from "../lib/money";
+import { percent, show } from "../lib/money";
 import { Kolo, memberColor } from "./Kolo";
 
 /**
@@ -54,7 +54,7 @@ export function KoloPanel({
                   <span className="who">
                     <b>{m.name}</b>
                     <span>
-                      {m.city} · agreed {((s?.agreedBps ?? 0) / 100).toFixed(0)}%
+                      {m.city} · agreed {percent(s?.agreedBps ?? 0)}
                     </span>
                   </span>
                   <span className="amt num">

@@ -64,8 +64,8 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
       return {
         who: "Family",
         text: r.detail
-          ? `The family agreed: ${changeKindLabel(r.category)} changed`
-          : `The family said no to ${changeKindLabel(r.category)}`,
+          ? `The family voted yes on ${changeKindLabel(r.category)}`
+          : `The family voted no on ${changeKindLabel(r.category)}`,
       };
   }
 }

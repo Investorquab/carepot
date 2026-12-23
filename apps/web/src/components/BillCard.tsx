@@ -105,8 +105,8 @@ export function BillCard({
   const payout = payouts.data?.find((x) => x.billId === bill.id);
   const id = BigInt(bill.id);
   const amount = show(bill.amount, currency, rates);
-  const others = deciders(pot, bill.requester)
-    .filter((m) => m.addr !== bill.to && !bill.approvals.includes(m.addr))
+  const others = deciders(pot, bill.requester, bill.to)
+    .filter((m) => !bill.approvals.includes(m.addr))
     .map((m) => m.name);
   // The payee's name is already in the sentence above it.
   const what = whatFor(bill.note, payee.name);

@@ -96,6 +96,9 @@ function oracleLine(code: "GBP" | "EUR" | "CAD", rates: Rates | undefined): stri
   return `${CURRENCY[code].symbol}1 is $${usdPer}, from the Reflector price oracle on Stellar, checked against its last 30 minutes${market}.`;
 }
 
+/** A share of the cost, as people say it: 2500 is "25%", 3750 is "37.5%". */
+export const percent = (bps: number) => `${Number((bps / 100).toFixed(1))}%`;
+
 /**
  * Where the rate behind an amount comes from, for someone who thinks in
  * `currency`. Empty when no rate is involved (they use the pot's own money).

@@ -58,9 +58,9 @@ export function useMember(pot: PotView | undefined): MemberView | null {
 }
 
 export const siblings = (pot: PotView) => pot.members.filter((m) => m.role === ROLE.Sibling);
-/** Who can approve what `asker` asks for: every brother, sister and carer but the asker. */
-export const deciders = (pot: PotView, asker: string | undefined) =>
-  pot.members.filter((m) => m.role !== ROLE.Parent && m.addr !== asker);
+/** Who can approve what `asker` asks for: every brother, sister and carer, but not the asker or whoever it pays. */
+export const deciders = (pot: PotView, asker: string | undefined, payee?: string) =>
+  pot.members.filter((m) => m.role !== ROLE.Parent && m.addr !== asker && m.addr !== payee);
 /** "Tunde, Bisi or Kemi". */
 export function orList(names: string[], or = "or"): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} ${or} ${names.at(-1)}`;

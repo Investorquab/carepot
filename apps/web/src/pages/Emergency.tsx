@@ -76,7 +76,7 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
   const ready = !!target && !!payee.name && units > 0n && units <= balance && what.trim().length > 0 && !busy;
   // The family's own name for a trusted payee is on the pot; anyone else is named in the note.
   const note = [payee.trusted ? "" : payee.name, what.trim()].filter(Boolean).join(", ").slice(0, 140);
-  const others = deciders(p, me.addr).map((m) => m.name);
+  const others = deciders(p, me.addr, target).map((m) => m.name);
   const wait = p.config.emergencyWait ?? 0;
 
   const asked = useSettled(target && units > 0n ? `${target} ${units}` : "");

@@ -87,7 +87,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
       : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
   const ready = !!target && units > 0n && payee.length > 0 && !busy;
   const note = [payee, what.trim()].filter(Boolean).join(", ").slice(0, 140);
-  const askable = deciders(p, me.addr).map((m) => m.name);
+  const askable = deciders(p, me.addr, target).map((m) => m.name);
 
   // Ask the pot what it would do with this payment, before anyone signs.
   const asked = useSettled(ready ? `${target} ${units} ${category}` : "");

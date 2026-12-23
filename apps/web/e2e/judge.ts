@@ -106,7 +106,7 @@ async function byHand(): Promise<string> {
   for (const line of [
     /Mama paid Oja Pharmacy/,
     /Mama paid Estate power vendor/,
-    /The family agreed/,
+    /The family voted yes/,
     /Mama paid Ring Road Clinic/,
   ])
     await one.locator(".feed").getByText(line).first().waitFor({ timeout: 60_000 });

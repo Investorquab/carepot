@@ -1,12 +1,12 @@
 import type { Currency } from "@carepot/core";
 import type { MemberView, PotView, Rates, ShareView } from "./api";
 import { categoryLabel, hoursLabel, minutesLabel } from "./hooks";
-import { show } from "./money";
+import { percent, show } from "./money";
 
 /**
- * Messages for the family WhatsApp group. Carepot never sends anything itself:
- * it opens WhatsApp (or the phone's share sheet) with the text filled in, and
- * the person chooses who gets it.
+ * Messages for the family WhatsApp group. Carepot can't send on WhatsApp: it
+ * opens it (or the phone's share sheet) with the text filled in, and the person
+ * chooses who gets it.
  */
 export const whatsappLink = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 export const potLink = (potId: string, path = "") => `${window.location.origin}/pot/${potId}${path}`;
@@ -74,7 +74,7 @@ export function shareReminder(
   const behind = -BigInt(share.diff);
   return [
     `Hi ${m.name}, a quick one about ${parent}'s pot.`,
-    `You agreed to ${(share.agreedBps / 100).toFixed(0)}% of what ${parent} needs, and you're ${show(behind, currency, rates)} behind so far.`,
+    `You agreed to ${percent(share.agreedBps)} of what ${parent} needs, and you're ${show(behind, currency, rates)} behind so far.`,
     `You can add from your deposit address (${m.wAddress}) or in the app: ${potLink(pot.id, "/add")}`,
   ].join("\n");
 }

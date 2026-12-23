@@ -10,7 +10,7 @@ import { KoloPanel } from "../components/KoloPanel";
 import { Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
-import { potCode, potCurrency, show } from "../lib/money";
+import { percent, potCode, potCurrency, show } from "../lib/money";
 import { helperKeypair, recoveryApi } from "../lib/recovery";
 import { useSession } from "../lib/session";
 import { monthSummary, shareReminder, whatsappLink } from "../lib/share";
@@ -154,7 +154,7 @@ export function PotHome({ id }: { id: string }) {
               <section className="card stack" aria-labelledby="share-h">
                 <h3 id="share-h">Your share</h3>
                 <p>
-                  You agreed to {(share.agreedBps / 100).toFixed(1).replace(/\.0$/, "")}% of what{" "}
+                  You agreed to {percent(share.agreedBps)} of what{" "}
                   {p.members.find((m) => m.role === ROLE.Parent)?.name ?? "your parent"} needs. You've put in{" "}
                   <b className="num">{show(share.given, currency, r)}</b> so far; your fair part of everything
                   given is <b className="num">{show(share.fair, currency, r)}</b>.
@@ -169,8 +169,7 @@ export function PotHome({ id }: { id: string }) {
               <section className="card stack" aria-labelledby="share-wa-h">
                 <h3 id="share-wa-h">Keep the family in the loop</h3>
                 <p className="small muted">
-                  Opens WhatsApp with the message written. You choose who gets it; Carepot sends nothing
-                  itself.
+                  Opens WhatsApp with the message written. You choose who gets it.
                 </p>
                 <a
                   className="btn secondary"
