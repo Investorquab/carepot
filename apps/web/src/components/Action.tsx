@@ -1,19 +1,23 @@
 import { useState } from "react";
 import { txLink } from "../lib/config";
 import { plainError } from "../lib/errors";
-
-type State =
-  | { step: "idle" }
-  | { step: "working"; title: string }
-  | { step: "done"; title: string; detail?: string; hash: string; tone: "ok" | "held" }
-  | { step: "error"; message: string };
+import { useSession } from "../lib/session";
+import { Sheet } from "./Sheet";
 
 export interface Outcome {
   title: string;
   detail?: string;
   hash: string;
   tone?: "ok" | "held";
+  /** Something to do next, like telling the family on WhatsApp. */
+  link?: { label: string; href: string };
 }
+
+type State =
+  | { step: "idle" }
+  | { step: "working"; title: string }
+  | ({ step: "done" } & Outcome)
+  | { step: "error"; message: string };
 
 /**
  * Runs a signed action and shows what is happening in a bottom sheet:
@@ -22,11 +26,11 @@ export interface Outcome {
  */
 export function useAction(onDone?: () => void) {
   const [state, setState] = useState<State>({ step: "idle" });
+  const { demoAs } = useSession();
   const run = async (title: string, fn: () => Promise<Outcome>) => {
     setState({ step: "working", title });
     try {
-      const o = await fn();
-      setState({ step: "done", title: o.title, detail: o.detail, hash: o.hash, tone: o.tone ?? "ok" });
+      setState({ step: "done", ...(await fn()) });
       onDone?.();
     } catch (e) {
       console.error(e);
@@ -37,14 +41,8 @@ export function useAction(onDone?: () => void) {
   const busy = state.step === "working";
   const sheet =
     state.step === "idle" ? null : (
-      <div className="sheet-backdrop">
-        <div
-          className="sheet stack"
-          role="dialog"
-          aria-modal="true"
-          aria-live="polite"
-          aria-labelledby="sheet-title"
-        >
+      <Sheet title="sheet-title" onClose={busy ? undefined : close}>
+        <div className="stack" aria-live="polite">
           {state.step === "working" && (
             <>
               <div className="row">
@@ -52,7 +50,9 @@ export function useAction(onDone?: () => void) {
                 <h2 id="sheet-title">{state.title}</h2>
               </div>
               <p className="muted">
-                Confirm with your fingerprint, face or phone PIN when your phone asks. Fees are covered.
+                {demoAs
+                  ? "Sending it to Stellar testnet. In the demo the server signs for the person you chose; in a real pot this is their passkey."
+                  : "Confirm with your fingerprint, face or phone PIN when your phone asks. Fees are covered."}
               </p>
             </>
           )}
@@ -65,22 +65,26 @@ export function useAction(onDone?: () => void) {
                   See it on Stellar
                 </a>
               </p>
-              <button type="button" className="btn block" onClick={close}>
-                Done
-              </button>
+              {state.link && (
+                <a className="btn secondary block" href={state.link.href} target="_blank" rel="noreferrer">
+                  {state.link.label}
+                </a>
+              )}
             </>
           )}
           {state.step === "error" && (
             <>
               <h2 id="sheet-title">Not sent</h2>
               <p className="note error">{state.message}</p>
-              <button type="button" className="btn block" onClick={close}>
-                Close
-              </button>
             </>
           )}
         </div>
-      </div>
+        {!busy && (
+          <button type="button" className="btn block" onClick={close}>
+            {state.step === "done" ? "Done" : "Close"}
+          </button>
+        )}
+      </Sheet>
     );
   return { run, sheet, busy };
 }
