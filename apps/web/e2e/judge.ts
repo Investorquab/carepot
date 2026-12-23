@@ -14,11 +14,8 @@ const txs: Record<string, string> = {};
 
 const ready = (page: Page) =>
   page.getByTestId("available").filter({ hasText: "₦" }).waitFor({ timeout: 60_000 });
-/** Types an amount in the person's own money that is worth `usd`. */
-const typeUsd = async (page: Page, usd: number) => {
-  const fx = (await (await fetch(`${s.app}/api/fx`)).json()) as { NGN: { perUsd: number } };
-  await page.locator(".amount-input input").fill(String(Math.round(usd * fx.NGN.perUsd)));
-};
+/** Types an amount in naira, which is what Mama's phone shows. */
+const type = (page: Page, naira: number) => page.locator(".amount-input input").fill(String(naira));
 
 // ------------------------------------------------- the first visitor, by hand
 async function byHand(): Promise<string> {
@@ -33,18 +30,18 @@ async function byHand(): Promise<string> {
 
   await one.getByRole("link", { name: "Pay someone" }).click();
   await one.getByRole("button", { name: /^Oja Pharmacy/ }).click();
-  await typeUsd(one, 5);
+  await type(one, 7000);
   await one.getByRole("button", { name: "Medicine" }).click();
   await one.getByTestId("preview").getByText("This goes through at once.").waitFor({ timeout: 30_000 });
-  check("before she pays, the pot says the $5 goes through at once", true);
+  check("before she pays, the pot says the ₦7,000 goes through at once", true);
   await shot(one, "judge-pay-small");
   await one.getByRole("button", { name: /^Pay ₦/ }).click();
   txs.pharmacy = (await said(one, "Paid")).tx;
-  check("Mama pays Oja Pharmacy $5 and it is paid at once", !!txs.pharmacy, txs.pharmacy);
+  check("Mama pays Oja Pharmacy ₦7,000 and it is paid at once", !!txs.pharmacy, txs.pharmacy);
 
   await one.goto(`${pot1}/pay`);
   await one.getByRole("button", { name: /^Estate power vendor/ }).click();
-  await typeUsd(one, 25);
+  await type(one, 35_000);
   await one.getByRole("button", { name: "Light and water" }).click();
   await one
     .getByTestId("preview")
@@ -56,7 +53,10 @@ async function byHand(): Promise<string> {
   await shot(one, "judge-held", false);
   await one.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   txs.vendorHeld = held.tx;
-  check("$25 for the power vendor is over her limit and waits", /Tunde, Bisi, Kemi or Dayo/.test(held.text));
+  check(
+    "₦35,000 for the power vendor is over her limit and waits",
+    /Tunde, Bisi, Kemi or Dayo/.test(held.text),
+  );
 
   await become(one, "Tunde");
   await one.goto(pot1);
@@ -82,7 +82,7 @@ async function byHand(): Promise<string> {
   await become(one, "Mama");
   await one.goto(`${pot1}/emergency`);
   await one.getByRole("button", { name: /^Ring Road Clinic/ }).click();
-  await typeUsd(one, 20);
+  await type(one, 27_000);
   await one.getByLabel("What happened").fill("Admission deposit");
   await one
     .getByTestId("emergency-answer")
@@ -91,7 +91,7 @@ async function byHand(): Promise<string> {
   await shot(one, "judge-emergency");
   await one.getByRole("button", { name: /^Ask the family for ₦/ }).click();
   txs.emergency = (await said(one, "It's on the family's screens")).tx;
-  check("Mama raises an emergency of $20 for the clinic", !!txs.emergency, txs.emergency);
+  check("Mama raises an emergency of ₦27,000 for the clinic", !!txs.emergency, txs.emergency);
 
   await become(one, "Bisi");
   await one.goto(pot1);
@@ -144,7 +144,8 @@ async function byGuide(): Promise<string[]> {
   await ready(other);
   await other.goto(`${pot2}/pay`);
   await other.getByRole("button", { name: /^Bodija market stall/ }).click();
-  await typeUsd(other, 13.9);
+  const fx = (await (await fetch(`${s.app}/api/fx`)).json()) as { NGN: { perUsd: number } };
+  await type(other, Math.round(13.9 * fx.NGN.perUsd));
   await other.getByRole("button", { name: "Food" }).click();
   await other.getByRole("button", { name: /^Pay ₦/ }).click();
   await said(other, "Paid");
@@ -226,7 +227,7 @@ async function byGuide(): Promise<string[]> {
   await phone2.getByLabel("Bank").selectOption("Opay");
   await phone2.getByLabel("Account number").fill("0123456789");
   await phone2.getByText(/Opay ••6789/).waitFor({ timeout: 30_000 });
-  await typeUsd(phone2, 2);
+  await type(phone2, 3000);
   await phone2
     .getByTestId("preview")
     .getByText(/hasn't trusted|new payee|New payee/)

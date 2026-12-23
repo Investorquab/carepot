@@ -138,13 +138,13 @@ const STEPS = [
     img: "/screens/mama.webp",
     alt: "Mama's home screen: one big naira number she can spend today and a Pay someone button.",
     title: "Mama pays from her phone",
-    text: "She sees one number in naira: what she can spend today. She pays the pharmacy with her phone's passkey. No seed phrase, no XLM, no fees to understand.",
+    text: "She sees one number in naira: what she can spend today. She picks the pharmacy, or points her phone at the code on its counter, and signs with her fingerprint. No seed phrase, no XLM, no fees to understand.",
   },
   {
     img: "/screens/held.webp",
-    alt: "Tunde's home screen: a held clinic bill with Approve and Decline buttons.",
+    alt: "Tunde's home screen in pounds: a bill for the power vendor is waiting, with Approve and Decline.",
     title: "Over the limit, the family is asked",
-    text: "A bill over her daily or monthly limit waits in the pot. Someone else in the family approves and it pays. Nobody can approve their own.",
+    text: "A bill over her daily or monthly limit waits in the pot, and the phones of everyone who can say yes ring. Someone else in the family approves and it pays. Nobody can approve their own.",
   },
   {
     img: "/screens/ledger.webp",
@@ -299,14 +299,17 @@ export function Landing() {
             <li>
               <Link href="/demo">Open the demo</Link> and choose <b>Mama</b>.
             </li>
-            <li>Pay Oja Pharmacy $5. It's inside her limits, so it pays at once.</li>
-            <li>Ask for $25 for the Estate power vendor. She may spend $20 a day, so the pot holds it.</li>
+            <li>Pay Oja Pharmacy ₦7,000 (about $5). It's inside her limits, so it is paid at once.</li>
+            <li>
+              Ask for ₦35,000 for the Estate power vendor. She may spend $20 a day, about ₦28,000, so the pot
+              holds it.
+            </li>
             <li>
               Switch to <b>Tunde</b> and approve it. Then vote yes on Mama's new daily limit: his is the third
               yes, and the pot changes its own rule.
             </li>
             <li>
-              As Mama, raise an emergency of $20 for the Ring Road Clinic. As <b>Bisi</b>, say yes.
+              As Mama, raise an emergency of ₦27,000 for the Ring Road Clinic. As <b>Bisi</b>, say yes.
             </li>
             <li>Open the ledger and follow any “see on Stellar” link to its transaction.</li>
           </ol>
@@ -387,25 +390,32 @@ export function Landing() {
 
         <section className="stack" aria-labelledby="prior-h">
           <h2 id="prior-h">Prior work</h2>
-          <p>Others have built family money pools. What Carepot does differently:</p>
+          <p>
+            Others have put family money on Stellar. What Carepot adds is several people filling one pot, each
+            credited for their own part, and what happens between them: who approves, who votes, and what an
+            emergency may do when nobody answers.
+          </p>
           <ul className="built">
             <li>
               <a href="https://github.com/jashuleyn/HatiHatid" target="_blank" rel="noreferrer">
                 HatiHatid
               </a>{" "}
-              pools siblings' money for one household and releases it once a target is met, with Freighter for
-              everyone. Carepot lets the parent spend day to day within limits, with a passkey and no XLM.
+              pools siblings' money and pays it out once a month, when the target is met. In Carepot the
+              parent spends day to day.
             </li>
             <li>
               <a href="https://github.com/quan2003/FamilyVault" target="_blank" rel="noreferrer">
                 FamilyVault
               </a>{" "}
-              is a family fund with one main contributor, 2-of-3 approvals and a server backend. Carepot has
-              several contributors, each with a deposit address, and keeps the rules in the contract.
+              is a family fund with 2-of-3 approvals in a contract. Its server holds the members' keys; in
+              Carepot each phone holds its own.
             </li>
             <li>
-              SupportPay tracks who paid which parent-care expense. Carepot moves the money across borders and
-              enforces the rules.
+              In this hackathon,{" "}
+              <a href="https://github.com/Anekenonso/HouseRules" target="_blank" rel="noreferrer">
+                HouseRules
+              </a>{" "}
+              is the closest: one payer sets a cap and a list of sellers for one spender.
             </li>
           </ul>
         </section>
@@ -431,6 +441,20 @@ export function Landing() {
             </p>
           </details>
           <details>
+            <summary>What does it cost?</summary>
+            <p>
+              The family pays no fees; the server does. Measured on testnet, a payment by passkey costs about
+              0.07 XLM, under one US cent.
+            </p>
+          </details>
+          <details>
+            <summary>What if Carepot disappears?</summary>
+            <p>
+              The money stays in the family's contract, under the same rules. Anyone can send a member's
+              signed request to Stellar and pay its fee, with no server of ours.
+            </p>
+          </details>
+          <details>
             <summary>Can siblings send from an exchange?</summary>
             <p>
               W addresses are new in Protocol 30. If a wallet or exchange can't send to one yet, siblings add
@@ -439,7 +463,7 @@ export function Landing() {
           </details>
           <details>
             <summary>Has it been audited?</summary>
-            <p>Not by a third party. Don't use it with real money.</p>
+            <p>Not by a third party, only by us, with the report in the repository. Don't use real money.</p>
           </details>
         </section>
 
