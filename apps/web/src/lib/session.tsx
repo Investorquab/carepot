@@ -4,6 +4,7 @@ import {
   type Family,
   fetchDemo,
   payeeBook,
+  SHARED,
   saveDemo,
   savedDemo,
   setDemoActor,
@@ -87,7 +88,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const startDemo = useCallback<Session["startDemo"]>(
     async ({ from, fresh, onWait } = {}) => {
       const got = info?.pot
-        ? { pot: info.pot, token: "shared" }
+        ? { pot: info.pot, token: SHARED }
         : await startFamily(from ?? family, { fresh, onWait });
       play(got, got.pot === family?.pot ? as : null);
       return got.pot;

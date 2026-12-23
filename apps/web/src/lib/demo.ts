@@ -20,6 +20,8 @@ export interface Family {
   pot: string;
   token: string;
 }
+/** The key to the one pot for everybody, on a server that has it (see DemoInfo). */
+export const SHARED = "shared";
 
 export type DemoBody =
   | { method: "contribute" | "give_monthly"; amount: string }
