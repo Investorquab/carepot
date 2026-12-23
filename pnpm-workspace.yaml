@@ -1,3 +1,6 @@
 packages:
   - "apps/*"
   - "packages/*"
+# tsx works without esbuild's install script, so nobody has to approve it.
+ignoredBuiltDependencies:
+  - esbuild
