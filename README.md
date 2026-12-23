@@ -8,11 +8,11 @@ Built for Stellar Hacks: Full Orbit (December 2026). Runs on Stellar testnet.
 
 ![Carepot landing page](docs/screenshots/landing.png)
 
-|                 |                                                                                                                                                                                            |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Demo family pot | [`CAX44PAQ…UCHHBG`](https://stellar.expert/explorer/testnet/contract/CAX44PAQHAWSQY2CZKZERFJLVI6KVHJTBPTW2UG2LEHLWM6U36UCHHBG) (37 seeded testnet transactions)                            |
-| Contract        | Rust, soroban-sdk 30, no admin key, no upgrade function. [Release v0.2.0](https://github.com/Investorquab/carepot/releases/tag/v0.2.0) is built reproducibly with GitHub build attestation |
-| Tests           | 151 unit tests (`pnpm check`) and 7 end-to-end runs against testnet with real passkeys                                                                                                     |
+|                 |                                                                                                                                                                                                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Demo family pot | [`CAX44PAQ…UCHHBG`](https://stellar.expert/explorer/testnet/contract/CAX44PAQHAWSQY2CZKZERFJLVI6KVHJTBPTW2UG2LEHLWM6U36UCHHBG) (37 seeded testnet transactions)                                                                                                                                                        |
+| Contract        | Rust, soroban-sdk 30, no admin key, no upgrade function. Releases are built reproducibly with GitHub build attestation: [v0.3.0](https://github.com/Investorquab/carepot/releases/tag/v0.3.0) is the latest (audit fixes), and the demo pot runs [v0.2.0](https://github.com/Investorquab/carepot/releases/tag/v0.2.0) |
+| Tests           | 151 unit tests (`pnpm check`) and 7 end-to-end runs against testnet with real passkeys                                                                                                                                                                                                                                 |
 
 ## The problem
 
