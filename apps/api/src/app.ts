@@ -92,7 +92,10 @@ export interface Deps {
   writeLimiter: Limiter;
   maxPots: number;
   allowedOrigins: string[];
-  ipOf(c: Context): string;
+  /** Whose request this is, for the limiters (see site.ts). */
+  ipOf(c: Context): string | Promise<string>;
+  /** True when the site's own /api function passed this request on. */
+  viaSite?(c: Context): Promise<boolean>;
   now(): number;
   /** Family pots being set up in the app, before the contract exists. */
   drafts?: {
@@ -125,7 +128,12 @@ export function createApp(d: Deps): Hono {
   );
   app.use(
     "*",
-    cors({ origin: (o) => (d.allowedOrigins.includes(o) ? o : null), allowMethods: ["GET", "POST"] }),
+    cors({
+      // Any wallet may use the anchor from its own site (SEP-1 and SEP-24 ask for that); the rest is ours.
+      origin: (o, c) =>
+        d.allowedOrigins.includes(o) ? o : /^\/(sep24|\.well-known)\//.test(c.req.path) ? "*" : null,
+      allowMethods: ["GET", "POST"],
+    }),
   );
   app.use("*", async (c, next) => {
     // Receipt photos are bigger than any other request; they get their own limit below.
@@ -140,7 +148,8 @@ export function createApp(d: Deps): Hono {
     return c.json({ error: "something went wrong" }, 500);
   });
 
-  app.get("/health", (c) => c.json({ ok: true }));
+  // `site`: this request came through the site's own /api, so its visitor has their own rate limits.
+  app.get("/health", async (c) => c.json({ ok: true, site: (await d.viaSite?.(c)) ?? false }));
   app.get("/fx", async (c) => c.json(await d.rates.get()));
   app.get("/proof", (c) => c.json(d.store.proof()));
 
@@ -153,7 +162,7 @@ export function createApp(d: Deps): Hono {
     const body = async (c: Context) => (await c.req.json().catch(() => null)) as unknown;
 
     app.post("/drafts", async (c) => {
-      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
       const v = checkNew(await body(c));
       if (!v.ok) return c.json({ error: v.error }, 400);
       const made = dr.board.create(v);
@@ -164,24 +173,24 @@ export function createApp(d: Deps): Hono {
       return x ? c.json(withProblems(x)) : c.json({ error: "this invite link isn't valid" }, 404);
     });
     app.post("/drafts/:id/join", async (c) => {
-      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
       const r = dr.board.join(c.req.param("id"), await body(c));
       return r.ok
         ? c.json({ draft: withProblems(r.value.draft), memberKey: r.value.memberKey })
         : c.json({ error: r.error }, 400);
     });
     app.post("/drafts/:id/rules", async (c) => {
-      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
       const r = dr.board.setRules(c.req.param("id"), await body(c));
       return r.ok ? c.json(withProblems(r.value)) : c.json({ error: r.error }, 400);
     });
     app.post("/drafts/:id/agree", async (c) => {
-      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
       const r = dr.board.agree(c.req.param("id"), await body(c));
       return r.ok ? c.json(withProblems(r.value)) : c.json({ error: r.error }, 400);
     });
     app.post("/drafts/:id/create", async (c) => {
-      if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
       if (d.store.pots().length >= d.maxPots) return c.json({ error: "this server is full" }, 503);
       const id = c.req.param("id");
       const b = (await body(c)) as { organiserKey?: unknown } | null;
@@ -202,7 +211,7 @@ export function createApp(d: Deps): Hono {
       const money = dr.testMoney;
       const given = new Map<string, number>();
       app.post("/testnet/money", async (c) => {
-        if (!dr.limiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+        if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
         const b = (await body(c)) as { addr?: unknown; pot?: unknown } | null;
         const addr = b?.addr;
         const pot = typeof b?.pot === "string" ? d.store.pot(b.pot) : null;
@@ -224,7 +233,7 @@ export function createApp(d: Deps): Hono {
   }
 
   app.post("/pots", async (c) => {
-    if (!d.writeLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    if (!d.writeLimiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
     const body = (await c.req.json().catch(() => null)) as { id?: unknown; fromLedger?: unknown } | null;
     const id = body?.id;
     if (typeof id !== "string" || !isContractId(id))
@@ -377,7 +386,7 @@ export function createApp(d: Deps): Hono {
   app.post("/pots/:id/recovery", async (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
-    if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    if (!d.recoveryLimiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
     const ledger = await d.latestLedger();
     const check = checkNewRequest(await c.req.json().catch(() => null), {
       isMember: isMemberOf(id),
@@ -385,7 +394,7 @@ export function createApp(d: Deps): Hono {
       ledger,
     });
     if (!check.ok) return c.json({ error: check.error }, 400);
-    const r = d.recovery.open(id, check.value, d.now(), d.ipOf(c), ledger);
+    const r = d.recovery.open(id, check.value, d.now(), await d.ipOf(c), ledger);
     return r.ok ? c.json(publicView(r.req), 201) : c.json({ error: r.error }, 429);
   });
 
@@ -394,7 +403,7 @@ export function createApp(d: Deps): Hono {
   app.post("/pots/:id/recovery/birth", async (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
-    if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    if (!d.recoveryLimiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
     const body = (await c.req.json().catch(() => null)) as { account?: unknown; birth?: unknown } | null;
     const account = body?.account;
     const birth = checkBirth(body?.birth);
@@ -419,7 +428,7 @@ export function createApp(d: Deps): Hono {
     const id = c.req.param("id");
     const req = d.recovery.get(id, c.req.param("rid"));
     if (!req) return c.json({ error: "no such request" }, 404);
-    if (!d.recoveryLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    if (!d.recoveryLimiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
     if (req.status !== "open") return c.json({ error: `this request is ${req.status}` }, 409);
     if ((await d.latestLedger()) > req.expiration) return c.json({ error: "this request is expired" }, 409);
     const keys = new Set(d.store.helpers(id).map((h) => h.key));
@@ -468,7 +477,7 @@ export function createApp(d: Deps): Hono {
     async (c) => {
       const id = c.req.param("id");
       if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
-      if (!d.receiptLimiter.take(d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+      if (!d.receiptLimiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
       const r = d.receipts.put(id, Buffer.from(await c.req.arrayBuffer()));
       return r.ok ? c.json({ hash: r.hash }) : c.json({ error: r.error }, r.status);
     },
@@ -485,7 +494,8 @@ export function createApp(d: Deps): Hono {
   });
 
   app.post("/relay", async (c) => {
-    if (!d.relayLimiter.take(d.ipOf(c))) return c.json({ success: false, error: "too many requests" }, 429);
+    if (!d.relayLimiter.take(await d.ipOf(c)))
+      return c.json({ success: false, error: "too many requests" }, 429);
     const body = await c.req.json().catch(() => null);
     const check = checkRelay(body, {
       isPot: (id) => d.store.pot(id) !== null,
@@ -516,7 +526,7 @@ export function createApp(d: Deps): Hono {
       d.receipts.has(demo.info.pot, h),
     );
     if (!check.ok) return c.json({ success: false, error: check.error }, 400);
-    if (!demo.limiter.take(d.ipOf(c)))
+    if (!demo.limiter.take(await d.ipOf(c)))
       return c.json({ success: false, error: "too many demo actions, try again in a minute" }, 429);
     try {
       const r = await demo.act(check.call);

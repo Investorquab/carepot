@@ -2,7 +2,7 @@ import { toUnits } from "@carepot/core";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Problem, Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE } from "../lib/api";
 import { config } from "../lib/config";
 import { unitsToDecimal } from "../lib/demo";
@@ -28,11 +28,10 @@ interface Sep24Tx {
 
 /** SEP-1: the anchor says where its SEP-24 server is in its stellar.toml. */
 async function transferServer(): Promise<string> {
-  const toml = await (await fetch(`${config.apiUrl}/.well-known/stellar.toml`)).text();
+  const toml = await (await fetch(`${config.homeDomain}/.well-known/stellar.toml`)).text();
   const url = /^TRANSFER_SERVER_SEP0024\s*=\s*"([^"]+)"/m.exec(toml)?.[1];
   if (!url) throw new Error("The anchor has no SEP-24 server.");
-  // The toml names the anchor's public address; the app talks to it through its configured API address.
-  return `${config.apiUrl}${new URL(url).pathname}`;
+  return url;
 }
 
 const naira = (s: string | null) => (s ? `₦${Number(s).toLocaleString("en-NG")}` : "");
@@ -99,12 +98,7 @@ export function CashOut({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [tx, server]);
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   if (!me || me.role === ROLE.Sibling)
     return (

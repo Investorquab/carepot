@@ -2,8 +2,17 @@ import { Networks } from "@stellar/stellar-sdk";
 
 const env = import.meta.env;
 
+/**
+ * The Carepot server: this site's own /api, unless a build points somewhere else.
+ * A full address, because the wallet kit doesn't take a relative one.
+ */
+const here = typeof location === "undefined" ? "http://localhost:5173" : location.origin;
+const apiUrl = (env.VITE_API_URL as string | undefined) || `${here}/api`;
+
 export const config = {
-  apiUrl: (env.VITE_API_URL as string | undefined) ?? "http://localhost:8787",
+  apiUrl,
+  /** Where the anchor's stellar.toml is: the root of the server's domain (SEP-1). */
+  homeDomain: new URL(apiUrl).origin,
   rpcUrl: (env.VITE_RPC_URL as string | undefined) ?? "https://soroban-testnet.stellar.org",
   passphrase: Networks.TESTNET,
   accountWasmHash:

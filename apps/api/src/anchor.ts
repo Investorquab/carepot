@@ -48,6 +48,8 @@ export interface Withdrawal {
 export interface AnchorDeps {
   /** The anchor's testnet account, which receives the pot's payment. */
   account: string;
+  /** Where the public reaches this server, without a slash at the end (PUBLIC_URL). */
+  publicUrl?: string;
   /** The pot's money code, if the pot is known here. */
   potAsset(pot: string): "USDC" | "EURC" | null;
   isSpender(pot: string, addr: string): boolean;
@@ -235,9 +237,11 @@ const SAMPLE = "This is a test anchor: no bank account is ever paid, so made-up 
 export function anchorRoutes(
   app: Hono,
   d: AnchorDeps & { board: AnchorBoard; limiter: { take(k: string): boolean } },
-  ipOf: (c: Context) => string,
+  ipOf: (c: Context) => string | Promise<string>,
 ) {
+  /** Where people reach this anchor: the site's address in public, else the one they used. */
   const originOf = (c: Context) => {
+    if (d.publicUrl) return d.publicUrl;
     const u = new URL(c.req.url);
     const proto = c.req.header("x-forwarded-proto") ?? u.protocol.replace(":", "");
     return `${proto}://${c.req.header("host") ?? u.host}`;
@@ -245,7 +249,6 @@ export function anchorRoutes(
 
   app.get("/.well-known/stellar.toml", (c) => {
     c.header("content-type", "text/plain; charset=utf-8");
-    c.header("access-control-allow-origin", "*");
     return c.body(
       [
         'NETWORK_PASSPHRASE="Test SDF Network ; September 2015"',
@@ -275,7 +278,7 @@ export function anchorRoutes(
   );
 
   app.post("/sep24/transactions/withdraw/interactive", async (c) => {
-    if (!d.limiter.take(ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    if (!d.limiter.take(await ipOf(c))) return c.json({ error: "too many requests" }, 429);
     const ct = c.req.header("content-type") ?? "";
     const b = (
       ct.includes("json") ? await c.req.json().catch(() => ({})) : await c.req.parseBody().catch(() => ({}))
@@ -369,7 +372,7 @@ export function anchorRoutes(
         `<h1>Cash out to naira</h1><p class="mock">${SAMPLE}</p>
 <div class="quote">You send <b>${sym}${esc(q.amount_in)}</b> from the pot.<br>Fee ${FEE_PERCENT}%: ${sym}${esc(q.amount_fee)}.<br>
 Arrives: <b>₦${Number(q.amount_out).toLocaleString("en-NG")}</b></div>
-<form method="post" action="/sep24/interactive">
+<form method="post" action="interactive">
 <input type="hidden" name="id" value="${esc(w.id)}"><input type="hidden" name="token" value="${esc(w.token)}">
 <label for="bank">Bank</label><select id="bank" name="bank">${BANKS.map((b) => `<option>${esc(b)}</option>`).join("")}</select>
 <label for="no">Account number (10 digits)</label><input id="no" name="account_no" inputmode="numeric" pattern="[0-9]{10}" required>
@@ -380,7 +383,7 @@ Arrives: <b>₦${Number(q.amount_out).toLocaleString("en-NG")}</b></div>
   });
 
   app.post("/sep24/interactive", async (c) => {
-    if (!d.limiter.take(ipOf(c))) return c.html(page("Slow down", "<h1>Too many tries</h1>"), 429);
+    if (!d.limiter.take(await ipOf(c))) return c.html(page("Slow down", "<h1>Too many tries</h1>"), 429);
     const b = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
     const w = typeof b.id === "string" ? d.board.get(b.id) : null;
     if (!w || b.token !== w.token) return c.html(page("Not found", "<h1>This link isn't valid</h1>"), 404);
@@ -412,7 +415,7 @@ Arrives: <b>₦${Number(q.amount_out).toLocaleString("en-NG")}</b></div>
       page(
         "Thank you",
         `<h1>Thank you</h1><p>Go back to Carepot and send the money from the pot with your passkey. You can close this page.</p>
-<script>try{window.opener&&window.opener.postMessage({sep24:"${esc(w.id)}"},"*")}catch(e){};setTimeout(function(){window.close()},1500)</script>`,
+<script>setTimeout(function(){window.close()},1500)</script>`,
       ),
     );
   });

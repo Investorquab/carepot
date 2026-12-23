@@ -32,6 +32,7 @@ import { pollOnce, registerPot, rpcChain } from "./indexer.js";
 import { planKeeper } from "./keeper.js";
 import { Receipts } from "./receipts.js";
 import { RecoveryBoard } from "./recovery.js";
+import { siteProof, siteVisitor } from "./site.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
 export function readConfig(env = process.env) {
@@ -70,6 +71,10 @@ export function readConfig(env = process.env) {
     cbnRates: env.CBN_RATES !== "0",
     allowedOrigins: list(env.ALLOWED_ORIGINS ?? "http://localhost:5173"),
     trustProxy: env.TRUST_PROXY === "1",
+    /** The Vercel project ("team/project") whose /api function may tell us a visitor's IP. */
+    trustedSite: env.TRUSTED_SITE ?? "",
+    /** Where the public reaches this server, e.g. https://carepot.vercel.app/api. Used in anchor links. */
+    publicUrl: (env.PUBLIC_URL ?? "").replace(/\/+$/, ""),
     pollMs: Number(env.POLL_MS ?? 5000),
     maxPots: Number(env.MAX_POTS ?? 50),
     seedPots: list(env.SEED_POTS),
@@ -189,13 +194,15 @@ export async function start(cfg: Config) {
   if (!cfg.channelsKey) throw new Error("CHANNELS_API_KEY is not set");
   const channels = new ChannelsClient({ baseUrl: cfg.channelsUrl, apiKey: cfg.channelsKey });
 
-  const ipOf = (c: Context) => {
+  const caller = (c: Context) => {
     if (cfg.trustProxy) {
       const fwd = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
       if (fwd) return fwd;
     }
     return getConnInfo(c).remote.address ?? "unknown";
   };
+  const visitor = siteVisitor(cfg.trustedSite ? siteProof(cfg.trustedSite) : null);
+  const ipOf = async (c: Context) => (await visitor(c)) ?? caller(c);
 
   const submit = async (func: string, auth: string[]) => {
     const r = await channels.submitSorobanTransaction({ func, auth });
@@ -346,6 +353,7 @@ export async function start(cfg: Config) {
     anchor: anchorAccount
       ? {
           account: anchorAccount,
+          ...(cfg.publicUrl ? { publicUrl: cfg.publicUrl } : {}),
           board: anchorBoard,
           limiter: new Limiter(20, 2000),
           potAsset: (pot) => {
@@ -389,6 +397,7 @@ export async function start(cfg: Config) {
     maxPots: cfg.maxPots,
     allowedOrigins: cfg.allowedOrigins,
     ipOf,
+    viaSite: async (c) => (await visitor(c)) !== null,
     now: Date.now,
     demo: demo ? { info: demo.info, act, limiter: new Limiter(6, 300) } : undefined,
   });

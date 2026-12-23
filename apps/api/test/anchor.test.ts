@@ -9,7 +9,7 @@ const ANCHOR = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const POT = "CB6R23IY23ZTHRYVEU6KGTWNZQWUWL6NCZQZCFUDDSRRJI3Y35VD7XSL";
 const mama = member("Mama");
 
-function setup() {
+function setup(publicUrl?: string) {
   let now = 1_000_000;
   const board = new AnchorBoard(new DatabaseSync(":memory:"));
   const app = new Hono();
@@ -17,6 +17,7 @@ function setup() {
     app,
     {
       account: ANCHOR,
+      ...(publicUrl ? { publicUrl } : {}),
       board,
       limiter: new Limiter(100, 1000),
       potAsset: (pot) => (pot === POT ? "USDC" : null),
@@ -51,6 +52,26 @@ describe("the pretend naira anchor (SEP-24)", () => {
     expect(toml).toContain(ANCHOR);
     const info = (await (await app.request("/sep24/info")).json()) as { withdraw: Record<string, unknown> };
     expect(Object.keys(info.withdraw)).toEqual(["USDC", "EURC"]);
+  });
+
+  it("names the site's address, not its own, when it is served through the site", async () => {
+    const { app } = setup("https://carepot.example/api");
+    const toml = await (await app.request("http://10.0.0.5:8787/.well-known/stellar.toml")).text();
+    expect(toml).toContain('TRANSFER_SERVER_SEP0024="https://carepot.example/api/sep24"');
+    const start = (await (
+      await app.request(
+        post("/sep24/transactions/withdraw/interactive", {
+          asset_code: "USDC",
+          account: mama,
+          pot: POT,
+          amount: "40",
+        }),
+      )
+    ).json()) as { url: string };
+    expect(start.url).toMatch(/^https:\/\/carepot\.example\/api\/sep24\/interactive\?/);
+    // The form posts back next to wherever it was served from.
+    const form = await (await app.request(start.url.replace("https://carepot.example/api", ""))).text();
+    expect(form).toContain('action="interactive"');
   });
 
   it("takes Mama through bank details to an amount and reference the pot must send", async () => {

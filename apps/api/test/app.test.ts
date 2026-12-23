@@ -165,6 +165,9 @@ describe("API", () => {
     expect(ok.headers.get("access-control-allow-origin")).toBe("https://carepot.example");
     const bad = await app.request("/health", { headers: { origin: "https://evil.example" } });
     expect(bad.headers.get("access-control-allow-origin")).toBeNull();
+    // The anchor is for any wallet, on any site (SEP-1, SEP-24).
+    const wallet = await app.request("/sep24/info", { headers: { origin: "https://wallet.example" } });
+    expect(wallet.headers.get("access-control-allow-origin")).toBe("*");
   });
 });
 
