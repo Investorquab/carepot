@@ -1,3 +1,5 @@
+import { english, type Say } from "./i18n";
+
 /** The largest i128: a trusted payee's limit that means "no cap". */
 export const NO_CAP = 170141183460469231731687303715884105727n;
 
@@ -21,9 +23,12 @@ export const WAITS = [0, 3_600, 6 * 3_600, 24 * 3_600];
 export const DEMO_WAITS = [0, 600, 3_600, 6 * 3_600, 24 * 3_600];
 
 /** "10 minutes", "6 hours", "1 day". */
-export function waitText(secs: number): string {
-  if (secs % 86_400 === 0) return secs === 86_400 ? "1 day" : `${secs / 86_400} days`;
-  if (secs % 3_600 === 0) return secs === 3_600 ? "1 hour" : `${secs / 3_600} hours`;
-  const m = Math.round(secs / 60);
-  return m === 1 ? "1 minute" : `${m} minutes`;
+export function waitText(secs: number, t: Say = english): string {
+  const [n, unit] =
+    secs % 86_400 === 0
+      ? ([secs / 86_400, "day"] as const)
+      : secs % 3_600 === 0
+        ? ([secs / 3_600, "hour"] as const)
+        : ([Math.round(secs / 60), "minute"] as const);
+  return n === 1 ? t(unit) : t(`${unit}s`, { n: String(n) });
 }

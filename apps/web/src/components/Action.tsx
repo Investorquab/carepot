@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { txLink } from "../lib/config";
 import { plainError } from "../lib/errors";
+import { english, type Say } from "../lib/i18n";
 import { useSession } from "../lib/session";
 import { Sheet } from "./Sheet";
 
@@ -24,7 +25,7 @@ type State =
  * the passkey prompt, sending, then the result with its Stellar link,
  * or a plain error. Nothing is sent when the person cancels the passkey.
  */
-export function useAction(onDone?: () => void) {
+export function useAction(onDone?: () => void, t: Say = english) {
   const [state, setState] = useState<State>({ step: "idle" });
   const { demoAs } = useSession();
   const run = async (title: string, fn: () => Promise<Outcome>) => {
@@ -52,7 +53,7 @@ export function useAction(onDone?: () => void) {
               <p className="muted">
                 {demoAs
                   ? "Sending it to Stellar testnet. In the demo the server signs for the person you chose; in a real pot this is their passkey."
-                  : "Confirm with your fingerprint, face or phone PIN when your phone asks. Fees are covered."}
+                  : t("confirm")}
               </p>
             </>
           )}
@@ -62,7 +63,7 @@ export function useAction(onDone?: () => void) {
               {state.detail && <p className={`note ${state.tone === "held" ? "" : "ok"}`}>{state.detail}</p>}
               <p>
                 <a href={txLink(state.hash)} target="_blank" rel="noreferrer">
-                  See it on Stellar
+                  {t("see_stellar")}
                 </a>
               </p>
               {state.link && (
@@ -74,14 +75,14 @@ export function useAction(onDone?: () => void) {
           )}
           {state.step === "error" && (
             <>
-              <h2 id="sheet-title">Not sent</h2>
+              <h2 id="sheet-title">{t("not_sent")}</h2>
               <p className="note error">{state.message}</p>
             </>
           )}
         </div>
         {!busy && (
           <button type="button" className="btn block" onClick={close}>
-            {state.step === "done" ? "Done" : "Close"}
+            {t(state.step === "done" ? "done" : "close")}
           </button>
         )}
       </Sheet>

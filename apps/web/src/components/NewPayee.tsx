@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { bankAccount, banks } from "../lib/anchor";
 import { plainError } from "../lib/errors";
+import { english, type Say } from "../lib/i18n";
 import { short } from "../lib/payees";
 
 export interface NewPayee {
@@ -23,11 +24,14 @@ export function NewPayeeFields({
   value,
   onChange,
   bankOnly = false,
+  t = english,
 }: {
   value: NewPayee;
   onChange: (v: NewPayee) => void;
   /** The demo pays only its own payees and the test bank. */
   bankOnly?: boolean;
+  /** The parent's screens say it in the parent's language. */
+  t?: Say;
 }) {
   const id = useId();
   const [how, setHow] = useState<"bank" | "stellar">(value.addr && !bankOnly ? "stellar" : "bank");
@@ -52,7 +56,7 @@ export function NewPayeeFields({
   return (
     <div className="stack">
       <label className="field">
-        <span>Their name</span>
+        <span>{t("np_name")}</span>
         <input
           className="input"
           value={value.name}
@@ -65,10 +69,10 @@ export function NewPayeeFields({
       {!bankOnly && (
         <fieldset className="chips">
           <legend className="small muted" style={{ marginBottom: 8 }}>
-            Where they are paid
+            {t("np_paid_at")}
           </legend>
           <button type="button" className="chip" aria-pressed={how === "bank"} onClick={() => setHow("bank")}>
-            Bank account
+            {t("np_account")}
           </button>
           <button
             type="button"
@@ -76,7 +80,7 @@ export function NewPayeeFields({
             aria-pressed={how === "stellar"}
             onClick={() => setHow("stellar")}
           >
-            Stellar address
+            {t("np_stellar")}
           </button>
         </fieldset>
       )}
@@ -84,9 +88,9 @@ export function NewPayeeFields({
         <>
           <div className="pair">
             <label className="field">
-              <span>Bank</span>
+              <span>{t("np_bank")}</span>
               <select className="input" value={bank} onChange={(e) => setBank(e.target.value)}>
-                <option value="">Choose a bank</option>
+                <option value="">{t("np_choose_bank")}</option>
                 {(list.data ?? []).map((b) => (
                   <option key={b} value={b}>
                     {b}
@@ -95,36 +99,30 @@ export function NewPayeeFields({
               </select>
             </label>
             <label className="field">
-              <span>Account number</span>
+              <span>{t("np_number")}</span>
               <input
                 className="input num"
                 inputMode="numeric"
                 value={number}
                 maxLength={10}
                 onChange={(e) => setNumber(e.target.value.replace(/\D/g, ""))}
-                placeholder="10 digits"
+                placeholder={t("np_digits")}
                 autoComplete="off"
                 aria-describedby={`${id}-bank`}
               />
             </label>
           </div>
           <p id={`${id}-bank`} className="small muted" aria-live="polite">
-            {account.error || list.error ? (
-              plainError(account.error ?? list.error)
-            ) : addr ? (
-              <>
-                <b>{account.data?.label}</b> has its own address on Stellar now, so the family can trust it by
-                name. This is a test bank: the pot really pays it on testnet, but no naira reaches any
-                account.
-              </>
-            ) : (
-              "They need no wallet and no app. The full number isn't kept: only the bank and the last four digits."
-            )}
+            {account.error || list.error
+              ? plainError(account.error ?? list.error)
+              : addr
+                ? t("np_ready", { where })
+                : t("np_hint")}
           </p>
         </>
       ) : (
         <label className="field">
-          <span>Their Stellar address</span>
+          <span>{t("np_stellar")}</span>
           <input
             className="input"
             value={address}
@@ -133,7 +131,7 @@ export function NewPayeeFields({
             autoComplete="off"
             spellCheck={false}
           />
-          {address && !addr && <p className="note error">That doesn't look like a Stellar address.</p>}
+          {address && !addr && <p className="note error">{t("np_bad_address")}</p>}
         </label>
       )}
     </div>

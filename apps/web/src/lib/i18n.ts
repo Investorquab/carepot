@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Labels on the parent's screens (home and Pay) in English, Nigerian Pidgin and
- * Yoruba, plus a bigger-text switch. Both are kept on this device only.
+ * What the parent's screens say (home, Pay and Emergency) in English, Nigerian
+ * Pidgin and Yoruba, plus a bigger-text switch. Both are kept on this device only.
  * The Pidgin and Yoruba were written by the Carepot team and still need a
  * native speaker's review.
  */
@@ -13,7 +13,8 @@ export const LANGS: { id: Lang; label: string }[] = [
   { id: "yo", label: "Yorùbá" },
 ];
 
-const S = {
+/** Each in English, Pidgin and Yoruba. */
+export const WORDS = {
   hello_spend: [
     "Hello {name}. You can spend today:",
     "{name}, how far. Wetin you fit spend today:",
@@ -139,6 +140,116 @@ const S = {
     "E go touch the emergency money.",
     "Yóò fọwọ́ kan owó pàjáwìrì.",
   ],
+  note_eg: ["e.g. blood pressure drugs", "e.g. BP medicine", "bí àpẹẹrẹ: oògùn ẹ̀jẹ̀ ríru"],
+  leaves_pot: [
+    "{amount} in {code} leaves the pot",
+    "{amount} for {code} go comot from the pot",
+    "{amount} ní {code} yóò kúrò nínú owó ẹbí",
+  ],
+  receipt_why: [
+    "Its fingerprint is saved with the payment, so it can't be swapped later. On this testnet demo, anyone with the pot's link can see it.",
+    "We dey save the mark of the picture with the payment, so nobody fit change am later. For this test version, anybody wey get the pot link fit see am.",
+    "A ó fi àmì àwòrán náà pamọ́ pẹ̀lú owó tí ẹ san, kí ẹnikẹ́ni má baà pààrọ̀ rẹ̀. Nínú ìdánwò yìí, ẹnikẹ́ni tó bá ní ìlínkì náà lè rí i.",
+  ],
+
+  // An emergency
+  em_title: ["Emergency", "Emergency", "Pàjáwìrì"],
+  em_why: [
+    "For a hospital bill that can't wait. It may use the emergency reserve, and everyone sees it on the ledger.",
+    "For hospital bill wey no fit wait. E fit use the emergency money, and everybody go see am for the account book.",
+    "Fún owó ilé ìwòsàn tí kò lè dúró. Ó lè lo owó pàjáwìrì, gbogbo ẹbí yóò sì rí i nínú ìwé ìṣirò.",
+  ],
+  em_who: ["Who needs paying", "Who we go pay", "Ta ni a máa san fún"],
+  em_other: ["Another hospital", "Another hospital", "Ilé ìwòsàn mìíràn"],
+  em_what: ["What happened", "Wetin happen", "Kí ló ṣẹlẹ̀"],
+  em_what_eg: [
+    "e.g. Admission deposit, high blood pressure",
+    "e.g. Admission deposit, high BP",
+    "bí àpẹẹrẹ: owó ìgbàwọlé, ẹ̀jẹ̀ ríru",
+  ],
+  em_pot_has: ["The pot has {amount}.", "Na {amount} dey the pot.", "{amount} ló wà nínú owó ẹbí."],
+  em_one_yes: [
+    "One yes from {names} pays it at once.",
+    "If {names} say yes, e go pay sharp sharp.",
+    "Bí {names} bá gbà á, yóò san lẹ́sẹ̀kẹsẹ̀.",
+  ],
+  em_n_yes: [
+    "It needs {n} approvals from {names}, because it's more than one yes may send this month.",
+    "{n} people must say yes ({names}), because e pass wetin one yes fit send this month.",
+    "Ẹni {n} gbọ́dọ̀ gbà á ({names}), nítorí ó ju ohun tí ẹnìkan ṣoṣo lè fọwọ́ sí lóṣù yìí lọ.",
+  ],
+  em_none_ring: [
+    "Nobody's phone rings for this pot yet, so call them now.",
+    "Nobody phone dey ring for this pot yet, so call dem now.",
+    "Kò sí fóònù tí yóò dún fún ẹnikẹ́ni síbẹ̀, nítorí náà ẹ pè wọ́n nísinsìnyí.",
+  ],
+  em_silent: [
+    "No phone rings for {names}, so call them.",
+    "Phone no go ring for {names}, so call dem.",
+    "Fóònù {names} kò ní dún, nítorí náà ẹ pè wọ́n.",
+  ],
+  em_unanswered: [
+    "If nobody answers within {time}, anyone in the family can send it from the reserve. Until then, anyone can still say no.",
+    "If nobody answer inside {time}, anybody for the family fit send am from the emergency money. Before then, anybody still fit say no.",
+    "Bí kò bá sí ẹni tó dáhùn láàárín {time}, ẹnikẹ́ni nínú ẹbí lè fi ránṣẹ́ láti inú owó pàjáwìrì. Títí di ìgbà náà, ẹnikẹ́ni ṣì lè kọ̀.",
+  ],
+  em_untrusted: [
+    "The family hasn't trusted them, so it always waits for an answer.",
+    "Family never vote say dem trust am, so e must wait for answer.",
+    "Ẹbí kò tíì fọkàn tán wọn, nítorí náà yóò dúró de ìdáhùn.",
+  ],
+  em_ask: [
+    "Ask the family for {amount} now",
+    "Ask family for {amount} now now",
+    "Béèrè {amount} lọ́wọ́ ẹbí nísinsìnyí",
+  ],
+  em_ask_first: ["Ask the family now", "Ask family now now", "Béèrè lọ́wọ́ ẹbí nísinsìnyí"],
+  em_sent: ["It's on the family's screens", "E don show for the family phone", "Ó ti dé orí fóònù ẹbí"],
+  minute: ["1 minute", "1 minute", "ìṣẹ́jú kan"],
+  minutes: ["{n} minutes", "{n} minutes", "ìṣẹ́jú {n}"],
+  hour: ["1 hour", "1 hour", "wákàtí kan"],
+  hours: ["{n} hours", "{n} hours", "wákàtí {n}"],
+  day: ["1 day", "1 day", "ọjọ́ kan"],
+  days: ["{n} days", "{n} days", "ọjọ́ {n}"],
+
+  // The sheet that sends something and says how it went
+  paying: ["Paying", "We dey pay am", "À ń san án"],
+  raising: ["Raising the emergency", "We dey tell the family", "À ń sọ fún ẹbí"],
+  confirm: [
+    "Confirm with your fingerprint, face or phone PIN when your phone asks. Fees are covered.",
+    "When your phone ask, confirm with your finger, your face or your phone PIN. You no go pay any charge.",
+    "Nígbà tí fóònù bá béèrè, ẹ fi ìka, ojú tàbí PIN fóònù yín jẹ́rìí. Ẹ kò ní san owó kankan fún èyí.",
+  ],
+  see_stellar: ["See it on Stellar", "See am for Stellar", "Wò ó lórí Stellar"],
+  not_sent: ["Not sent", "E no go", "Kò lọ"],
+  done: ["Done", "Okay", "Ó dára"],
+  close: ["Close", "Close am", "Pa á dé"],
+
+  // Someone the pot hasn't paid before
+  np_name: ["Their name", "Their name", "Orúkọ wọn"],
+  np_paid_at: ["Where they are paid", "Where dem go collect am", "Ibi tí a ó ti san fún wọn"],
+  np_account: ["Bank account", "Bank account", "Àkáǹtì báńkì"],
+  np_stellar: ["Stellar address", "Stellar address", "Àdírẹ́sì Stellar"],
+  np_bank: ["Bank", "Bank", "Báńkì"],
+  np_choose_bank: ["Choose a bank", "Pick the bank", "Yan báńkì"],
+  np_number: ["Account number", "Account number", "Nọ́ńbà àkáǹtì"],
+  np_digits: ["10 digits", "10 numbers", "nọ́ńbà mẹ́wàá"],
+  np_hint: [
+    "They need no wallet and no app. The full number isn't kept: only the bank and the last four digits.",
+    "Dem no need wallet or app. We no dey keep the full number, only the bank and the last four numbers.",
+    "Wọn kò nílò wọ́lẹ́ẹ̀tì tàbí áàpù. A kì í tọ́jú gbogbo nọ́ńbà náà, àfi báńkì àti nọ́ńbà mẹ́rin tó kẹ́yìn.",
+  ],
+  np_ready: [
+    "{where} has its own address on Stellar now, so the family can trust it by name. This is a test bank: the pot really pays it on testnet, but no naira reaches any account.",
+    "{where} don get im own address for Stellar, so the family fit trust am by name. Na test bank be this: the pot go really pay am for testnet, but no naira go enter any account.",
+    "{where} ti ní àdírẹ́sì tirẹ̀ lórí Stellar, kí ẹbí lè gbẹ́kẹ̀ lé e. Báńkì ìdánwò ni èyí: owó náà yóò lọ lórí testnet, ṣùgbọ́n náírà kankan kò ní wọ àkáǹtì kankan.",
+  ],
+  np_bad_address: [
+    "That doesn't look like a Stellar address.",
+    "That one no resemble Stellar address.",
+    "Èyí kò jọ àdírẹ́sì Stellar.",
+  ],
+
   cat_medicine: ["Medicine", "Medicine", "Oògùn"],
   cat_hospital: ["Hospital", "Hospital", "Ilé ìwòsàn"],
   cat_food: ["Food", "Food", "Oúnjẹ"],
@@ -147,7 +258,7 @@ const S = {
   cat_transport: ["Transport", "Transport", "Ọkọ̀"],
   cat_other: ["Other", "Other thing", "Òmíràn"],
 } as const;
-export type Key = keyof typeof S;
+export type Key = keyof typeof WORDS;
 const IDX: Record<Lang, 0 | 1 | 2> = { en: 0, pcm: 1, yo: 2 };
 
 const KEY_LANG = "carepot.lang";
@@ -187,11 +298,16 @@ export function setBig(big: boolean) {
 }
 
 export function translate(lang: Lang, key: Key, vars: Record<string, string> = {}): string {
-  const entry = (S as Record<string, readonly string[]>)[key];
+  const entry = (WORDS as Record<string, readonly string[]>)[key];
   if (!entry) return "";
   const s = entry[IDX[lang]] ?? "";
   return s.replace(/\{(\w+)\}/g, (_, v: string) => vars[v] ?? "");
 }
+
+/** Says something by its key. */
+export type Say = (key: Key, vars?: Record<string, string>) => string;
+/** For the screens that come in English only. */
+export const english: Say = (key, vars) => translate("en", key, vars);
 
 export function useI18n() {
   const s = useSyncExternalStore(

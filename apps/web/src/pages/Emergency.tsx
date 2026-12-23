@@ -3,12 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
+import { DisplayPrefs } from "../components/DisplayPrefs";
 import { NewPayeeFields, NOBODY } from "../components/NewPayee";
 import { PayeeTiles } from "../components/PayeeTiles";
 import { Problem, Shell, Waiting } from "../components/Shell";
 import { type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { deciders, orList, reach, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
+import { useI18n } from "../lib/i18n";
 import { displayAmount, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
 import { payeeChoices, payeeOf } from "../lib/payees";
 import { waitText } from "../lib/rules";
@@ -47,6 +49,7 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
   const { demo } = useSession();
   const inDemo = demo?.pot === id;
   const refresh = useRefresh(id);
+  const { t, lang } = useI18n();
   const currency = usableCurrency(me.city, r);
   const params = new URLSearchParams(useSearch());
   const [to, setTo] = useState(params.get("to") ?? "");
@@ -58,7 +61,7 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
   const { run, sheet, busy } = useAction(() => {
     refresh();
     setDone(true);
-  });
+  }, t);
 
   const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 10);
   const asking = adding || choices.length === 0;
@@ -97,26 +100,23 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
   });
   const selfPays = wait > 0 && payee.trusted && left.data !== undefined && units <= left.data;
   const shown = show(units, currency, r);
+  const names = orList(others, t("or"));
   const answer =
-    n === null
-      ? ""
-      : n === 1
-        ? `One yes from ${orList(others)} pays it at once.`
-        : `It needs ${n} approvals from ${orList(others)}, because it's more than one yes may send this month.`;
+    n === null ? "" : n === 1 ? t("em_one_yes", { names }) : t("em_n_yes", { n: String(n), names });
   const { rung, silent } = reach(p, me.addr, target);
   const told = !rung
-    ? "Nobody's phone rings for this pot yet, so call them now."
-    : `Ringing now: ${rung}.${silent ? ` No phone rings for ${silent}, so call them.` : ""}`;
+    ? t("em_none_ring")
+    : `${t("ringing_now", { names: rung })}${silent ? ` ${t("em_silent", { names: silent })}` : ""}`;
   const unanswered = selfPays
-    ? `If nobody answers within ${waitText(wait)}, anyone in the family can send it from the reserve. Until then, anyone can still say no.`
+    ? t("em_unanswered", { time: waitText(wait, t) })
     : wait > 0 && !payee.trusted
-      ? "The family hasn't trusted them, so it always waits for an answer."
+      ? t("em_untrusted")
       : "";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    run("Raising the emergency", async () => {
+    run(t("raising"), async () => {
       const res = await send(
         (c) => c.emergency({ requester: me.addr, to: target, amount: units, note }),
         id,
@@ -128,12 +128,12 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
         },
       );
       return {
-        title: "It's on the family's screens",
+        title: t("em_sent"),
         detail: `${answer} ${unanswered} ${told}`.trim(),
         hash: res.hash,
         tone: "held",
         link: {
-          label: "Tell them on WhatsApp",
+          label: t("tell_whatsapp"),
           href: whatsappLink(
             billRequest({
               pot: p,
@@ -152,21 +152,23 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
 
   return (
     <Shell potId={id} potName={p.name}>
-      <form className={`narrow stack-lg ${me.role === ROLE.Parent ? "parent" : ""}`} onSubmit={submit}>
+      <form
+        className={`narrow stack-lg ${me.role === ROLE.Parent ? "parent" : ""}`}
+        onSubmit={submit}
+        lang={lang}
+      >
+        {(me.role === ROLE.Parent || lang !== "en") && <DisplayPrefs />}
         <div className="stack">
-          <h1>Emergency</h1>
-          <p className="muted">
-            For a hospital bill that can't wait. It may use the emergency reserve, and everyone sees it on the
-            ledger.
-          </p>
+          <h1>{t("em_title")}</h1>
+          <p className="muted">{t("em_why")}</p>
         </div>
 
         <fieldset className="stack">
           <legend>
-            <h2>Who needs paying</h2>
+            <h2>{t("em_who")}</h2>
           </legend>
           {asking ? (
-            <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} />
+            <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} t={t} />
           ) : (
             <PayeeTiles
               pot={p}
@@ -178,13 +180,13 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
           )}
           {choices.length > 0 && (
             <button type="button" className="btn quiet" onClick={() => setAdding(!adding)}>
-              {asking ? "Choose someone you know" : "Another hospital"}
+              {asking ? t("choose_known") : t("em_other")}
             </button>
           )}
         </fieldset>
 
         <label className="field">
-          <span>How much</span>
+          <span>{t("how_much")}</span>
           <div className="amount-input">
             <b>{CURRENCY[currency].symbol}</b>
             <input
@@ -195,18 +197,18 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
             />
           </div>
           <span className="small muted num" style={{ fontWeight: 400 }}>
-            {units > balance ? `The pot has ${show(balance, currency, r)}.` : " "}
+            {units > balance ? t("em_pot_has", { amount: show(balance, currency, r) }) : " "}
           </span>
         </label>
 
         <label className="field">
-          <span>What happened</span>
+          <span>{t("em_what")}</span>
           <input
             className="input"
             value={what}
             maxLength={95}
             onChange={(e) => setWhat(e.target.value)}
-            placeholder="e.g. Admission deposit, high blood pressure"
+            placeholder={t("em_what_eg")}
           />
         </label>
 
@@ -218,11 +220,11 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
           )}
         </div>
         <button type="submit" className="btn urgent big block" disabled={!ready}>
-          {units > 0n ? `Ask the family for ${shown} now` : "Ask the family now"}
+          {units > 0n ? t("em_ask", { amount: shown }) : t("em_ask_first")}
         </button>
         {done && (
           <Link href={`/pot/${id}`} className="btn secondary block">
-            Back to the pot
+            {t("back")}
           </Link>
         )}
         {sheet}

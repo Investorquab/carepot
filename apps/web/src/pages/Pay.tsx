@@ -74,7 +74,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
   const { run, sheet, busy } = useAction(() => {
     refresh();
     setDone(true);
-  });
+  }, t);
   const left = useQuery({ queryKey: ["allowance", id, me.addr], queryFn: () => allowance(id, me.addr) });
 
   const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 12);
@@ -107,7 +107,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    run("Paying", async () => {
+    run(t("paying"), async () => {
       const receipt = photo ? await uploadReceipt(id, photo) : undefined;
       const res = await send(
         (c) =>
@@ -172,7 +172,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
         onSubmit={submit}
         lang={lang}
       >
-        {me.role === ROLE.Parent && <DisplayPrefs />}
+        {(me.role === ROLE.Parent || lang !== "en") && <DisplayPrefs />}
         <div className="stack">
           <h1>{t("pay_someone")}</h1>
           {left.data && (
@@ -195,7 +195,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           )}
           {asking && (
             <>
-              <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} />
+              <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} t={t} />
               <p className="small muted">{t("new_payee_waits")}</p>
             </>
           )}
@@ -220,7 +220,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           </div>
           <span id="usdc-eq" className="small muted num" style={{ fontWeight: 400 }}>
             {units > 0n && currency !== potCurrency()
-              ? `${show(units, potCurrency(), r)} in ${potCode()} leaves the pot`
+              ? t("leaves_pot", { amount: show(units, potCurrency(), r), code: potCode() })
               : " "}
           </span>
         </label>
@@ -249,7 +249,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
               value={what}
               maxLength={90}
               onChange={(e) => setWhat(e.target.value)}
-              placeholder="e.g. blood pressure drugs"
+              placeholder={t("note_eg")}
             />
           </label>
         </fieldset>
@@ -286,8 +286,7 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           )}
           {photoError && <p className="note error">{photoError}</p>}
           <span className="small muted" style={{ fontWeight: 400 }}>
-            Its fingerprint is saved with the payment, so it can't be swapped later. On this testnet demo,
-            anyone with the pot's link can see it.
+            {t("receipt_why")}
           </span>
         </div>
 
