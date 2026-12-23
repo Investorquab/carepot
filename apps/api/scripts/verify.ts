@@ -16,13 +16,17 @@ import { readReleases, wasmPath } from "../src/releases.js";
 
 const API = (process.env.CAREPOT_API ?? "https://carepot.vercel.app/api").replace(/\/+$/, "");
 const failures: string[] = [];
-const steps: { what: string; hash: string }[] = [];
+/** What was done, and the network fee it cost, in XLM. */
+const steps: { what: string; hash: string; fee?: number }[] = [];
 const say = (s = "") => console.log(s);
 const check = (what: string, ok: boolean, detail = "") => {
   say(`  ${ok ? "ok  " : "FAIL"}  ${what}${detail ? `\n        ${detail}` : ""}`);
   if (!ok) failures.push(what);
 };
-const link = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+const link = (hash: string) => {
+  const fee = steps.find((s) => s.hash === hash)?.fee;
+  return `https://stellar.expert/explorer/testnet/tx/${hash}${fee ? `\n        fee ${fee.toFixed(4)} XLM` : ""}`;
+};
 const U = (n: number) => BigInt(n) * 10_000_000n;
 
 async function ask<T>(path: string, body?: unknown): Promise<{ status: number; body: T }> {
@@ -161,7 +165,11 @@ async function act(what: string, body: Record<string, unknown>, then: () => Prom
 async function settled(hash: string) {
   for (let i = 0; i < 30; i++) {
     const t = await retry(() => server.getTransaction(hash));
-    if (t.status === "SUCCESS") return;
+    if (t.status === "SUCCESS") {
+      const step = steps.find((s) => s.hash === hash);
+      if (step) step.fee = Number(t.resultXdr.feeCharged) / 1e7;
+      return;
+    }
     if (t.status === "FAILED") throw new Error(`the network undid ${hash}`);
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -281,10 +289,11 @@ for (const name of ["Oja Pharmacy", "Estate power vendor", "Ring Road Clinic"]) 
   );
 }
 
+const fees = steps.reduce((sum, s) => sum + (s.fee ?? 0), 0);
 say(
   failures.length
     ? `\nFAILED: ${failures.join("; ")}`
-    : `\nAll good. ${steps.length} transactions, all on testnet for anyone to check.`,
+    : `\nAll good. ${steps.length} transactions, all on testnet for anyone to check. Their network fees came to ${fees.toFixed(4)} XLM.`,
 );
 const evidence = fileURLToPath(new URL("../../../private/evidence/", import.meta.url));
 if (existsSync(evidence))
