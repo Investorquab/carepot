@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createApp, type Deps } from "../src/app.js";
+import { BankDesk } from "../src/bank.js";
 import { Store } from "../src/db.js";
 import { activityFromEvent } from "../src/decode.js";
 import { Limiter } from "../src/forwarder.js";
@@ -123,6 +124,22 @@ describe("API", () => {
     expect((await app.request(post("/pots", { id: fourth }))).status).toBe(503); // limit of 3
   });
 
+  it("doesn't count the demo's families against the limit", async () => {
+    const { app, store } = setup();
+    for (let i = 0; i < 10; i++) store.addPot({ ...potInfo, id: `CDEMO${i}` }, 1, true);
+    const good = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+    expect((await app.request(post("/pots", { id: good }))).status).toBe(201);
+  });
+
+  it("brings a pot up to date before it answers", async () => {
+    const looked: string[] = [];
+    const { app } = setup({ look: async (id) => void looked.push(id) });
+    await app.request(`/pots/${potInfo.id}`);
+    await app.request(`/pots/${potInfo.id}/ledger`);
+    await app.request("/pots/CUNKNOWN");
+    expect(looked).toEqual([potInfo.id, potInfo.id]);
+  });
+
   it("forwards a checked request and counts it", async () => {
     const { app, store, submitted } = setup();
     const res = await app.request(post("/relay", relay.relayed[1]));
@@ -168,6 +185,34 @@ describe("API", () => {
     // The anchor is for any wallet, on any site (SEP-1, SEP-24).
     const wallet = await app.request("/sep24/info", { headers: { origin: "https://wallet.example" } });
     expect(wallet.headers.get("access-control-allow-origin")).toBe("*");
+  });
+});
+
+describe("bank accounts among a pot's payees", () => {
+  it("says which payees are bank accounts, and what the bank sent on", async () => {
+    const store = new Store();
+    const desk = new BankDesk(store.db, member("Tunde"), Buffer.alloc(32, 1));
+    const bank = desk.addressFor("Opay", "0000001164");
+    const { app } = setup({
+      store,
+      bank: {
+        desk,
+        limiter: new Limiter(10, 10),
+        potAsset: () => "USDC",
+        isDepositId: () => false,
+        perUsd: async () => null,
+        send: async () => ({ hash: "" }),
+        now: Date.now,
+      },
+    });
+    store.addPot({ ...potInfo, payees: [{ addr: bank, name: "Bodija market stall", limit: "0" }] }, 1);
+    const p = await (await app.request(`/pots/${potInfo.id}`)).json();
+    expect(p.banks).toEqual({ [bank]: { label: "Opay ••1164", name: null } });
+    expect(await (await app.request(`/pots/${potInfo.id}/payouts`)).json()).toEqual([]);
+    expect((await app.request("/pots/CUNKNOWN/payouts")).status).toBe(404);
+    // Wallets on any site may ask the bank; it is part of the anchor.
+    const info = await app.request("/sep6/info", { headers: { origin: "https://wallet.example" } });
+    expect(info.headers.get("access-control-allow-origin")).toBe("*");
   });
 });
 

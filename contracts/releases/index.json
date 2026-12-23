@@ -1,0 +1,25 @@
+{
+  "pot": [
+    {
+      "version": "v0.4.0",
+      "wasm": "5039a884870c0b429c750af66a3b5e618147ffddaa9beec6780da2c794d93fd8",
+      "file": "carepot_pot-v0.4.0.wasm"
+    },
+    {
+      "version": "v0.3.0",
+      "wasm": "69b29dc6bb5dab37598a5cdcbcb45c23929c106a1403cc0f223c63fea360e501",
+      "page": "https://github.com/Investorquab/carepot/releases/tag/v0.3.0"
+    },
+    {
+      "version": "v0.2.0",
+      "wasm": "0bad37db7cd79bc701712b73872b56dbb42a07b9bf7ace468f7c49129519862f",
+      "page": "https://github.com/Investorquab/carepot/releases/tag/v0.2.0"
+    },
+    {
+      "version": "v0.1.0",
+      "wasm": "2cba05db62ab73ce4cc999ae0c086c59661e8c849e4a78b2f31d3b311a1a9864",
+      "page": "https://github.com/Investorquab/carepot/releases/tag/v0.1.0"
+    }
+  ],
+  "example": null
+}

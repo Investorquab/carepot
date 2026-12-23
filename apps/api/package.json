@@ -6,12 +6,12 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "dev": "NODE_USE_ENV_PROXY=1 tsx watch src/server.ts",
+    "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
-    "record:pot": "NODE_USE_ENV_PROXY=1 tsx scripts/record-pot-events.ts",
-    "live:pot": "NODE_USE_ENV_PROXY=1 tsx scripts/live-pot-e2e.ts",
-    "seed:demo": "NODE_USE_ENV_PROXY=1 tsx scripts/seed-demo.ts",
-    "live:demo": "NODE_USE_ENV_PROXY=1 tsx scripts/live-demo.ts"
+    "record:pot": "tsx scripts/record-pot-events.ts",
+    "live:pot": "tsx scripts/live-pot-e2e.ts",
+    "release:upload": "tsx scripts/upload-release.ts",
+    "verify": "tsx scripts/verify.ts"
   },
   "dependencies": {
     "@carepot/core": "workspace:*",

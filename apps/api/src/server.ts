@@ -1,70 +1,69 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toUnits } from "@carepot/core";
-import { type Change, Client } from "@carepot/pot-client";
+import { type RawEvent, toUnits } from "@carepot/core";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
-import { contract, Keypair, nativeToScVal, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, Operation, type rpc } from "@stellar/stellar-sdk";
 import type { Context } from "hono";
+import { once, open, ownKeys, topUp } from "./accounts.js";
 import { AnchorBoard, settle } from "./anchor.js";
-import { type BillView, createApp, type ProposalView } from "./app.js";
-import {
-  classic,
-  EURC,
-  EURC_SAC,
-  friendbot,
-  getUsdc,
-  horizon,
-  server,
-  TESTNET,
-  USDC,
-  USDC_SAC,
-  waitFor,
-} from "./chain.js";
+import { createApp } from "./app.js";
+import { BankDesk } from "./bank.js";
+import { EURC, EURC_SAC, server, TESTNET, USDC, USDC_SAC } from "./chain.js";
 import { Store } from "./db.js";
-import { type DemoCall, type LoadedDemo, loadDemo, signDemoCall } from "./demo.js";
-import { constructorArgs, type Draft, DraftBoard } from "./drafts.js";
+import { type DemoCall, type DemoInfo, signDemoCall } from "./demo.js";
+import { constructorArgs, DraftBoard } from "./drafts.js";
+import { CAST, type Cast, Families, GIFTS, makeFamily, SHOPS, type Shop, TAXI, WHO } from "./families.js";
 import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, REFLECTOR_CEX_TESTNET, reflectorReader } from "./fx.js";
-import { pollOnce, registerPot, rpcChain } from "./indexer.js";
-import { planKeeper } from "./keeper.js";
+import { registerPot, rpcChain, Watcher } from "./indexer.js";
+import { Payers } from "./payers.js";
+import { createPot, putCode, readBills, readProposals, shared } from "./pots.js";
 import { Receipts } from "./receipts.js";
 import { RecoveryBoard } from "./recovery.js";
+import { readReleases, wasmPath } from "./releases.js";
 import { siteProof, siteVisitor } from "./site.js";
+import { submitter } from "./submit.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
-export function readConfig(env = process.env) {
+export function readConfig(from: Record<string, string | undefined> = process.env) {
+  // A setting left empty in the .env file is a setting left out.
+  const env = Object.fromEntries(Object.entries(from).filter(([, v]) => v)) as Record<
+    string,
+    string | undefined
+  >;
   const list = (v: string | undefined) =>
     (v ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+  const { pot: releases, example } = readReleases();
   return {
     port: Number(env.PORT ?? 8787),
     dbPath: env.DB_PATH ?? "data/carepot.sqlite",
     channelsUrl: env.CHANNELS_URL ?? "https://channels.openzeppelin.com/testnet",
+    /** Empty: the server pays the network fees itself, from accounts Friendbot funds. */
     channelsKey: env.CHANNELS_API_KEY ?? "",
     accountWasmHash:
       env.ACCOUNT_WASM_HASH ?? "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
-    potWasmHashes: list(env.POT_WASM_HASHES),
-    /**
-     * The pot code new family pots are made from (already uploaded to the network).
-     * Defaults to the first of POT_WASM_HASHES. Empty: families can't start pots here.
-     */
-    potDeployHash: env.POT_DEPLOY_HASH ?? list(env.POT_WASM_HASHES)[0] ?? "",
+    /** Pot code this server accepts: every release in contracts/releases, and any more listed here. */
+    potWasmHashes: [...new Set([...releases.map((r) => r.wasm), ...list(env.POT_WASM_HASHES)])],
+    /** The pot code new family pots are made from: the newest release. */
+    potDeployHash: env.POT_DEPLOY_HASH ?? releases[0]?.wasm ?? "",
     /** Testnet only: let siblings in a USDC pot get test USDC from the app (TEST_MONEY=0 turns it off). */
     testMoney: env.TEST_MONEY !== "0",
-    /** The pretend naira anchor (SEP-24) for testnet cash-outs (ANCHOR=0 turns it off). */
+    /** The test naira anchor: bank payees, bank pay-ins and cash-outs (ANCHOR=0 turns it off, and the demo with it). */
     anchor: env.ANCHOR !== "0",
     /** "hash=release page" pairs for pot code built by the release workflow. */
-    verifiedBuilds: Object.fromEntries(
-      list(env.VERIFIED_BUILDS).flatMap((p) => {
+    verifiedBuilds: Object.fromEntries([
+      ...releases.flatMap((r) => (r.page ? [[r.wasm, r.page]] : [])),
+      ...list(env.VERIFIED_BUILDS).flatMap((p) => {
         const i = p.indexOf("=");
         return i > 0 ? [[p.slice(0, i), p.slice(i + 1)]] : [];
       }),
-    ),
+    ]) as Record<string, string>,
     webauthnVerifier: env.WEBAUTHN_VERIFIER ?? "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
     ngnPerUsd: env.NGN_PER_USD ? Number(env.NGN_PER_USD) : null,
     /** Read the naira rate from the Central Bank of Nigeria (set CBN_RATES=0 to turn off). */
@@ -77,123 +76,43 @@ export function readConfig(env = process.env) {
     publicUrl: (env.PUBLIC_URL ?? "").replace(/\/+$/, ""),
     pollMs: Number(env.POLL_MS ?? 5000),
     maxPots: Number(env.MAX_POTS ?? 50),
+    /** Pots to follow from the start, as "id" or "id:fromLedger". */
     seedPots: list(env.SEED_POTS),
-    /** The demo family's testnet keys (git-ignored). Missing file: no demo. */
-    demoFile: env.DEMO_FILE ?? "data/demo-keys.json",
-    /** How often the demo keeper runs; 0 turns it off. */
-    keeperMs: Number(env.KEEPER_MS ?? 10 * 60_000),
+    /** A finished family pot to show as an example, as "id:fromLedger". */
+    example: env.EXAMPLE_POT ?? (example ? `${example.pot}:${example.fromLedger}` : ""),
+    /** The demo: a family pot of their own for every visitor (DEMO=0 turns it off). */
+    demo: env.DEMO !== "0",
+    /** How many demo families to keep ready, and the most to make in a day. */
+    demoReady: Number(env.DEMO_READY ?? 3),
+    demoPerDay: Number(env.DEMO_PER_DAY ?? 300),
   };
 }
 
 export type Config = ReturnType<typeof readConfig>;
 
-/** Runs `fn` up to `tries` times, waiting longer each time, for testnet's passing hiccups. */
-async function retry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
-  for (let i = 1; ; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      const msg = (e as Error).message;
-      if (i >= tries || !/queue full|retry later|timeout|ECONNRESET|503|429/i.test(msg)) throw e;
-      console.error(`[api] ${msg}; trying again`);
-      await new Promise((r) => setTimeout(r, 3000 * i));
-    }
-  }
-}
+const MARKET_RECEIPT = fileURLToPath(new URL("../demo-receipts/market.jpg", import.meta.url));
 
-async function readBills(pot: string, fromId: bigint | null, limit: number): Promise<BillView[]> {
-  const client = new Client({
-    contractId: pot,
-    rpcUrl: TESTNET.rpcUrl,
-    networkPassphrase: TESTNET.passphrase,
+/** Sends USDC between accounts; it needs the sender's signature. */
+const transfer = (from: string, to: string, usdc: string) =>
+  Operation.invokeContractFunction({
+    contract: USDC_SAC,
+    function: "transfer",
+    args: [
+      nativeToScVal(from, { type: "address" }),
+      nativeToScVal(to, { type: "address" }),
+      nativeToScVal(toUnits(usdc), { type: "i128" }),
+    ],
   });
-  let from = fromId;
-  if (from === null) {
-    const next = (await client.info()).result.next_bill_id;
-    from = next > BigInt(limit) ? next - BigInt(limit) : 1n;
-  }
-  return client.bills({ from_id: from, limit }).then((r) =>
-    r.result.map((b) => ({
-      id: b.id.toString(),
-      requester: b.requester,
-      to: b.to,
-      amount: b.amount.toString(),
-      category: b.category,
-      note: b.note,
-      receipt: b.receipt ? Buffer.from(b.receipt).toString("hex") : null,
-      status: b.status,
-      reason: b.reason,
-      approvals: b.approvals,
-      createdAt: Number(b.created_at),
-      settledAt: Number(b.settled_at),
-    })),
-  );
-}
-
-function changeView(c: Change): ProposalView["change"] {
-  switch (c.tag) {
-    case "SetLimits":
-      return {
-        kind: "limits",
-        member: c.values[0],
-        day: c.values[1].toString(),
-        period: c.values[2].toString(),
-      };
-    case "SetWeight":
-      return { kind: "weight", member: c.values[0], weight: c.values[1] };
-    case "TrustPayee":
-      return { kind: "trust", payee: c.values[0], name: c.values[1], limit: c.values[2].toString() };
-    case "SetPayeeLimit":
-      return { kind: "payeelim", payee: c.values[0], limit: c.values[1].toString() };
-    case "SetEmergencyWait":
-      return { kind: "emwait", secs: Number(c.values[0]) };
-    case "RemovePayee":
-      return { kind: "untrust", payee: c.values[0] };
-    case "SetReserve":
-      return { kind: "reserve", amount: c.values[0].toString() };
-    case "SetApprovals":
-      return { kind: "approvals", n: c.values[0] };
-    case "AddMember":
-      return { kind: "add", member: c.values[0].addr, name: c.values[0].name, role: c.values[0].role };
-    case "RemoveMember":
-      return { kind: "remove", member: c.values[0] };
-  }
-}
-
-/** The last 20 proposals, newest last. */
-async function readProposals(pot: string): Promise<ProposalView[]> {
-  const client = new Client({
-    contractId: pot,
-    rpcUrl: TESTNET.rpcUrl,
-    networkPassphrase: TESTNET.passphrase,
-  });
-  const next = (await client.info()).result.next_proposal_id;
-  if (next <= 1n) return [];
-  const from = next > 20n ? next - 20n : 1n;
-  const r = await client.proposals({ from_id: from, limit: 20 });
-  return r.result.map((p) => ({
-    id: p.id.toString(),
-    by: p.by,
-    change: changeView(p.change),
-    yes: p.yes,
-    no: p.no,
-    status: p.status,
-    createdAt: Number(p.created_at),
-    closesAt: Number(p.closes_at),
-    settledAt: Number(p.settled_at),
-  }));
-}
-
-const DEMO_RECEIPTS = fileURLToPath(new URL("../demo-receipts/", import.meta.url));
 
 export async function start(cfg: Config) {
-  if (cfg.dbPath !== ":memory:") mkdirSync(dirname(cfg.dbPath), { recursive: true });
+  const dataDir = cfg.dbPath === ":memory:" ? null : dirname(cfg.dbPath);
+  if (dataDir) mkdirSync(dataDir, { recursive: true });
   const store = new Store(cfg.dbPath);
-  const receipts = new Receipts(cfg.dbPath === ":memory:" ? null : join(dirname(cfg.dbPath), "receipts"));
+  const receipts = new Receipts(dataDir && join(dataDir, "receipts"));
   const chain = rpcChain(server, TESTNET.rpcUrl, TESTNET.passphrase);
-  if (!cfg.channelsKey) throw new Error("CHANNELS_API_KEY is not set");
-  const channels = new ChannelsClient({ baseUrl: cfg.channelsUrl, apiKey: cfg.channelsKey });
+  const watcher = new Watcher(store, chain, cfg.pollMs);
 
+  // ------------------------------------------------ whose request is it
   const caller = (c: Context) => {
     if (cfg.trustProxy) {
       const fwd = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
@@ -204,140 +123,38 @@ export async function start(cfg: Config) {
   const visitor = siteVisitor(cfg.trustedSite ? siteProof(cfg.trustedSite) : null);
   const ipOf = async (c: Context) => (await visitor(c)) ?? caller(c);
 
+  // ------------------------------------------------ sending transactions
+  const keys = ownKeys(dataDir);
+  const payers = new Payers(
+    keys.payers,
+    once(async () => {
+      await Promise.all(keys.payers.map((k) => open(k)));
+    }),
+  );
+  const channels = cfg.channelsKey
+    ? new ChannelsClient({ baseUrl: cfg.channelsUrl, apiKey: cfg.channelsKey })
+    : null;
+  if (!channels) console.log("[api] no CHANNELS_API_KEY: paying network fees from our own testnet accounts");
+  const bills = shared(readBills, 1500);
+  const proposals = shared(readProposals, 1500);
+  const pay = submitter(channels, payers);
   const submit = async (func: string, auth: string[]) => {
-    const r = await channels.submitSorobanTransaction({ func, auth });
-    return {
-      hash: r.hash ?? undefined,
-      status: r.status ?? undefined,
-      transactionId: r.transactionId ?? undefined,
-    };
-  };
-
-  let demo: LoadedDemo | null = null;
-  // Made-up receipts for the keeper's food runs, stored for the demo pot.
-  const foodReceipts: (string | undefined)[] = [];
-  if (cfg.demoFile && existsSync(cfg.demoFile)) {
     try {
-      const file = cfg.demoFile;
-      // Testnet RPC sometimes turns requests away for a moment ("queue full"); try a few times.
-      const d = await retry(async () => {
-        const x = await loadDemo(file, async (pot) => (await chain.potInfo(pot)).members);
-        if (!store.pot(x.info.pot))
-          await registerPot(store, chain, x.info.pot, cfg.potWasmHashes, x.fromLedger);
-        return x;
-      });
-      demo = d;
-      console.log(`[api] demo family pot ${d.info.pot}`);
-      for (let i = 0; existsSync(join(DEMO_RECEIPTS, `food-${i}.jpg`)); i++) {
-        const r = receipts.put(d.info.pot, readFileSync(join(DEMO_RECEIPTS, `food-${i}.jpg`)));
-        foodReceipts.push(r.ok ? r.hash : undefined);
-      }
-    } catch (e) {
-      console.error("[api] demo off:", (e as Error).message);
-    }
-  }
-  const act = async (call: DemoCall) => {
-    if (!demo) throw new Error("no demo");
-    const kp = demo.keys.get(call.signer);
-    if (!kp) throw new Error("not a demo member");
-    const signed = await signDemoCall(demo.info.pot, call, kp, {
-      rpcUrl: TESTNET.rpcUrl,
-      passphrase: TESTNET.passphrase,
-    });
-    // The same checks a wallet's request gets.
-    const check = checkRelay(signed, {
-      isPot: (id) => id === demo?.info.pot,
-      isMember: () => false,
-      accountWasmHash: cfg.accountWasmHash,
-    });
-    if (!check.ok) throw new Error(check.error);
-    return submit(signed.func, signed.auth);
-  };
-
-  const drafts = new DraftBoard(store.db);
-  drafts.recover();
-  /**
-   * Creates a family pot from a draft everyone agreed to. A throwaway testnet
-   * key, funded by Friendbot, deploys it: the contract has no admin, so the
-   * deployer gets no power over the pot. (On mainnet the organiser's own
-   * account would deploy it.)
-   */
-  const createPot = async (d: Draft) => {
-    if (!cfg.potDeployHash) throw new Error("POT_DEPLOY_HASH is not set");
-    const deployer = Keypair.random();
-    await friendbot(deployer.publicKey());
-    const tx = await Client.deploy(constructorArgs(d, d.token === "EURC" ? EURC_SAC : USDC_SAC), {
-      rpcUrl: TESTNET.rpcUrl,
-      networkPassphrase: TESTNET.passphrase,
-      publicKey: deployer.publicKey(),
-      ...contract.basicNodeSigner(deployer, TESTNET.passphrase),
-      wasmHash: cfg.potDeployHash,
-    });
-    const sent = await tx.signAndSend();
-    const hash = sent.sendTransactionResponse?.hash ?? "";
-    const fromLedger = (await waitFor(hash)).ledger;
-    console.log(`[drafts] created pot ${sent.result.options.contractId} for draft ${d.id}`);
-    return { pot: sent.result.options.contractId, fromLedger };
-  };
-  /** Testnet only: buys 50 test USDC on the testnet DEX with a Friendbot account and sends it. */
-  // Testnet sometimes drops a transaction; try the whole thing once more before giving up.
-  const testMoney = async (addr: string) => {
-    try {
-      return await testMoneyOnce(addr);
-    } catch (e) {
-      console.error("[testnet] money, trying again:", (e as Error).message);
-      return testMoneyOnce(addr);
+      return await pay(func, auth);
+    } finally {
+      bills.forget();
+      proposals.forget();
     }
   };
-  const testMoneyOnce = async (addr: string) => {
-    const kp = Keypair.random();
-    await friendbot(kp.publicKey());
-    await getUsdc(kp, "50");
-    const acct = await server.getAccount(kp.publicKey());
-    let tx = new TransactionBuilder(acct, { fee: "1000000", networkPassphrase: TESTNET.passphrase })
-      .addOperation(
-        Operation.invokeContractFunction({
-          contract: USDC_SAC,
-          function: "transfer",
-          args: [
-            nativeToScVal(kp.publicKey(), { type: "address" }),
-            nativeToScVal(addr, { type: "address" }),
-            nativeToScVal(toUnits("50"), { type: "i128" }),
-          ],
-        }),
-      )
-      .setTimeout(60)
-      .build();
-    tx = await server.prepareTransaction(tx);
-    tx.sign(kp);
-    const s = await server.sendTransaction(tx);
-    await waitFor(s.hash);
-    return { hash: s.hash, amount: "50" };
-  };
+  /** The code new pots are made from. Uploaded again if the network has lost it (testnet is reset now and then). */
+  const potCode = once(async () => {
+    const release = readReleases().pot.find((r) => r.wasm === cfg.potDeployHash);
+    const file = release && wasmPath(release);
+    if (await putCode(payers, cfg.potDeployHash, () => (file ? readFileSync(file) : null)))
+      console.log(`[api] uploaded the pot code ${release?.version}`);
+  });
 
-  // The pretend anchor's testnet account: made once, kept next to the database.
-  let anchorAccount: string | null = null;
-  const anchorBoard = new AnchorBoard(store.db);
-  if (cfg.anchor) {
-    try {
-      const file = cfg.dbPath === ":memory:" ? null : join(dirname(cfg.dbPath), "anchor-key.json");
-      let kp: Keypair | null = null;
-      if (file && existsSync(file)) kp = Keypair.fromSecret(JSON.parse(readFileSync(file, "utf8")).secret);
-      if (!kp) {
-        kp = Keypair.random();
-        await friendbot(kp.publicKey());
-        await classic(kp, [Operation.changeTrust({ asset: USDC }), Operation.changeTrust({ asset: EURC })]);
-        if (file) writeFileSync(file, `${JSON.stringify({ secret: kp.secret() })}\n`, { mode: 0o600 });
-      }
-      anchorAccount = kp.publicKey();
-      console.log(`[anchor] pretend naira anchor ${anchorAccount}`);
-      // In the demo, the anchor is one more place the demo family may pay.
-      if (demo && !demo.info.payees.some((p) => p.addr === anchorAccount))
-        demo.info.payees.push({ name: "Naira cash-out (test anchor)", addr: anchorAccount });
-    } catch (e) {
-      console.error("[anchor] off:", (e as Error).message);
-    }
-  }
+  // ------------------------------------------------ the test anchor and its bank
   const rates = new Rates(
     reflectorReader(server, TESTNET.passphrase),
     cfg.ngnPerUsd,
@@ -348,41 +165,150 @@ export async function start(cfg: Config) {
     reflectorReader(server, TESTNET.passphrase, REFLECTOR_CEX_TESTNET),
     (m) => console.log(`[fx] ${m}`),
   );
+  const ngnPer = async (asset: "USDC" | "EURC") => {
+    const r = await rates.get();
+    const ngn = r.NGN?.perUsd;
+    const base = asset === "EURC" ? r.EUR?.perUsd : 1;
+    return ngn && base ? ngn / base : null;
+  };
+  const potAsset = (pot: string) => {
+    const t = store.pot(pot)?.token;
+    return t === USDC_SAC ? "USDC" : t === EURC_SAC ? "EURC" : null;
+  };
+  const anchor = keys.anchor.publicKey();
+  const anchorBoard = new AnchorBoard(store.db);
+  const desk = new BankDesk(store.db, anchor, Buffer.from(keys.anchor.rawSecretKey()));
+  const anchorReady = once(async () => {
+    await open(keys.anchor, [USDC, EURC]);
+    await topUp(anchor, 300, "3000");
+  });
+  /** Test USDC from the anchor's account, which tops itself up on the testnet DEX. */
+  const sendUsdc = async (to: string, usdc: string) => {
+    await anchorReady();
+    const { hash } = await payers.send(transfer(anchor, to, usdc), [keys.anchor]);
+    void topUp(anchor, 300, "3000").catch((e) => console.error("[anchor]", (e as Error).message));
+    return { hash };
+  };
 
+  // ------------------------------------------------ the demo families
+  const cast: Cast = {
+    people: keys.people,
+    shops: Object.fromEntries(
+      (Object.keys(SHOPS) as Shop[]).map((s) => [s, desk.addressFor(SHOPS[s].bank, SHOPS[s].account)]),
+    ) as Record<Shop, string>,
+    taxi: keys.taxi.publicKey(),
+  };
+  const demoInfo: DemoInfo = {
+    members: WHO.map((w) => ({ name: CAST[w].name, addr: keys.people[w].publicKey(), role: CAST[w].role })),
+    payees: [
+      ...(Object.keys(SHOPS) as Shop[]).map((s) => ({ name: SHOPS[s].name, addr: cast.shops[s] })),
+      { name: TAXI, addr: cast.taxi },
+    ],
+  };
+  const peopleReady = once(async () => {
+    await Promise.all([
+      anchorReady(),
+      open(keys.taxi, [USDC]),
+      ...WHO.map((w) => open(keys.people[w], [USDC])),
+    ]);
+  });
+  const familyWithMoney = async () => {
+    await Promise.all([peopleReady(), potCode()]);
+    await Promise.all(
+      (Object.keys(GIFTS) as (keyof typeof GIFTS)[]).map((w) =>
+        topUp(keys.people[w].publicKey(), 300, "2000"),
+      ),
+    );
+    return makeFamily({
+      payers,
+      cast,
+      wasmHash: cfg.potDeployHash,
+      receiptFor: (pot) => {
+        const r = receipts.put(pot, readFileSync(MARKET_RECEIPT));
+        return r.ok ? r.hash : undefined;
+      },
+    });
+  };
+  const families =
+    cfg.demo && cfg.anchor
+      ? new Families(
+          store.db,
+          async () => {
+            const { pot, fromLedger } = await familyWithMoney();
+            await registerPot(store, chain, pot, cfg.potWasmHashes, fromLedger, true);
+            await watcher.look(pot);
+            return pot;
+          },
+          { ready: cfg.demoReady, perDay: cfg.demoPerDay },
+        )
+      : null;
+  /** Signs a visitor's action as the member they chose, then gives it the checks a wallet's request gets. */
+  const act = async (pot: string, call: DemoCall) => {
+    const kp = WHO.map((w) => keys.people[w]).find((k) => k.publicKey() === call.signer);
+    if (!kp) throw new Error("not a demo member");
+    const signed = await signDemoCall(pot, call, kp, {
+      rpcUrl: TESTNET.rpcUrl,
+      passphrase: TESTNET.passphrase,
+    });
+    const check = checkRelay(signed, {
+      isPot: (id) => id === pot,
+      isMember: () => false,
+      accountWasmHash: cfg.accountWasmHash,
+    });
+    if (!check.ok) throw new Error(check.error);
+    return submit(signed.func, signed.auth);
+  };
+
+  const drafts = new DraftBoard(store.db);
+  drafts.recover();
   const app = createApp({
-    anchor: anchorAccount
+    ...(cfg.anchor
       ? {
-          account: anchorAccount,
-          ...(cfg.publicUrl ? { publicUrl: cfg.publicUrl } : {}),
-          board: anchorBoard,
-          limiter: new Limiter(20, 2000),
-          potAsset: (pot) => {
-            const t = store.pot(pot)?.token;
-            return t === USDC_SAC ? "USDC" : t === EURC_SAC ? "EURC" : null;
+          anchor: {
+            account: anchor,
+            ...(cfg.publicUrl ? { publicUrl: cfg.publicUrl } : {}),
+            board: anchorBoard,
+            limiter: new Limiter(20, 2000),
+            potAsset,
+            isSpender: (pot: string, addr: string) =>
+              !!store.pot(pot)?.members.some((m) => m.addr === addr && (m.role === 1 || m.role === 2)),
+            ngnPer,
+            now: Date.now,
           },
-          isSpender: (pot, addr) =>
-            !!store.pot(pot)?.members.some((m) => m.addr === addr && (m.role === 1 || m.role === 2)),
-          ngnPer: async (asset) => {
-            const r = await rates.get();
-            const ngn = r.NGN?.perUsd;
-            const base = asset === "EURC" ? r.EUR?.perUsd : 1;
-            return ngn && base ? ngn / base : null;
+          bank: {
+            desk,
+            limiter: new Limiter(20, 2000),
+            potAsset,
+            isDepositId: (pot: string, id: bigint) =>
+              !!store.pot(pot)?.members.some((m) => BigInt(m.muxId) === id),
+            perUsd: async (currency: string) =>
+              (await rates.get())[currency as "GBP" | "EUR" | "CAD"]?.perUsd ?? null,
+            send: sendUsdc,
+            now: Date.now,
           },
-          now: Date.now,
         }
-      : undefined,
+      : {}),
     drafts: {
       board: drafts,
       limiter: new Limiter(20, 2000),
-      create: createPot,
-      ...(cfg.testMoney ? { testMoney } : {}),
+      create: async (d) => {
+        await potCode();
+        const args = constructorArgs(d, d.token === "EURC" ? EURC_SAC : USDC_SAC);
+        const made = await createPot(payers, cfg.potDeployHash, args);
+        console.log(`[drafts] created pot ${made.pot} for draft ${d.id}`);
+        return made;
+      },
+      ...(cfg.testMoney
+        ? { testMoney: async (addr: string) => ({ ...(await sendUsdc(addr, "50")), amount: "50" }) }
+        : {}),
     },
     store,
     chain,
     rates,
-    bills: readBills,
-    proposals: readProposals,
+    bills,
+    proposals,
     submit,
+    look: (pot) => watcher.look(pot),
     accountWasmHash: cfg.accountWasmHash,
     potWasmHashes: cfg.potWasmHashes,
     verifiedBuilds: cfg.verifiedBuilds,
@@ -399,124 +325,99 @@ export async function start(cfg: Config) {
     ipOf,
     viaSite: async (c) => (await visitor(c)) !== null,
     now: Date.now,
-    demo: demo ? { info: demo.info, act, limiter: new Limiter(6, 300) } : undefined,
+    example: cfg.example.split(":")[0] || null,
+    ...(families
+      ? {
+          demo: {
+            info: demoInfo,
+            families,
+            act,
+            limiter: new Limiter(20, 5000, Date.now, 500),
+            startLimiter: new Limiter(4, cfg.demoPerDay, Date.now, 25),
+          },
+        }
+      : {}),
   });
 
-  // Pots to index from the start, as "id" or "id:fromLedger" (the demo family).
-  for (const entry of cfg.seedPots) {
+  // Pots to follow from the start: the example family and any in SEED_POTS.
+  for (const entry of [cfg.example, ...cfg.seedPots]) {
     const [id, from] = entry.split(":");
     if (!id || store.pot(id)) continue;
     try {
       await registerPot(store, chain, id, cfg.potWasmHashes, from ? Number(from) : undefined);
-      console.log(`[api] indexing pot ${id}`);
+      console.log(`[api] following pot ${id}`);
     } catch (e) {
       console.error(`[api] could not add pot ${id}:`, (e as Error).message);
     }
   }
 
+  // ------------------------------------------------ what runs in the background
   let stopped = false;
-  const loop = async () => {
-    while (!stopped) {
-      try {
-        const n = await pollOnce(store, chain);
-        if (n) console.log(`[indexer] ${n} new events`);
-      } catch (e) {
-        console.error("[indexer]", (e as Error).message);
+  const every = (name: string, ms: number, round: () => Promise<unknown>) => {
+    void (async () => {
+      while (!stopped) {
+        await round().catch((e) => console.error(`[${name}]`, (e as Error).message.slice(0, 300)));
+        await new Promise((r) => setTimeout(r, ms));
       }
-      await new Promise((r) => setTimeout(r, cfg.pollMs));
-    }
+    })();
   };
-  void loop();
-
-  let lastRoutine: string | null = null;
-  const keeper = async () => {
-    if (!demo) return;
-    const pot = new Client({
-      contractId: demo.info.pot,
-      rpcUrl: TESTNET.rpcUrl,
-      networkPassphrase: TESTNET.passphrase,
+  every("indexer", cfg.pollMs, () => watcher.round());
+  if (families) every("demo", 3000, async () => families.tend());
+  if (cfg.anchor) {
+    // Cash-outs (SEP-24): the anchor looks for the payments it is owed among the pot's bills.
+    every("anchor", 8000, async () => {
+      for (const w of anchorBoard.open()) {
+        const found = w.status === "pending_user_transfer_start" ? await bills(w.pot, null, 30) : [];
+        const next = settle(w, found, anchor, Date.now(), anchorBoard.billsTaken(w.pot, w.id));
+        if (next !== w) anchorBoard.save(next);
+      }
     });
-    const parent = demo.info.members.find((m) => m.role === 1);
-    if (!parent) return;
-    const next = Number((await pot.info()).result.next_bill_id);
-    const bills =
-      next > 1 ? (await pot.bills({ from_id: BigInt(Math.max(1, next - 50)), limit: 50 })).result : [];
-    const siblings = await Promise.all(
-      demo.info.members
-        .filter((m) => m.role === 0)
-        .map(async (m) => {
-          const a = await horizon.loadAccount(m.addr);
-          const b = a.balances.find(
-            (x) => "asset_code" in x && x.asset_code === USDC.code && x.asset_issuer === USDC.issuer,
-          );
-          return { addr: m.addr, usdc: BigInt(Math.round(Number(b?.balance ?? 0) * 1e7)) };
-        }),
-    );
-    const plan = planKeeper(
+    // Bank payees: every payment into the anchor's account that carries a bank account's id is sent on.
+    const paidToAnchor: rpc.Server.GetEventsRequest["filters"] = [
       {
-        balance: (await pot.balance()).result,
-        held: bills.filter((b) => b.status === 0).map((b) => ({ id: b.id, requester: b.requester })),
-        parentDayLeft: await pot
-          .allowance({ who: parent.addr })
-          .then(({ result: a }) => (a.day_left < a.period_left ? a.day_left : a.period_left)),
-        siblings,
-        day: new Date().toISOString().slice(0, 10),
-        lastRoutine,
-        foodReceipts,
+        type: "contract",
+        contractIds: [USDC_SAC, EURC_SAC],
+        topics: [
+          [
+            nativeToScVal("transfer", { type: "symbol" }).toXDR("base64"),
+            "*",
+            new Address(anchor).toScVal().toXDR("base64"),
+            "**",
+          ],
+        ],
       },
-      demo.info,
-    );
-    for (const addr of plan.refill) {
-      const kp = demo.keys.get(addr);
-      if (kp) await getUsdc(kp, "60");
-    }
-    for (const call of plan.calls) {
-      const r = await act(call);
-      store.logRelay("demo-keeper", demo.info.pot, call.method, r.hash ?? null, true);
-      await new Promise((res) => setTimeout(res, 8000));
-    }
-    if (plan.routine) lastRoutine = new Date().toISOString().slice(0, 10);
-    if (plan.calls.length) console.log(`[keeper] ${plan.calls.map((c) => c.method).join(", ")}`);
-  };
-  const keeperLoop = async () => {
-    while (!stopped && demo && cfg.keeperMs > 0) {
-      try {
-        await keeper();
-      } catch (e) {
-        console.error("[keeper]", (e as Error).message);
+    ];
+    every("bank", cfg.pollMs, async () => {
+      const latest = await chain.latestLedger();
+      const from = desk.nextLedger();
+      // The first time there is nothing to catch up on; after a week away the network has forgotten the rest.
+      const startLedger = from === null || latest - from > 100_000 ? latest : from;
+      const events: RawEvent[] = [];
+      let page = await chain.events({ startLedger, filters: paidToAnchor, limit: 100 });
+      events.push(...page.events);
+      while (page.events.length === 100 && page.cursor) {
+        page = await chain.events({ cursor: page.cursor, filters: paidToAnchor, limit: 100 });
+        events.push(...page.events);
       }
-      await new Promise((r) => setTimeout(r, cfg.keeperMs));
-    }
-  };
-  void keeperLoop();
-
-  // The pretend anchor watches the pot's bills for the payments it is owed.
-  const anchorLoop = async () => {
-    while (!stopped && anchorAccount) {
-      try {
-        for (const w of anchorBoard.open()) {
-          const bills = w.status === "pending_user_transfer_start" ? await readBills(w.pot, null, 30) : [];
-          const next = settle(w, bills, anchorAccount, Date.now(), anchorBoard.billsTaken(w.pot, w.id));
-          if (next !== w) {
-            anchorBoard.save(next);
-            if (next.status !== w.status) console.log(`[anchor] ${w.id.slice(0, 8)} ${next.status}`);
-          }
-        }
-      } catch (e) {
-        console.error("[anchor]", (e as Error).message);
+      if (events.length) {
+        const usd = await ngnPer("USDC");
+        const eur = await ngnPer("EURC");
+        if (!usd) throw new Error("no naira rate, so the payouts wait");
+        const n = desk.payOut(events, (asset) => (asset === "EURC" ? (eur ?? usd) : usd));
+        if (n) console.log(`[bank] sent on ${n} payment${n === 1 ? "" : "s"} (no real naira)`);
       }
-      await new Promise((r) => setTimeout(r, 8000));
-    }
-  };
-  void anchorLoop();
+      desk.setNextLedger(Math.max(startLedger, page.latestLedger));
+    });
+  }
 
   const http = serve({ fetch: app.fetch, port: cfg.port });
   console.log(`[api] listening on ${cfg.port}`);
   return {
     store,
     app,
-    /** Runs the demo keeper once (for tests and scripts). */
-    keeper,
+    keys,
+    /** Makes a family with the demo's people without giving it to anyone (for the example pot and scripts). */
+    makeFamily: familyWithMoney,
     stop: () => {
       stopped = true;
       http.close();

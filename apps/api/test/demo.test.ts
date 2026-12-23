@@ -3,16 +3,19 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { Store } from "../src/db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "../src/demo.js";
+import { Families } from "../src/families.js";
 import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
 import { Receipts } from "../src/receipts.js";
 import { RecoveryBoard } from "../src/recovery.js";
 
-const [tunde, mama, dayo, pharmacy, stranger] = Array.from({ length: 5 }, () => Keypair.random().publicKey());
+const [tunde, bisi, mama, dayo, pharmacy, stranger] = Array.from({ length: 6 }, () =>
+  Keypair.random().publicKey(),
+);
 const demo: DemoInfo = {
-  pot: "CDC7R7G5ICSBXVBGP5WHSO5YVQ4EUNDHFUSHALMBG2JW6KZR5WBNURIU",
   members: [
     { name: "Tunde", addr: tunde as string, role: 0 },
+    { name: "Bisi", addr: bisi as string, role: 0 },
     { name: "Mama", addr: mama as string, role: 1 },
     { name: "Dayo", addr: dayo as string, role: 2 },
   ],
@@ -66,12 +69,42 @@ describe("demo checks", () => {
   it("attaches a receipt only when its photo was sent first", () => {
     const pay = { method: "pay", as: mama, to: pharmacy, amount: "5", category: "medicine", note: "" };
     const h = "ab".repeat(32);
-    expect(checkDemoAct({ ...pay, receipt: h }, demo, (x) => x === h)).toMatchObject({
+    const sent = { hasReceipt: (x: string) => x === h, isBank: () => false };
+    expect(checkDemoAct({ ...pay, receipt: h }, demo, sent)).toMatchObject({
       ok: true,
       call: { receipt: h },
     });
     expect(checkDemoAct({ ...pay, receipt: h }, demo)).toMatchObject({ ok: false });
-    expect(checkDemoAct({ ...pay, receipt: 5 }, demo, () => true)).toMatchObject({ ok: false });
+    expect(checkDemoAct({ ...pay, receipt: 5 }, demo, { ...sent, hasReceipt: () => true })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("lets a visitor pay and trust a bank account at the test anchor, and no other new address", () => {
+    const bank = "MBANK";
+    const facts = { hasReceipt: () => false, isBank: (a: string) => a === bank };
+    const pay = { method: "pay", as: mama, amount: "5", category: "food", note: "" };
+    expect(checkDemoAct({ ...pay, to: bank }, demo, facts)).toMatchObject({ ok: true, call: { to: bank } });
+    expect(checkDemoAct({ ...pay, to: stranger }, demo, facts)).toMatchObject({ ok: false });
+    const trust = (name: unknown) =>
+      checkDemoAct(
+        { method: "propose", as: bisi, change: { kind: "trust", payee: bank, name } },
+        demo,
+        facts,
+      );
+    expect(trust(" Iya Basira ")).toMatchObject({
+      ok: true,
+      call: { change: { values: [bank, "Iya Basira", 0n] } },
+    });
+    expect(trust("x".repeat(41))).toMatchObject({ call: { change: { values: [bank, "Bank account", 0n] } } });
+    // A known payee keeps its own name, whatever the visitor sends.
+    expect(
+      checkDemoAct(
+        { method: "propose", as: bisi, change: { kind: "trust", payee: pharmacy, name: "Mine" } },
+        demo,
+        facts,
+      ),
+    ).toMatchObject({ call: { change: { values: [pharmacy, "Oja Pharmacy", 0n] } } });
   });
 
   it("lets anyone raise an emergency to a demo payee, within the cap", () => {
@@ -171,9 +204,15 @@ describe("demo checks", () => {
 
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 
-function setup(withDemo = true) {
+const POT = "CDC7R7G5ICSBXVBGP5WHSO5YVQ4EUNDHFUSHALMBG2JW6KZR5WBNURIU";
+
+function setup(withDemo = true, made: string[] = [POT, "CSECOND"]) {
   const store = new Store();
-  const acted: DemoCall[] = [];
+  const acted: { pot: string; call: DemoCall }[] = [];
+  const families = new Families(store.db, async () => made.shift() ?? Promise.reject(new Error("no more")), {
+    ready: 0,
+    perDay: 10,
+  });
   const app = createApp({
     store,
     chain: {
@@ -190,7 +229,7 @@ function setup(withDemo = true) {
     submit: async () => ({}),
     accountWasmHash: "x",
     potWasmHashes: [],
-    verifiedBuilds: { pot: "https://github.com/example/releases/tag/v0.1.0" },
+    verifiedBuilds: {},
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
     webauthnVerifier: VERIFIER,
@@ -203,22 +242,33 @@ function setup(withDemo = true) {
     allowedOrigins: [],
     ipOf: () => "1.2.3.4",
     now: Date.now,
+    example: "CEXAMPLE",
     demo: withDemo
       ? {
           info: demo,
+          families,
           limiter: new Limiter(2, 100),
-          act: async (call) => {
-            acted.push(call);
+          startLimiter: new Limiter(2, 100),
+          act: async (pot, call) => {
+            acted.push({ pot, call });
             return { hash: "a".repeat(64), status: "confirmed" };
           },
         }
       : undefined,
   });
-  return { app, store, acted };
+  /** Puts `n` families on the shelf. */
+  const stock = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      const more = new Families(store.db, async () => made.shift() ?? "", { ready: 99, perDay: 1 + i });
+      more.tend();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+  return { app, store, acted, stock };
 }
 
-const post = (body: unknown) =>
-  new Request("http://x/demo/act", {
+const post = (path: string, body: unknown) =>
+  new Request(`http://x${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -229,24 +279,52 @@ describe("demo routes", () => {
     const res = await setup().app.request("/demo");
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(JSON.parse(body)).toEqual(demo);
+    expect(JSON.parse(body)).toEqual({ ...demo, example: "CEXAMPLE" });
     expect(body).not.toMatch(/"S[A-Z2-7]{55}"/);
     expect((await setup(false).app.request("/demo")).status).toBe(404);
+    expect((await setup(false).app.request(post("/demo/start", {}))).status).toBe(404);
   });
 
-  it("acts for a member, counts it as sponsored, and rate-limits", async () => {
-    const { app, store, acted } = setup();
-    const ok = await app.request(post({ method: "contribute", as: tunde, amount: "5" }));
+  it("gives each visitor a family of their own, and the same one when they come back", async () => {
+    const { app, stock } = setup();
+    // Nothing on the shelf yet: wait, which costs the visitor none of their tries.
+    for (let i = 0; i < 5; i++) {
+      const wait = await app.request(post("/demo/start", {}));
+      expect([wait.status, await wait.json()]).toEqual([202, { waiting: true }]);
+    }
+    await stock(2);
+    const first = await (await app.request(post("/demo/start", {}))).json();
+    expect(first).toEqual({ pot: POT, token: expect.stringMatching(/^[\w-]{22}$/) });
+    expect(await (await app.request(post("/demo/start", first))).json()).toEqual(first);
+    const wrong = await app.request(post("/demo/start", { pot: POT, token: "guess", fresh: false }));
+    expect(((await wrong.json()) as { pot: string }).pot).toBe("CSECOND");
+    expect((await app.request(post("/demo/start", { ...first, fresh: true }))).status).toBe(202);
+  });
+
+  it("acts for a member of the visitor's own family only, and rate-limits", async () => {
+    const { app, store, acted, stock } = setup();
+    await stock(1);
+    const family = await (await app.request(post("/demo/start", {}))).json();
+    const give = { method: "contribute", as: tunde, amount: "5" };
+    for (const other of [
+      {},
+      { pot: POT },
+      { pot: POT, token: "x" },
+      { pot: "CEXAMPLE", token: family.token },
+    ])
+      expect((await app.request(post("/demo/act", { ...give, ...other }))).status).toBe(403);
+    expect(acted).toHaveLength(0);
+
+    const ok = await app.request(post("/demo/act", { ...give, ...family }));
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ success: true, data: { hash: "a".repeat(64) } });
-    expect(acted).toHaveLength(1);
-    expect(store.proof().sponsored).toBe(1);
+    expect(acted).toEqual([{ pot: POT, call: { method: "contribute", signer: tunde, amount: 50_000_000n } }]);
+    // The demo's own activity stays out of the counts on the landing page.
+    expect(store.proof().sponsored).toBe(0);
 
-    const bad = await app.request(post({ method: "contribute", as: tunde, amount: "500" }));
+    const bad = await app.request(post("/demo/act", { ...give, ...family, amount: "500" }));
     expect(bad.status).toBe(400);
-    expect(acted).toHaveLength(1);
-
-    expect((await app.request(post({ method: "contribute", as: tunde, amount: "1" }))).status).toBe(200);
-    expect((await app.request(post({ method: "contribute", as: tunde, amount: "1" }))).status).toBe(429);
+    expect((await app.request(post("/demo/act", { ...give, ...family }))).status).toBe(200);
+    expect((await app.request(post("/demo/act", { ...give, ...family }))).status).toBe(429);
   });
 });

@@ -1,22 +1,15 @@
-import { readFileSync } from "node:fs";
 import { toUnits } from "@carepot/core";
 import { type Change, Client } from "@carepot/pot-client";
-import { contract, Keypair, rpc, StrKey, type xdr } from "@stellar/stellar-sdk";
+import { contract, type Keypair, rpc, type xdr } from "@stellar/stellar-sdk";
 
 /**
- * The demo family. Judges and visitors act as any member of one testnet pot
- * without a wallet: the server holds the demo members' testnet keys, signs the
- * member's authorization for the chosen action and sends it through OZ Channels
- * (fees sponsored), exactly like a passkey wallet's request. Only that one pot,
- * only family actions, only small amounts, only to the demo payees.
+ * What a visitor may do in their demo family. They act as any of its members
+ * without a wallet: the server holds those members' testnet keys, signs the
+ * member's authorization for the chosen action and sends it on with the fee
+ * paid, exactly like a passkey wallet's request. Only in the family they were
+ * given, only family actions, only small amounts, only to the demo's payees or
+ * a bank account at the test anchor.
  */
-
-export interface DemoSecrets {
-  pot: string;
-  fromLedger?: number;
-  members: { name: string; secret: string }[];
-  payees: { name: string; secret: string }[];
-}
 
 export interface DemoPerson {
   name: string;
@@ -24,11 +17,20 @@ export interface DemoPerson {
   role: number;
 }
 
+/** The people and payees every demo family has. */
 export interface DemoInfo {
-  pot: string;
   members: DemoPerson[];
   payees: { name: string; addr: string }[];
 }
+
+/** What the server knows about the visitor's own pot. */
+export interface DemoFacts {
+  /** Has this receipt photo been sent for the pot? */
+  hasReceipt(hash: string): boolean;
+  /** Is this address a bank account at our test anchor? */
+  isBank(addr: string): boolean;
+}
+const NO_FACTS: DemoFacts = { hasReceipt: () => false, isBank: () => false };
 
 export const DEMO_METHODS = [
   "contribute",
@@ -88,11 +90,7 @@ function amountOf(v: unknown, cap: bigint): bigint | string {
 }
 
 /** Checks a demo request against the demo family's roles and the demo caps. */
-export function checkDemoAct(
-  body: unknown,
-  demo: DemoInfo,
-  hasReceipt: (hash: string) => boolean = () => false,
-): DemoCheck {
+export function checkDemoAct(body: unknown, demo: DemoInfo, facts: DemoFacts = NO_FACTS): DemoCheck {
   if (!body || typeof body !== "object") return no("expected a JSON body");
   const b = body as Record<string, unknown>;
   const method = b.method;
@@ -111,14 +109,15 @@ export function checkDemoAct(
     if (me.role === 0) return no("in the demo, Mama or the carer pays bills");
     const amount = amountOf(b.amount, DEMO_CAP.pay);
     if (typeof amount === "string") return no(amount);
-    const payee = demo.payees.find((p) => p.addr === b.to);
-    if (!payee) return no("choose one of the demo payees");
+    const payee = payeeOf(b.to, demo, facts);
+    if (!payee) return no(WHICH_PAYEE);
     if (typeof b.category !== "string" || !CATEGORIES.includes(b.category)) return no("unknown category");
     const note = typeof b.note === "string" ? b.note.trim() : "";
     if (note.length > MAX_NOTE) return no("the note is too long");
     let receipt: string | undefined;
     if (b.receipt !== undefined && b.receipt !== null) {
-      if (typeof b.receipt !== "string" || !hasReceipt(b.receipt)) return no("send the receipt photo first");
+      if (typeof b.receipt !== "string" || !facts.hasReceipt(b.receipt))
+        return no("send the receipt photo first");
       receipt = b.receipt;
     }
     return {
@@ -137,8 +136,8 @@ export function checkDemoAct(
   if (method === "emergency") {
     const amount = amountOf(b.amount, DEMO_CAP.pay);
     if (typeof amount === "string") return no(amount);
-    const payee = demo.payees.find((p) => p.addr === b.to);
-    if (!payee) return no("choose one of the demo payees");
+    const payee = payeeOf(b.to, demo, facts);
+    if (!payee) return no(WHICH_PAYEE);
     const note = noteOf(b.note);
     if (note === null) return no("the note is too long");
     return { ok: true, call: { method, signer: me.addr, to: payee.addr, amount, note } };
@@ -154,7 +153,7 @@ export function checkDemoAct(
     return { ok: true, call: { method, signer: me.addr, kind: b.kind, minutes, note } };
   }
   if (method === "propose") {
-    const change = demoChange(b.change, demo);
+    const change = demoChange(b.change, demo, facts);
     if (typeof change === "string") return no(change);
     return { ok: true, call: { method, signer: me.addr, change } };
   }
@@ -178,6 +177,18 @@ export function checkDemoAct(
   };
 }
 
+const WHICH_PAYEE = "choose one of the demo payees, or a bank account at the test anchor";
+const MAX_NAME = 40;
+
+/** A demo payee, or a bank account at the test anchor under the name the visitor gave it. */
+function payeeOf(addr: unknown, demo: DemoInfo, facts: DemoFacts, name?: unknown) {
+  const known = demo.payees.find((p) => p.addr === addr);
+  if (known) return known;
+  if (typeof addr !== "string" || !facts.isBank(addr)) return null;
+  const given = typeof name === "string" ? name.trim() : "";
+  return { addr, name: given.length > 0 && given.length <= MAX_NAME ? given : "Bank account" };
+}
+
 function noteOf(v: unknown): string | null {
   const note = typeof v === "string" ? v.trim() : "";
   return note.length > MAX_NOTE ? null : note;
@@ -190,22 +201,22 @@ function payeeLimitOf(v: unknown): bigint | string {
 }
 
 /** The rule changes the demo allows: trust or untrust a demo payee, Mama's limits, the reserve. */
-function demoChange(v: unknown, demo: DemoInfo): Change | string {
+function demoChange(v: unknown, demo: DemoInfo, facts: DemoFacts): Change | string {
   if (!v || typeof v !== "object") return "which change?";
   const c = v as Record<string, unknown>;
   switch (c.kind) {
     case "trust":
     case "untrust": {
-      const payee = demo.payees.find((p) => p.addr === c.payee);
-      if (!payee) return "choose one of the demo payees";
+      const payee = payeeOf(c.payee, demo, facts, c.name);
+      if (!payee) return WHICH_PAYEE;
       if (c.kind === "untrust") return { tag: "RemovePayee", values: [payee.addr] };
       const limit = payeeLimitOf(c.limit);
       if (typeof limit === "string") return limit;
       return { tag: "TrustPayee", values: [payee.addr, payee.name, limit] };
     }
     case "payeelim": {
-      const payee = demo.payees.find((p) => p.addr === c.payee);
-      if (!payee) return "choose one of the demo payees";
+      const payee = payeeOf(c.payee, demo, facts);
+      if (!payee) return WHICH_PAYEE;
       const limit = payeeLimitOf(c.limit);
       if (typeof limit === "string") return limit;
       return { tag: "SetPayeeLimit", values: [payee.addr, limit] };
@@ -235,31 +246,6 @@ function demoChange(v: unknown, demo: DemoInfo): Change | string {
     default:
       return "the demo can vote on payees, payee limits, limits, the reserve and the emergency wait";
   }
-}
-
-export interface LoadedDemo {
-  info: DemoInfo;
-  keys: Map<string, Keypair>;
-}
-
-/** Reads the demo key file and the members' roles from the pot. Never logs a secret. */
-export async function loadDemo(
-  path: string,
-  roles: (pot: string) => Promise<{ addr: string; role: number }[]>,
-): Promise<LoadedDemo & { fromLedger?: number }> {
-  const s = JSON.parse(readFileSync(path, "utf8")) as DemoSecrets;
-  if (!StrKey.isValidContract(s.pot)) throw new Error("demo file: bad pot id");
-  const keys = new Map<string, Keypair>();
-  const onChain = await roles(s.pot);
-  const members: DemoPerson[] = s.members.map((m) => {
-    const kp = Keypair.fromSecret(m.secret);
-    keys.set(kp.publicKey(), kp);
-    const role = onChain.find((x) => x.addr === kp.publicKey())?.role;
-    if (role === undefined) throw new Error(`demo file: ${m.name} is not in the pot`);
-    return { name: m.name, addr: kp.publicKey(), role };
-  });
-  const payees = s.payees.map((p) => ({ name: p.name, addr: Keypair.fromSecret(p.secret).publicKey() }));
-  return { info: { pot: s.pot, members, payees }, keys, fromLedger: s.fromLedger };
 }
 
 export interface ChainOpts {

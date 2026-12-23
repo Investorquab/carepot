@@ -4,10 +4,12 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { type AnchorBoard, type AnchorDeps, anchorRoutes } from "./anchor.js";
+import { type BankDeps, bankRoutes } from "./bank.js";
 import { USDC_SAC as USDC_SAC_ID } from "./chain.js";
 import type { Store } from "./db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
 import { checkNew, type Draft, type DraftBoard, problems } from "./drafts.js";
+import type { Families } from "./families.js";
 import { checkRelay, type Limiter } from "./forwarder.js";
 import type { Rates } from "./fx.js";
 import { type ChainReader, registerPot } from "./indexer.js";
@@ -39,6 +41,8 @@ export interface BillView {
   status: number;
   reason: number;
   approvals: string[];
+  /** Held bills: how many people have to say yes, by the pot's own count. */
+  needs: number | null;
   createdAt: number;
   settledAt: number;
 }
@@ -60,6 +64,8 @@ export interface ProposalView {
     | { kind: "remove"; member: string };
   yes: string[];
   no: string[];
+  /** Open proposals: how many yes votes it takes, by the pot's own count. */
+  needs: number | null;
   status: number;
   createdAt: number;
   closesAt: number;
@@ -74,7 +80,7 @@ export interface Deps {
   bills(pot: string, fromId: bigint | null, limit: number): Promise<BillView[]>;
   /** The pot's most recent rule-change proposals, read from the pot. */
   proposals(pot: string): Promise<ProposalView[]>;
-  /** Passes a checked request to OZ Channels. */
+  /** Sends a checked request with its fee paid (see submit.ts). */
   submit(func: string, auth: string[]): Promise<SubmitResult>;
   accountWasmHash: string;
   potWasmHashes: string[];
@@ -90,6 +96,9 @@ export interface Deps {
   receipts: Receipts;
   receiptLimiter: Limiter;
   writeLimiter: Limiter;
+  /** Called when somebody opens a pot; resolves once its events are recent. */
+  look?(pot: string): Promise<void>;
+  /** The most family pots this server follows; demo families don't count. */
   maxPots: number;
   allowedOrigins: string[];
   /** Whose request this is, for the limiters (see site.ts). */
@@ -108,8 +117,19 @@ export interface Deps {
   };
   /** The pretend naira anchor (SEP-24), on testnet. */
   anchor?: AnchorDeps & { board: AnchorBoard; limiter: Limiter };
-  /** The demo family, when this server runs one. */
-  demo?: { info: DemoInfo; act(call: DemoCall): Promise<SubmitResult>; limiter: Limiter };
+  /** The bank side of that anchor: standing addresses for bank accounts, and money in by bank. */
+  bank?: BankDeps;
+  /** A finished family pot to show as an example. Nobody acts in it. */
+  example?: string | null;
+  /** The demo: a family pot of their own for every visitor. */
+  demo?: {
+    info: DemoInfo;
+    families: Pick<Families, "ready" | "take" | "holds" | "full" | "taken">;
+    act(pot: string, call: DemoCall): Promise<SubmitResult>;
+    limiter: Limiter;
+    /** How many new families one visitor may take. */
+    startLimiter: Limiter;
+  };
 }
 
 const json = (v: unknown) =>
@@ -131,7 +151,7 @@ export function createApp(d: Deps): Hono {
     cors({
       // Any wallet may use the anchor from its own site (SEP-1 and SEP-24 ask for that); the rest is ours.
       origin: (o, c) =>
-        d.allowedOrigins.includes(o) ? o : /^\/(sep24|\.well-known)\//.test(c.req.path) ? "*" : null,
+        d.allowedOrigins.includes(o) ? o : /^\/(sep6|sep24|\.well-known)\//.test(c.req.path) ? "*" : null,
       allowMethods: ["GET", "POST"],
     }),
   );
@@ -149,11 +169,20 @@ export function createApp(d: Deps): Hono {
   });
 
   // `site`: this request came through the site's own /api, so its visitor has their own rate limits.
-  app.get("/health", async (c) => c.json({ ok: true, site: (await d.viaSite?.(c)) ?? false }));
+  app.get("/health", async (c) =>
+    c.json({
+      ok: true,
+      site: (await d.viaSite?.(c)) ?? false,
+      ...(d.demo ? { demoFamiliesReady: d.demo.families.ready() } : {}),
+    }),
+  );
   app.get("/fx", async (c) => c.json(await d.rates.get()));
-  app.get("/proof", (c) => c.json(d.store.proof()));
+  app.get("/proof", (c) =>
+    c.json({ ...d.store.proof(), ...(d.demo ? { demoFamilies: d.demo.families.taken() } : {}) }),
+  );
 
   if (d.anchor) anchorRoutes(app, d.anchor, d.ipOf);
+  if (d.bank) bankRoutes(app, d.bank, d.ipOf);
 
   // ------------------------------------------------ setting up a family pot
   if (d.drafts) {
@@ -191,7 +220,7 @@ export function createApp(d: Deps): Hono {
     });
     app.post("/drafts/:id/create", async (c) => {
       if (!dr.limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
-      if (d.store.pots().length >= d.maxPots) return c.json({ error: "this server is full" }, 503);
+      if (d.store.familyCount() >= d.maxPots) return c.json({ error: "this server is full" }, 503);
       const id = c.req.param("id");
       const b = (await body(c)) as { organiserKey?: unknown } | null;
       const r = dr.board.startCreate(id, b?.organiserKey);
@@ -239,7 +268,7 @@ export function createApp(d: Deps): Hono {
     if (typeof id !== "string" || !isContractId(id))
       return c.json({ error: "expected a pot contract id" }, 400);
     if (d.store.pot(id)) return c.json(json(d.store.pot(id)));
-    if (d.store.pots().length >= d.maxPots) return c.json({ error: "this server is full" }, 503);
+    if (d.store.familyCount() >= d.maxPots) return c.json({ error: "this server is full" }, 503);
     const from = typeof body?.fromLedger === "number" && body.fromLedger > 0 ? body.fromLedger : undefined;
     try {
       return c.json(json(await registerPot(d.store, d.chain, id, d.potWasmHashes, from)), 201);
@@ -254,8 +283,11 @@ export function createApp(d: Deps): Hono {
     }
   });
 
-  app.get("/pots/:id", (c) => {
-    const pot = d.store.pot(c.req.param("id"));
+  app.get("/pots/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    await d.look?.(id);
+    const pot = d.store.pot(id);
     if (!pot) return c.json({ error: "unknown pot" }, 404);
     // The pot's months run from its start in steps of period_secs (as the contract counts them).
     const nowS = Math.floor(d.now() / 1000);
@@ -284,6 +316,8 @@ export function createApp(d: Deps): Hono {
           byCategory: Object.fromEntries(t.byCategory),
         },
         shares,
+        // Bank accounts at the test anchor among the people this pot pays.
+        banks: d.bank?.desk.describe(id, [...(pot.payees ?? []).map((p) => p.addr), ...d.store.paidTo(id)]),
         period: {
           index,
           start: periodStart,
@@ -339,9 +373,17 @@ export function createApp(d: Deps): Hono {
     return c.json({ wasmHash, release: wasmHash ? (d.verifiedBuilds[wasmHash] ?? null) : null });
   });
 
-  app.get("/pots/:id/ledger", (c) => {
+  /** What the test anchor sent on to bank accounts from this pot's payments. */
+  app.get("/pots/:id/payouts", (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    return c.json(d.bank?.desk.payouts(id) ?? []);
+  });
+
+  app.get("/pots/:id/ledger", async (c) => {
+    const id = c.req.param("id");
+    if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
+    await d.look?.(id);
     const limit = Number(c.req.query("limit") ?? 50) || 50;
     const before = c.req.query("before");
     return c.json(d.store.ledger(id, limit, before && /^[0-9-]{1,40}$/.test(before) ? before : undefined));
@@ -517,23 +559,54 @@ export function createApp(d: Deps): Hono {
     }
   });
 
-  app.get("/demo", (c) => (d.demo ? c.json(d.demo.info) : c.json({ error: "no demo here" }, 404)));
+  // ------------------------------------------------------------ the demo
+
+  app.get("/demo", (c) =>
+    d.demo ? c.json({ ...d.demo.info, example: d.example ?? null }) : c.json({ error: "no demo here" }, 404),
+  );
+
+  // Gives a visitor a family of their own, or the one they already have.
+  app.post("/demo/start", async (c) => {
+    const demo = d.demo;
+    if (!demo) return c.json({ error: "no demo here" }, 404);
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!b?.fresh && demo.families.holds(b?.pot, b?.token)) return c.json({ pot: b?.pot, token: b?.token });
+    if (demo.families.ready() === 0)
+      return demo.families.full()
+        ? c.json(
+            { error: "the demo has no more families today; the example family is still open to look at" },
+            503,
+          )
+        : c.json({ waiting: true }, 202);
+    if (!demo.startLimiter.take(await d.ipOf(c)))
+      return c.json(
+        { error: "you have had a lot of new families; use the one you have, or come back later" },
+        429,
+      );
+    const family = demo.families.take();
+    return family ? c.json(family, 201) : c.json({ waiting: true }, 202);
+  });
 
   app.post("/demo/act", async (c) => {
     const demo = d.demo;
     if (!demo) return c.json({ success: false, error: "no demo here" }, 404);
-    const check = checkDemoAct(await c.req.json().catch(() => null), demo.info, (h) =>
-      d.receipts.has(demo.info.pot, h),
-    );
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!b || !demo.families.holds(b.pot, b.token))
+      return c.json({ success: false, error: "start a demo family first" }, 403);
+    const pot = b.pot as string;
+    const check = checkDemoAct(b, demo.info, {
+      hasReceipt: (h) => d.receipts.has(pot, h),
+      isBank: (addr) => !!d.bank?.desk.describe(pot, [addr])[addr],
+    });
     if (!check.ok) return c.json({ success: false, error: check.error }, 400);
     if (!demo.limiter.take(await d.ipOf(c)))
       return c.json({ success: false, error: "too many demo actions, try again in a minute" }, 429);
     try {
-      const r = await demo.act(check.call);
-      d.store.logRelay("demo-call", demo.info.pot, check.call.method, r.hash ?? null, true);
+      const r = await demo.act(pot, check.call);
+      d.store.logRelay("demo-call", pot, check.call.method, r.hash ?? null, true);
       return c.json({ success: true, data: { hash: r.hash, status: r.status } });
     } catch (e) {
-      d.store.logRelay("demo-call", demo.info.pot, check.call.method, null, false);
+      d.store.logRelay("demo-call", pot, check.call.method, null, false);
       return c.json({ success: false, error: String((e as Error).message).slice(0, 300) }, 502);
     }
   });
