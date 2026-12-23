@@ -44,3 +44,38 @@ export function formatIn(units: bigint, currency: Currency, perUsd: number): str
   const n = value.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${CURRENCY[currency].symbol}${n}`;
 }
+
+/** The money each family member thinks in, from their city. Unknown cities use US dollars. */
+const CITY_CURRENCY: Record<string, Currency> = {
+  london: "GBP",
+  manchester: "GBP",
+  birmingham: "GBP",
+  toronto: "CAD",
+  calgary: "CAD",
+  montreal: "CAD",
+  dublin: "EUR",
+  berlin: "EUR",
+  paris: "EUR",
+  lagos: "NGN",
+  ibadan: "NGN",
+  abuja: "NGN",
+  "port harcourt": "NGN",
+  enugu: "NGN",
+};
+export const currencyFor = (city: string | undefined): Currency =>
+  CITY_CURRENCY[(city ?? "").trim().toLowerCase()] ?? "USD";
+
+/** What one US dollar is in each currency, where that is known. */
+export type PerUsd = Partial<Record<Currency, number>>;
+
+/**
+ * An amount of a pot's own money (US dollars or euros) shown in `want`. Without
+ * the rates that takes, it is shown in the pot's own money.
+ */
+export function showIn(units: bigint, own: "USD" | "EUR", want: Currency, perUsd: PerUsd): string {
+  if (want === own) return formatIn(units, own, 1);
+  const euro = own === "EUR" ? perUsd.EUR : 1;
+  const rate = want === "USD" ? 1 : perUsd[want];
+  if (!euro || !rate) return formatIn(units, own, 1);
+  return formatIn(own === "EUR" ? BigInt(Math.round(Number(units) / euro)) : units, want, rate);
+}

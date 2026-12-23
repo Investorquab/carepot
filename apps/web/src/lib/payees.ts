@@ -1,3 +1,4 @@
+import { copiesName, nameInNote } from "@carepot/core";
 import type { BillView, PotView } from "./api";
 import { payeeBook } from "./demo";
 
@@ -21,22 +22,6 @@ export interface Payee {
 
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
-/** "Oja Pharmacy, blood pressure drugs" → "Oja Pharmacy". */
-export const nameInNote = (note: string) => note.split(/,|\s[·–-]\s/)[0]?.trim() || note;
-
-/** Letters and digits only, so "Ring Road Clinic." and "ring-road clinic" read the same. */
-const plain = (s: string) =>
-  s
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "");
-
-function copies(name: string, trusted: string): boolean {
-  const [a, b] = [plain(name), plain(trusted)];
-  if (Math.min(a.length, b.length) < 4) return a === b && a !== "";
-  return a.includes(b) || b.includes(a);
-}
-
 export function payeeOf(pot: PotView | undefined, bills: BillView[] | undefined, addr: string): Payee {
   const bank = pot?.banks?.[addr] ?? null;
   const base = { addr, bank, trusted: false, claimed: false, lookalike: null };
@@ -49,7 +34,7 @@ export function payeeOf(pot: PotView | undefined, bills: BillView[] | undefined,
   const last = [...(bills ?? [])].reverse().find((b) => b.to === addr && b.note);
   if (!last) return { ...base, name: bank ?? short(addr) };
   const said = nameInNote(last.note);
-  const lookalike = pot?.payees?.find((p) => copies(said, p.name))?.name ?? null;
+  const lookalike = pot?.payees?.find((p) => copiesName(said, p.name))?.name ?? null;
   return { ...base, name: said, claimed: true, lookalike };
 }
 

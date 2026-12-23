@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BillView, PotView } from "../src/lib/api";
-import { nameInNote, namer, payeeChoices, payeeOf } from "../src/lib/payees";
+import { namer, payeeChoices, payeeOf } from "../src/lib/payees";
 
 const clinic = "M_CLINIC";
 const pot = {
@@ -37,12 +37,6 @@ describe("who an address is", () => {
     expect(payeeOf(pot, [], "M_STRANGER").name).toBe("Opay ••6789");
     expect(payeeOf(pot, [], "GABCDEFGHIJKLMNOP").name).toBe("GABC…MNOP");
     expect(namer(pot, [])("G_MAMA")).toBe("Mama");
-  });
-
-  it("reads the name in front of a note", () => {
-    expect(nameInNote("Oja Pharmacy, blood pressure drugs")).toBe("Oja Pharmacy");
-    expect(nameInNote("Oja Pharmacy · drugs")).toBe("Oja Pharmacy");
-    expect(nameInNote("Mile-12 market")).toBe("Mile-12 market");
   });
 });
 

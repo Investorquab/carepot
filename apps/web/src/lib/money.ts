@@ -1,27 +1,5 @@
-import { CURRENCY, type Currency, formatIn } from "@carepot/core";
+import { CURRENCY, type Currency, currencyFor, type PerUsd, showIn } from "@carepot/core";
 import type { Rates } from "./api";
-
-/** The currency each family member thinks in, from their city. Unknown cities use US dollars. */
-const CITY_CURRENCY: Record<string, Currency> = {
-  london: "GBP",
-  manchester: "GBP",
-  birmingham: "GBP",
-  toronto: "CAD",
-  calgary: "CAD",
-  montreal: "CAD",
-  dublin: "EUR",
-  berlin: "EUR",
-  paris: "EUR",
-  lagos: "NGN",
-  ibadan: "NGN",
-  abuja: "NGN",
-  "port harcourt": "NGN",
-  enugu: "NGN",
-};
-
-export function currencyFor(city: string | undefined): Currency {
-  return CITY_CURRENCY[(city ?? "").trim().toLowerCase()] ?? "USD";
-}
 
 /**
  * What a pot holds: Circle's USDC (dollars) or EURC (euros). The contract works
@@ -46,26 +24,14 @@ export const potCurrency = (): Currency => potToken.base;
 export const potCode = (): string => potToken.code;
 export const potMoneyName = (): string => potToken.name;
 
-/** Pot units (USDC or EURC) as US dollars, or null without a euro rate. */
-function asUsd(u: bigint, rates: Rates | undefined): bigint | null {
-  if (potToken.base === "USD") return u;
-  const eur = rates?.EUR?.perUsd;
-  return eur ? BigInt(Math.round(Number(u) / eur)) : null;
-}
-
 /**
  * An amount of the pot's money shown in `currency`: "$12.50", "€11.40",
  * "£9.80". Without a rate it falls back to the pot's own money.
  */
 export function show(units: string | bigint, currency: Currency, rates: Rates | undefined): string {
-  const u = BigInt(units);
-  if (currency === potToken.base) return formatIn(u, currency, 1);
-  const usdUnits = asUsd(u, rates);
-  if (usdUnits === null) return formatIn(u, potToken.base, 1);
-  if (currency === "USD") return formatIn(usdUnits, "USD", 1);
-  const rate = rates?.[currency];
-  if (!rate) return formatIn(u, potToken.base, 1);
-  return formatIn(usdUnits, currency, rate.perUsd);
+  const perUsd: PerUsd = {};
+  for (const [code, rate] of Object.entries(rates ?? {})) perUsd[code as Currency] = rate.perUsd;
+  return showIn(BigInt(units), potToken.base, currency, perUsd);
 }
 
 export const usd = (units: string | bigint) => show(units, "USD", undefined);

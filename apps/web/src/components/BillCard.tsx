@@ -1,9 +1,9 @@
-import type { Currency } from "@carepot/core";
+import { type Currency, whatFor } from "@carepot/core";
 import { useQuery } from "@tanstack/react-query";
 import { api, BILL, type BillView, HOLD, type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { ago, categoryLabel, deciders, orList } from "../lib/hooks";
 import { show } from "../lib/money";
-import { nameInNote, type Payee, payeeOf, short } from "../lib/payees";
+import { type Payee, payeeOf, short } from "../lib/payees";
 import { waitText } from "../lib/rules";
 import { billRequest, whatsappLink } from "../lib/share";
 import { emergencyLeft, send } from "../lib/wallet";
@@ -108,11 +108,8 @@ export function BillCard({
   const others = deciders(pot, bill.requester)
     .filter((m) => m.addr !== bill.to && !bill.approvals.includes(m.addr))
     .map((m) => m.name);
-  // "Oja Pharmacy, blood pressure drugs": the name is already in the sentence above it.
-  const what =
-    nameInNote(bill.note) === payee.name
-      ? bill.note.slice(payee.name.length).replace(/^[\s,]+/, "")
-      : bill.note;
+  // The payee's name is already in the sentence above it.
+  const what = whatFor(bill.note, payee.name);
 
   const approve = () =>
     run("Approving", async () => {

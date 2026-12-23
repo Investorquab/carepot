@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rates } from "../src/lib/api";
 import {
-  currencyFor,
   displayAmount,
   nairaSource,
   potCode,
@@ -22,10 +21,7 @@ const rates: Rates = {
 };
 
 describe("money", () => {
-  it("picks each member's currency from their city, or dollars", () => {
-    expect(currencyFor("London")).toBe("GBP");
-    expect(currencyFor(" ibadan ")).toBe("NGN");
-    expect(currencyFor("Houston")).toBe("USD");
+  it("uses each member's currency when its rate is known, or dollars", () => {
     expect(usableCurrency("Toronto", rates)).toBe("USD"); // no CAD rate known
     expect(usableCurrency("Lagos", rates)).toBe("NGN");
   });

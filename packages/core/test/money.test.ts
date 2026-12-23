@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatIn, fromUnits, toUnits } from "../src/index.js";
+import { currencyFor, formatIn, fromUnits, showIn, toUnits } from "../src/index.js";
 
 describe("amounts", () => {
   it("parses decimal text into 7-decimal units", () => {
@@ -20,5 +20,23 @@ describe("amounts", () => {
     expect(formatIn(1_000_000_000n, "GBP", 0.79)).toBe("£79.00");
     expect(formatIn(1_000_000_000n, "CAD", 1.38)).toBe("C$138.00");
     expect(formatIn(1_000_000_000n, "NGN", 1530)).toBe("₦153,000");
+  });
+
+  it("picks each member's money from their city, or dollars", () => {
+    expect(currencyFor("London")).toBe("GBP");
+    expect(currencyFor(" ibadan ")).toBe("NGN");
+    expect(currencyFor("Houston")).toBe("USD");
+    expect(currencyFor(undefined)).toBe("USD");
+  });
+
+  it("shows a dollar or a euro pot's money in anyone's, and in its own when a rate is missing", () => {
+    const perUsd = { GBP: 0.78, EUR: 0.88 };
+    expect(showIn(100_000_000n, "USD", "GBP", perUsd)).toBe("£7.80");
+    expect(showIn(100_000_000n, "EUR", "EUR", {})).toBe("€10.00");
+    expect(showIn(100_000_000n, "EUR", "USD", perUsd)).toBe("$11.36");
+    expect(showIn(100_000_000n, "EUR", "GBP", perUsd)).toBe("£8.86");
+    expect(showIn(0n, "USD", "GBP", perUsd)).toBe("£0.00");
+    expect(showIn(100_000_000n, "USD", "NGN", perUsd)).toBe("$10.00");
+    expect(showIn(100_000_000n, "EUR", "GBP", { GBP: 0.78 })).toBe("€10.00");
   });
 });
