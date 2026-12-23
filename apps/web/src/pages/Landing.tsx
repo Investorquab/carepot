@@ -38,7 +38,8 @@ function useReducedMotion() {
  */
 function HeroLoop() {
   const reduce = useReducedMotion();
-  const [step, setStep] = useState(reduce ? LAST_STEP : 0);
+  // It starts with the pot full: that is also what shows before any script runs.
+  const [step, setStep] = useState(reduce ? LAST_STEP : SIBLINGS.length);
   useEffect(() => {
     if (reduce) {
       setStep(LAST_STEP);
@@ -106,14 +107,22 @@ function ProofStrip() {
           </li>
         ))}
       </ul>
-      {demo?.example && (
-        <p className="small">
-          One family's pot to look into:{" "}
-          <a href={contractLink(demo.example)} target="_blank" rel="noreferrer">
-            {demo.example.slice(0, 8)}…{demo.example.slice(-6)} on stellar.expert
-          </a>
-        </p>
-      )}
+      <noscript>
+        <p className="small">The numbers need JavaScript to load. They are also at the link below.</p>
+      </noscript>
+      <p className="small">
+        <a href="/api/proof" target="_blank" rel="noreferrer">
+          The same numbers as JSON
+        </a>
+        {demo?.example && (
+          <>
+            {" · "}
+            <a href={contractLink(demo.example)} target="_blank" rel="noreferrer">
+              One family's pot, {demo.example.slice(0, 8)}…{demo.example.slice(-6)}, on stellar.expert
+            </a>
+          </>
+        )}
+      </p>
     </section>
   );
 }

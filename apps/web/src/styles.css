@@ -157,6 +157,7 @@ h1 .num,
 }
 .shell-bar {
   max-width: 1040px;
+  min-height: 63px; /* with or without links in it, so nothing below moves when they come */
   margin: 0 auto;
   padding: var(--s3) var(--s4);
   display: flex;

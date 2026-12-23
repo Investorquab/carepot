@@ -4,14 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1C2545" />
-    <meta name="description" content="One pot for Mum, filled by her children abroad. Spending limits and family approval are enforced on Stellar." />
+    <meta name="description" content="Brothers and sisters abroad fill one pot for their parent. The parent pays bills from a phone, within limits the family sets. Anything bigger waits for a yes. A contract on Stellar keeps the rules." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Carepot" />
+    <meta property="og:url" content="https://carepot.vercel.app/" />
+    <meta property="og:title" content="One pot for Mama. Her children abroad fill it." />
+    <meta property="og:description" content="The parent pays bills from a phone, within limits the family sets. Anything bigger waits for a yes. A contract on Stellar keeps the rules, and everyone sees the same ledger." />
+    <meta property="og:image" content="https://carepot.vercel.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Carepot jar, filled in three colours by Tunde in London, Bisi in Houston and Kemi in Toronto." />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <title>Carepot</title>
+    <title>Carepot: one pot for Mama, filled by her children abroad</title>
   </head>
   <body>
     <div id="root"></div>
+    <!-- A build writes the first page in here (see vite.config.ts). It isn't what other addresses show. -->
+    <script>
+      if (location.pathname !== "/") document.getElementById("root").replaceChildren();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
