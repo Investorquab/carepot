@@ -90,7 +90,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 
 | What | Result |
 | --- | --- |
-| Tests in `pnpm check` | 373: 78 for the contract, 216 for the server, 58 for the app, 21 for what they share |
+| Tests in `pnpm check` | 376: 78 for the contract, 216 for the server, 61 for the app, 21 for what they share |
 | Small changes made to the contract to see if the tests notice | 489, of which 44 didn't compile, 441 were noticed and 4 weren't. Those four can't change an answer |
 | Random attack games by a group too small to approve a bill | 6,000, never more than the reserve in a month |
 | Accessibility: 43 screens on a phone and a laptop, checked by axe against WCAG 2.2 A and AA | Nothing found. Axe sees only part of what can be wrong, and nobody with a screen reader has tried it |
