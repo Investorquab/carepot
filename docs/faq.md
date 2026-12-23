@@ -62,6 +62,14 @@ A shop can also [print its address as a code](https://carepot.vercel.app/shop). 
 
 The anchor here is our own test one. The USDC really moves on Stellar, but no bank is paid.
 
+## Does it work with an anchor that isn't yours?
+
+**Money in: yes.** On *Add money*, a sibling can pick Stellar's public test anchor. The Stellar Development Foundation runs it, and we have no part in it. They sign in there with their passkey, fill in its own page, and it pays USDC into their Carepot account ([its payment](https://stellar.expert/explorer/testnet/tx/672fa6296844c6e36fa693e2f5329c0e10f263df01d8c460f41c43ff08296334)). One more tap puts the money in the pot, counted as theirs ([into the pot](https://stellar.expert/explorer/testnet/tx/4f10da74832346f88aa47bbcad3d75c534558633eb279f9acaee5a06f6b2d9d5)).
+
+Nothing about it is special to that anchor. The app follows Stellar's published standards: SEP-1 to find it, SEP-45 to sign in with a passkey account (SEP-10 for the plain accounts in the demo) and SEP-24 for the transfer. Before the passkey signs, the app checks that it is asked for a sign-in and nothing else: for this account, at this anchor, signed by the anchor first.
+
+**Money out: not yet.** We tried that too. A pot [paid the anchor](https://stellar.expert/explorer/testnet/tx/7a7157d88434d9518eb41cf9b481e73ca83ac43aa947404087f2c7da3850de25), and the anchor found the payment and matched it to the right cash-out. Then its sample back office stopped with an error. Its public source shows why: it reads the payment from a transaction's outermost call, and here the pot pays from inside one. So cashing out, and paying a shop's bank account, stay with our own test anchor for now.
+
 ## What if Mama has an emergency and nobody answers?
 
 1. **One yes.** Mama taps **Emergency**. The family's phones ring, and one yes is enough, up to what is left of this month's reserve or of that hospital's own limit. A bigger bill needs the usual number of approvals, so two people can't empty the pot by calling something an emergency.

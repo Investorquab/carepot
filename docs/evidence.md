@@ -52,7 +52,8 @@ Testnet keeps this pot until about 20 June 2027 unless it is reset before.
 | Setting up a pot: invite, everyone agrees to the same rules, then it is made | `e2e:setup` |
 | Signing in on another phone that has the passkey | `e2e:family`, `e2e:recovery` |
 | A lost phone: two siblings put a new one on the account, and the app asks the family to set that up in time | `e2e:recovery`, `e2e:recovery-rules` |
-| Money in by bank transfer (SEP-6 style) and cash-out (SEP-24), at a test bank | `e2e:judge`, `e2e:cashout` |
+| Money from a bank through an anchor that isn't ours, Stellar's public test anchor, signed in with a passkey (SEP-1, 10, 24 and 45) | [its payment](https://stellar.expert/explorer/testnet/tx/672fa6296844c6e36fa693e2f5329c0e10f263df01d8c460f41c43ff08296334), [into the pot](https://stellar.expert/explorer/testnet/tx/4f10da74832346f88aa47bbcad3d75c534558633eb279f9acaee5a06f6b2d9d5), `e2e:anchor` |
+| Money in by bank transfer (SEP-6 style) and cash-out (SEP-24), at our own test bank | `e2e:judge`, `e2e:cashout` |
 | The ledger, everyone in their own currency, and as a spreadsheet | `e2e:demo`, web tests |
 | Fair shares, year in review, WhatsApp summaries | core and web tests, `e2e:demo` |
 | Mama's pages in English, Pidgin and Yoruba, with bigger text | `e2e:demo`, `e2e:access`. No native speaker has reviewed the translations yet |
@@ -63,7 +64,7 @@ Testnet keeps this pot until about 20 June 2027 unless it is reset before.
 
 ## The live runs
 
-Each starts the app and a server of its own, drives real browsers, and makes real transactions on testnet. The family, setup, recovery and access runs sign with Chrome's test authenticator, which makes true passkey signatures without a finger. No phone has been used for these.
+Each starts the app and a server of its own, drives real browsers, and makes real transactions on testnet. The family, anchor, setup, recovery and access runs sign with Chrome's test authenticator, which makes true passkey signatures without a finger. No phone has been used for these.
 
 Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this table.
 
@@ -76,7 +77,8 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 | `e2e:demo` | Every role, three languages, a receipt photo checked against its hash on chain, care, WhatsApp, the year |
 | `e2e:rings` | Phones ring with the app closed, one tap opens the bill, the answer rings back, and an emergency called off goes quiet |
 | `e2e:shop` | A shop's code, paid at the counter. The same name on another account, held and turned down. One bill sent as a link |
-| `e2e:cashout` | SEP-24: the anchor's own page, a yes from the family, the USDC sent, the (pretend) naira paid out |
+| `e2e:anchor` | Tunde signs in at Stellar's own test anchor with his passkey, fills in its page, gets its USDC and puts it in the pot. A visitor does the same in the demo. It needs that anchor to be up |
+| `e2e:cashout` | SEP-24: our own anchor's page, a yes from the family, the USDC sent, the (pretend) naira paid out |
 | `e2e:recovery` | The home pages ask the family to get ready, Mama loses her phone, two siblings put her new one on her account, and the old passkey stops working |
 | `e2e:recovery-rules` | The account itself refuses one helper alone |
 | `e2e:access` | Every page against axe's rules, at three widths, and the first page without JavaScript |
@@ -88,7 +90,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 
 | What | Result |
 | --- | --- |
-| Tests in `pnpm check` | 364: 78 for the contract, 211 for the server, 54 for the app, 21 for what they share |
+| Tests in `pnpm check` | 373: 78 for the contract, 216 for the server, 58 for the app, 21 for what they share |
 | Small changes made to the contract to see if the tests notice | 489, of which 44 didn't compile, 441 were noticed and 4 weren't. Those four can't change an answer |
 | Random attack games by a group too small to approve a bill | 6,000, never more than the reserve in a month |
 | Accessibility: 43 screens on a phone and a laptop, checked by axe against WCAG 2.2 A and AA | Nothing found. Axe sees only part of what can be wrong, and nobody with a screen reader has tried it |

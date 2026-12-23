@@ -66,6 +66,8 @@ Attackers we assumed: a stranger, a stranger with an invite link, one dishonest 
 
 **The demo.** A visitor can act only in their own family, pay only its payees and the test bank, and only small amounts. No family's pot can be reached with another's token.
 
+**Signing in at somebody else's anchor.** An anchor chooses what the passkey is asked to sign, so the app reads it first. It refuses a payment, a payment tucked inside the sign-in, another account, another site, halves of two sign-ins, and a sign-in the anchor hasn't signed itself. The server does the same before it signs for the demo's people. All demo families have the same people behind them, so each family is a customer of its own at the anchor, and one visitor can't see another's transfers.
+
 **A swapped shop code.** A code with the pharmacy's name and another account waits for the family, and the person paying and everyone who could approve it see a warning (`e2e:shop`).
 
 **Leaks.** No secret in the code, the git history or the built app, and no source maps.
@@ -80,7 +82,7 @@ Written out in the [questions and answers](docs/faq.md#what-are-the-trust-trade-
 - The server makes the pot from the agreed draft. If it cheated, the Rules page would show it, because that page reads the contract.
 - Pots are public: amounts, notes, hours of care, and who has a ringing phone. A receipt photo opens for anyone who knows its hash, which is on chain.
 - The demo family's keys are on the server.
-- The test bank has no SEP-10 sign-in.
+- Our own test bank has no sign-in (SEP-10).
 
 ## Not tested
 

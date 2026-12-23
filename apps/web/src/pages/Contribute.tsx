@@ -7,6 +7,7 @@ import { AddressBox } from "../components/AddressBox";
 import { BankPayIn } from "../components/BankPayIn";
 import { Monthly } from "../components/Monthly";
 import { Problem, Shell, Waiting } from "../components/Shell";
+import { StellarAnchor } from "../components/StellarAnchor";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { minutesLabel, monthlyOf, onDay, useMember, usePot, useRefresh } from "../lib/hooks";
@@ -29,10 +30,12 @@ export function Contribute({ id }: { id: string }) {
   const refresh = useRefresh(id);
   const [amount, setAmount] = useState("");
   const [everyMonth, setEveryMonth] = useState(false);
+  const [added, setAdded] = useState(0);
   const { run, sheet, busy } = useAction(() => {
     refresh();
     setAmount("");
     setEveryMonth(false);
+    setAdded((n) => n + 1);
   });
   const wallet = useQuery({
     queryKey: ["walletBalance", pot.data?.token, me?.addr],
@@ -69,19 +72,21 @@ export function Contribute({ id }: { id: string }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (units <= 0n || tooMuch) return;
-    if (everyMonth) return give();
+    if (everyMonth) give();
+    else add(units);
+  };
+  const add = (much: bigint) =>
     run("Adding to the pot", async () => {
-      const res = await send((c) => c.contribute({ from: me.addr, amount: units }), id, {
+      const res = await send((c) => c.contribute({ from: me.addr, amount: much }), id, {
         method: "contribute",
-        amount: unitsToDecimal(units),
+        amount: unitsToDecimal(much),
       });
       return {
         title: "Added",
-        detail: `${show(units, currency, r)} is in the pot for ${parent?.name ?? "the family"}.`,
+        detail: `${show(much, currency, r)} is in the pot for ${parent?.name ?? "the family"}.`,
         hash: res.hash,
       };
     });
-  };
   const give = () =>
     run("Setting up your monthly payment", async () => {
       const res = await send(
@@ -209,8 +214,10 @@ export function Contribute({ id }: { id: string }) {
           </button>
           {have === 0n && (
             <div className="note small">
-              Your Carepot account has no {potCode()} yet. Send {potCode()} on Stellar to your account
-              address:
+              Your Carepot account has no {potCode()} yet.{" "}
+              {potCode() === "USDC" && "Get some from Stellar's test anchor below, or send "}
+              {potCode() === "EURC" && "Send "}
+              {potCode()} on Stellar to your account address:
               <div className="address" style={{ marginTop: 8 }}>
                 {me.addr}
               </div>
@@ -225,6 +232,10 @@ export function Contribute({ id }: { id: string }) {
             currency={currency}
             shown={show(units, currency, r)}
             onDone={refresh}
+            other={
+              // Once its money is in the pot, it starts over.
+              <StellarAnchor key={added} account={me.addr} passkey={!demoAs} busy={busy} onAdd={add} />
+            }
           />
         )}
 

@@ -5,6 +5,7 @@
 #   monthly a passkey signature that gives every month, until it is stopped
 #   shop    a shop's printed code, paid; the same name on another account, held
 #   access  every page checked by axe at three widths
+#   anchor  money from a bank through Stellar's own test anchor, which has to be up
 name: Judge's path on testnet
 
 on:
@@ -18,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [judge, monthly, shop, access]
+        run: [judge, monthly, shop, access, anchor]
     name: e2e:${{ matrix.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 25

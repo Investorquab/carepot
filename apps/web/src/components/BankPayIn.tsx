@@ -1,5 +1,5 @@
 import type { Currency } from "@carepot/core";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type PayIn, startPayIn, transferArrived } from "../lib/anchor";
 import { txLink } from "../lib/config";
 import { unitsToDecimal } from "../lib/demo";
@@ -8,11 +8,45 @@ import { plainError } from "../lib/errors";
 const MAX = 500_000_000n;
 
 /**
- * Money in by bank transfer: the anchor takes the transfer and pays the same
- * amount in USDC to the sibling's own deposit address, so the pot records who it
- * is from. Here the bank is pretend; the USDC payment that follows is real.
+ * Money in by bank transfer, through an anchor. There are two to try: our own
+ * test bank, which pays the pot itself, and `other`, one that isn't ours.
  */
-export function BankPayIn({
+export function BankPayIn({ other, ...ours }: Parameters<typeof OurTestBank>[0] & { other: ReactNode }) {
+  const [own, setOwn] = useState(true);
+  return (
+    <section className="card stack" aria-labelledby="bank-h">
+      <h2 id="bank-h">Or send it from your bank</h2>
+      <p>
+        No wallet needed. An anchor, a Stellar partner that works with banks, takes your bank transfer and
+        pays it out as USDC.
+      </p>
+      <fieldset className="chips">
+        <legend style={{ marginBottom: 8 }}>
+          <b>Which anchor</b>
+        </legend>
+        {[true, false].map((v) => (
+          <button
+            type="button"
+            key={String(v)}
+            className="chip"
+            aria-pressed={own === v}
+            onClick={() => setOwn(v)}
+          >
+            {v ? "Carepot's test bank" : "Stellar's test anchor"}
+          </button>
+        ))}
+      </fieldset>
+      {own ? <OurTestBank {...ours} /> : other}
+    </section>
+  );
+}
+
+/**
+ * Our own test anchor pays the same amount in USDC to the sibling's own deposit
+ * address, so the pot records who it is from. The bank is pretend; the USDC
+ * payment that follows is real.
+ */
+function OurTestBank({
   account,
   units,
   currency,
@@ -59,12 +93,8 @@ export function BankPayIn({
   });
 
   return (
-    <section className="card stack" aria-labelledby="bank-h">
-      <h2 id="bank-h">Or send it from your bank</h2>
-      <p>
-        No wallet needed. An anchor (a Stellar partner that works with banks) takes your bank transfer and
-        pays the same amount into the pot at your own deposit address, so it counts as from you.
-      </p>
+    <>
+      <p>It pays the pot itself, at your own deposit address, so the money counts as from you.</p>
       {!details && (
         <button type="button" className="btn secondary block" onClick={ask} disabled={busy || !fits}>
           {fits ? `Get the bank details for ${shown}` : "Get the bank details"}
@@ -104,6 +134,6 @@ export function BankPayIn({
       <p className="small muted">
         This is a test bank, so there is nothing to send. The USDC that arrives is a real payment on testnet.
       </p>
-    </section>
+    </>
   );
 }

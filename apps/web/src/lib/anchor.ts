@@ -1,5 +1,5 @@
 import type { Currency } from "@carepot/core";
-import { get, NotFound, post } from "./api";
+import { get, NotFound, post, Refused } from "./api";
 import { config } from "./config";
 
 /**
@@ -7,22 +7,22 @@ import { config } from "./config";
  * anchor on Carepot's own server. Its Stellar side is real, its bank side is
  * pretend, and every screen that shows it says so.
  */
-let toml: Promise<string> | null = null;
+const tomls = new Map<string, Promise<string>>();
 
-/** SEP-1: the anchor says where its servers are in its stellar.toml. */
-async function serverAt(key: string): Promise<string> {
-  toml ??= fetch(`${config.homeDomain}/.well-known/stellar.toml`).then((r) => r.text());
-  const found = await toml.catch(() => {
-    toml = null;
-    return "";
-  });
-  const url = new RegExp(`^${key}\\s*=\\s*"([^"]+)"`, "m").exec(found)?.[1];
-  if (!url) {
-    toml = null;
-    throw new Error(`the anchor names no ${key}`);
-  }
-  return url;
+/** SEP-1: an anchor says where its servers are in the stellar.toml of its domain. Answers for one key at a time. */
+export async function stellarToml(home: string): Promise<(key: string) => string> {
+  const page = tomls.get(home) ?? fetch(`${home}/.well-known/stellar.toml`).then((r) => r.text());
+  tomls.set(home, page);
+  const found = await page.catch(() => "");
+  return (key) => {
+    const value = new RegExp(`^${key}\\s*=\\s*"([^"]+)"`, "m").exec(found)?.[1];
+    if (value) return value;
+    // Whatever that was, it wasn't the file. The next question asks for it again.
+    tomls.delete(home);
+    throw new Refused("The anchor didn't answer. Try again in a minute.", 503);
+  };
 }
+const serverAt = async (key: string) => (await stellarToml(config.homeDomain))(key);
 /** Interactive withdrawals (SEP-24), for cashing out. */
 export const sep24 = () => serverAt("TRANSFER_SERVER_SEP0024");
 /** Payments into and out of bank accounts without the anchor's own pages (SEP-6). */

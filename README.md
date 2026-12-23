@@ -25,7 +25,7 @@ That opens the app from your checkout at http://localhost:5173, talking to our h
 | Command | What it does |
 | --- | --- |
 | `pnpm verify` | The demo without a browser: it asks the server for a family, acts in it, and checks every result on Stellar's public RPC |
-| `pnpm check` | Lint, types, 364 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
+| `pnpm check` | Lint, types, 373 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
 
 Every setting is optional and explained in [`apps/api/.env.example`](apps/api/.env.example). To host it yourself, see [docs/deploy.md](docs/deploy.md).
 
@@ -93,7 +93,8 @@ sequenceDiagram
 | Passkey smart accounts, OpenZeppelin Channels | Signing with a fingerprint, and fees the family never sees |
 | Circle USDC and EURC | The pot's money |
 | Reflector | Exchange rates, refused when stale or when sources disagree |
-| SEP-1, SEP-6, SEP-24 | Bank transfers in, bank accounts and cash out |
+| SEP-1, SEP-10, SEP-24, SEP-45 | Money from a bank through [Stellar's own test anchor](docs/faq.md#does-it-work-with-an-anchor-that-isnt-yours), signed in with a passkey |
+| SEP-1, SEP-6, SEP-24 | Shops' bank accounts and cash out, at a test anchor of ours |
 
 **What it costs.** Measured on testnet in December 2026, a payment by passkey costs about 0.07 XLM and a yes 0.03, under one US cent each. The server pays it. Nearly all of it is rent for keeping the bill on the ledger. On the public network we [work it out](docs/faq.md#what-does-it-cost-and-who-pays) at under two cents a payment.
 
@@ -102,7 +103,7 @@ sequenceDiagram
 Real, on testnet: the contract, every payment, approval and vote, passkey signatures, sponsored fees, exchange rates, and notifications. Not real, or not finished:
 
 - **The money.** Test USDC only. We attacked it ourselves and wrote down [what we found](audit.md), but nobody outside has audited it. Don't use real money.
-- **The bank.** The anchor is our own test one. The USDC really moves on Stellar; the naira doesn't exist. A real anchor would have to offer lasting addresses for bank accounts.
+- **The bank.** A sibling's money can come through Stellar's own test anchor, which we have no part in. Paying shops' bank accounts and cashing out use a test anchor of ours: the USDC really moves, the naira doesn't exist. A real anchor would have to offer lasting addresses for bank accounts.
 - **The demo family's keys** are on the server, so you can try it without signing in. Real pots have no keys there.
 - **W addresses** can't receive classic payments, which most exchanges send. Siblings can use a bank transfer or add money in the app.
 - **Not tested on real phones by strangers yet.** The passkeys in our automated runs come from Chrome's test authenticator. The Pidgin and Yoruba texts need a native speaker.

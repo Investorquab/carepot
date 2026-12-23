@@ -20,7 +20,8 @@
     "e2e:recovery": "tsx e2e/recovery.ts",
     "e2e:recovery-rules": "tsx e2e/recovery-rules.ts",
     "e2e:cashout": "tsx e2e/cashout.ts",
-    "e2e:eurc": "tsx e2e/eurc.ts"
+    "e2e:eurc": "tsx e2e/eurc.ts",
+    "e2e:anchor": "tsx e2e/anchor.ts"
   },
   "dependencies": {
     "@carepot/core": "workspace:*",
