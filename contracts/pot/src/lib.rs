@@ -29,6 +29,8 @@ mod votes;
 #[cfg(test)]
 mod attack_test;
 #[cfg(test)]
+mod edges_test;
+#[cfg(test)]
 mod test;
 
 pub use error::Error;
@@ -81,6 +83,12 @@ fn care_kinds() -> [Symbol; 5] {
         symbol_short!("errand"),
         symbol_short!("other"),
     ]
+}
+
+/// The ids one page of a list covers: from `from_id` up, at most `limit` and never more than 50.
+fn page(from_id: u64, limit: u32, next: u64) -> core::ops::Range<u64> {
+    let first = from_id.max(1);
+    first..next.min(first.saturating_add(limit.min(MAX_PAGE) as u64))
 }
 
 #[contract]
@@ -521,17 +529,8 @@ impl Pot {
     pub fn bills(env: Env, from_id: u64, limit: u32) -> Vec<Bill> {
         let next: u64 = env.storage().instance().get(&DataKey::NextBill).unwrap();
         let mut out = Vec::new(&env);
-        let mut id = if from_id == 0 { 1 } else { from_id };
-        let cap = if limit > MAX_PAGE { MAX_PAGE } else { limit };
-        while id < next && out.len() < cap {
-            if let Some(b) = env
-                .storage()
-                .persistent()
-                .get::<_, Bill>(&DataKey::Bill(id))
-            {
-                out.push_back(b);
-            }
-            id += 1;
+        for id in page(from_id, limit, next) {
+            out.push_back(load_bill(&env, id));
         }
         out
     }
@@ -581,17 +580,8 @@ impl Pot {
             .get(&DataKey::NextProposal)
             .unwrap();
         let mut out = Vec::new(&env);
-        let mut id = if from_id == 0 { 1 } else { from_id };
-        let cap = if limit > MAX_PAGE { MAX_PAGE } else { limit };
-        while id < next && out.len() < cap {
-            if let Some(p) = env
-                .storage()
-                .persistent()
-                .get::<_, Proposal>(&DataKey::Proposal(id))
-            {
-                out.push_back(p);
-            }
-            id += 1;
+        for id in page(from_id, limit, next) {
+            out.push_back(load_proposal(&env, id));
         }
         out
     }
