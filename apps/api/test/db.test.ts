@@ -116,6 +116,19 @@ describe("Store", () => {
     expect(s.proof()).toMatchObject({ pots: 1, demoFamilies: 1, payments: 3 });
   });
 
+  it("tells an emergency nobody answered from a payment within the limits", () => {
+    const s = loaded();
+    const paid = rows.find((r) => r.kind === "paid" && r.detail === false);
+    if (!paid) throw new Error("no such payment recorded");
+    const emergency = { ...paid, eventId: "z1", kind: "held", detail: 6, billId: 900n } as const;
+    s.insert([emergency, { ...paid, eventId: "z2", billId: 900n }]);
+    const said = s.ledger(potInfo.id).filter((r) => r.kind === "paid" && r.detail === false);
+    expect(said.map((r) => [r.billId, r.unanswered])).toEqual([
+      [900, true],
+      [Number(paid.billId), false],
+    ]);
+  });
+
   it("knows everyone a pot has paid or been asked to pay", () => {
     const paid = rows.filter((r) => r.kind === "paid" || r.kind === "held").map((r) => r.to);
     expect(paid.length).toBeGreaterThan(0);

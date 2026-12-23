@@ -45,11 +45,14 @@ export function payeeOf(
   return { ...base, name: said, claimed: true, lookalike };
 }
 
-/** A readable name for any address in the pot. */
+/** A readable name for any address in the pot. One that copies a trusted payee's name says so. */
 export const namer = (pot: PotView | undefined, bills: BillView[] | undefined) => {
   const seen = new Map<string, string>();
   return (addr: string) => {
-    const name = seen.get(addr) ?? payeeOf(pot, bills, addr).name;
+    const known = seen.get(addr);
+    if (known) return known;
+    const p = payeeOf(pot, bills, addr);
+    const name = p.lookalike ? `${p.name} (another account)` : p.name;
     seen.set(addr, name);
     return name;
   };

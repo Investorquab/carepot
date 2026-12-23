@@ -175,6 +175,14 @@ async function family() {
       await open(page, "Dayo", at("/recovery"), /phone is lost/i);
       await open(page, "Dayo", at(`/year/${year}`), String(year));
     })(),
+    (async () => {
+      // Any pot can be read without signing in, as the example family is.
+      const page = await s.phone("a stranger");
+      await open(page, "a stranger", home, "without signing in");
+      await open(page, "a stranger", at("/ledger"), "Where the money went");
+      await open(page, "a stranger", at("/rules"), "Trusted payees");
+      await open(page, "a stranger", at("/bill/1"), "What happened");
+    })(),
   ]);
 }
 

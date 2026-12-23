@@ -1,6 +1,6 @@
 import type { Currency } from "@carepot/core";
 import { Link } from "wouter";
-import type { LedgerRow, PotView, Rates } from "../lib/api";
+import type { BillView, LedgerRow, PotView, Rates } from "../lib/api";
 import { txLink } from "../lib/config";
 import { ago, careLabel, categoryLabel, changeKindLabel, minutesLabel } from "../lib/hooks";
 import { show } from "../lib/money";
@@ -12,8 +12,8 @@ const HOLD_WHY: Record<number, string> = {
   3: "paying a family member",
   4: "a new payee",
   5: "it would use the reserve",
-  6: "emergency",
 };
+const EMERGENCY = 6;
 
 export function describe(r: LedgerRow, name: (a: string) => string) {
   switch (r.kind) {
@@ -25,12 +25,17 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
     case "paid":
       return {
         who: name(r.actor),
-        text: `${name(r.actor)} paid ${name(r.to ?? "")} · ${categoryLabel(r.category)}${r.detail === true ? " · approved" : ""}`,
+        text: r.unanswered
+          ? `Nobody answered ${name(r.actor)}, so the pot paid ${name(r.to ?? "")} · ${categoryLabel(r.category)}`
+          : `${name(r.actor)} paid ${name(r.to ?? "")} · ${categoryLabel(r.category)}${r.detail === true ? " · approved" : ""}`,
       };
     case "held":
       return {
         who: name(r.actor),
-        text: `${name(r.actor)} asked the family · ${HOLD_WHY[Number(r.detail)] ?? "held"}`,
+        text:
+          Number(r.detail) === EMERGENCY
+            ? `${name(r.actor)} raised an emergency · ${name(r.to ?? "")}`
+            : `${name(r.actor)} asked to pay ${name(r.to ?? "")} · ${HOLD_WHY[Number(r.detail)] ?? "held"}`,
       };
     case "approved":
       return { who: name(r.actor), text: `${name(r.actor)} approved bill ${r.billId}` };
@@ -70,16 +75,54 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
   }
 }
 
+/**
+ * What a row says, with a way to the page of its bill, where the note and the
+ * receipt are. Without `bills` there are no links: that page itself needs none.
+ */
+export function Said({
+  row,
+  name,
+  pot,
+  bills,
+}: {
+  row: LedgerRow;
+  name: (a: string) => string;
+  pot: string;
+  bills?: BillView[];
+}) {
+  const { text } = describe(row, name);
+  const [before, after] = text.split(` bill ${row.billId}`);
+  if (!bills || after === undefined) return text;
+  return (
+    <>
+      {before} <Link href={`/pot/${pot}/bill/${row.billId}`}>bill {row.billId}</Link>
+      {after}
+    </>
+  );
+}
+
+/** The same way for rows that say who was paid instead of the bill's number. */
+export function BillLink({ row, pot, bills }: { row: LedgerRow; pot: string; bills: BillView[] }) {
+  if (row.billId === null || (row.kind !== "paid" && row.kind !== "held")) return null;
+  const receipt = row.kind === "paid" && bills.some((b) => b.id === String(row.billId) && b.receipt);
+  return (
+    <Link className="when" href={`/pot/${pot}/bill/${row.billId}`}>
+      bill {row.billId}
+      {receipt && ", with its receipt"}
+    </Link>
+  );
+}
+
 export function Feed({
   rows,
   pot,
   name,
   currency,
   rates,
-  receiptOf,
+  bills,
 }: {
-  /** The bill page of a paid bill that has a receipt photo, if any. */
-  receiptOf?: (billId: number | null) => string | null;
+  /** Gives every bill's rows a link to its page. The bill's own page leaves this out. */
+  bills?: BillView[];
   rows: LedgerRow[];
   pot: PotView;
   name: (a: string) => string;
@@ -98,30 +141,29 @@ export function Feed({
   return (
     <ul className="feed">
       {rows.map((r) => {
-        const d = describe(r, name);
+        const { who: initial } = describe(r, name);
         const who = r.kind === "deposit" ? r.member : r.actor || null;
+        const amount = r.kind === "care" ? null : r.amount;
         return (
-          <li key={r.eventId}>
+          <li key={r.eventId} className="feed-row">
             <span className="dot" style={{ background: color(who) }} aria-hidden="true">
-              {d.who.slice(0, 1)}
+              {initial.slice(0, 1)}
             </span>
-            <span className="what">
-              {d.text}
+            <span className={amount ? "said" : "said wide"}>
+              <Said row={r} name={name} pot={pot.id} bills={bills} />
+            </span>
+            {amount && (
+              <span className={`amt num ${r.kind === "deposit" ? "in" : r.kind === "held" ? "held" : ""}`}>
+                {r.kind === "deposit" ? "+" : r.kind === "paid" ? "−" : ""}
+                {show(amount, currency, rates)}
+              </span>
+            )}
+            <span className="meta">
               <a className="when" href={txLink(r.tx)} target="_blank" rel="noreferrer">
                 {ago(r.at)} · see on Stellar
               </a>
-              {r.kind === "paid" && receiptOf?.(r.billId) && (
-                <Link className="when" href={receiptOf(r.billId) ?? ""}>
-                  receipt
-                </Link>
-              )}
+              {bills && <BillLink row={r} pot={pot.id} bills={bills} />}
             </span>
-            {r.amount && r.kind !== "care" && (
-              <span className={`amt num ${r.kind === "deposit" ? "in" : r.kind === "held" ? "held" : ""}`}>
-                {r.kind === "deposit" ? "+" : r.kind === "paid" ? "−" : ""}
-                {show(r.amount, currency, rates)}
-              </span>
-            )}
           </li>
         );
       })}

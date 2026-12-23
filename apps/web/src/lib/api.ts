@@ -106,6 +106,8 @@ export interface LedgerRow {
   billId: number | null;
   category: string | null;
   detail: number | boolean | null;
+  /** An emergency that nobody answered in time, so the pot paid it from the reserve. */
+  unanswered?: boolean;
   note?: string | null;
 }
 

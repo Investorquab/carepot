@@ -127,7 +127,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
                 .slice(-5)
                 .reverse()
                 .map((b) => (
-                  <li key={b.id} style={{ gridTemplateColumns: "1fr auto" }}>
+                  <li key={b.id} className="feed-short">
                     <span className="what">
                       <b>{name(b.to)}</b>
                       <span className="when">

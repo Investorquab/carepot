@@ -222,11 +222,7 @@ export function PotHome({ id }: { id: string }) {
               name={name}
               currency={currency}
               rates={r}
-              receiptOf={(b) =>
-                b !== null && bills.data?.some((x) => x.id === String(b) && x.receipt)
-                  ? `/pot/${id}/bill/${b}`
-                  : null
-              }
+              bills={bills.data ?? []}
             />
           </section>
         </div>

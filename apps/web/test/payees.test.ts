@@ -55,6 +55,8 @@ describe("who an address is", () => {
     expect(payeeOf(pot, [], "M_STRANGER").name).toBe("Opay ••6789");
     expect(payeeOf(pot, [], "GABCDEFGHIJKLMNOP").name).toBe("GABC…MNOP");
     expect(namer(pot, [])("G_MAMA")).toBe("Mama");
+    const copied = namer(pot, [bill("M_STRANGER", "Ring Road Clinic, X-ray")]);
+    expect(copied("M_STRANGER")).toBe("Ring Road Clinic (another account)");
   });
 });
 

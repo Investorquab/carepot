@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { describe, Feed } from "../components/Feed";
+import { BillLink, Feed, Said } from "../components/Feed";
 import { Shell, Waiting } from "../components/Shell";
 import { txLink } from "../lib/config";
 import { ledgerCsv, save } from "../lib/csv";
@@ -36,10 +36,6 @@ export function Ledger({ id }: { id: string }) {
     if (who !== "all" && (row.kind === "deposit" ? row.member : row.actor) !== who) return false;
     return true;
   });
-  const receiptOf = (billId: number | null) =>
-    billId !== null && bills.data?.some((b) => b.id === String(billId) && b.receipt)
-      ? `/pot/${id}/bill/${billId}`
-      : null;
   const cats = Object.entries(p.totals.byCategory).sort((a, b) => Number(BigInt(b[1]) - BigInt(a[1])));
   const maxCat = cats.reduce((a, [, v]) => (BigInt(v) > a ? BigInt(v) : a), 1n);
 
@@ -120,7 +116,14 @@ export function Ledger({ id }: { id: string }) {
           ) : (
             <>
               <div className="ledger-list">
-                <Feed rows={rows} pot={p} name={name} currency={currency} rates={r} receiptOf={receiptOf} />
+                <Feed
+                  rows={rows}
+                  pot={p}
+                  name={name}
+                  currency={currency}
+                  rates={r}
+                  bills={bills.data ?? []}
+                />
               </div>
               <div className="ledger-table">
                 <table className="table">
@@ -143,13 +146,8 @@ export function Ledger({ id }: { id: string }) {
                           })}
                         </td>
                         <td>
-                          {describe(row, name).text}
-                          {row.kind === "paid" && receiptOf(row.billId) && (
-                            <>
-                              {" · "}
-                              <Link href={receiptOf(row.billId) ?? ""}>receipt</Link>
-                            </>
-                          )}
+                          <Said row={row} name={name} pot={id} bills={bills.data ?? []} />{" "}
+                          <BillLink row={row} pot={id} bills={bills.data ?? []} />
                         </td>
                         <td className="r num" style={{ whiteSpace: "nowrap" }}>
                           {row.amount && row.kind !== "care"

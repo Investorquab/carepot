@@ -51,6 +51,8 @@ export interface LedgerRow {
   category: string | null;
   detail: number | boolean | null;
   note: string | null;
+  /** An emergency that nobody answered in time, so the pot paid it from the reserve. */
+  unanswered: boolean;
 }
 
 const SCHEMA = `
@@ -255,7 +257,11 @@ export class Store {
     if (!pot) return [];
     const rows = this.db
       .prepare(
-        `SELECT a.*, EXISTS (SELECT 1 FROM activity c WHERE c.tx = a.tx AND c.pot = a.pot AND c.kind = 'contributed') AS app
+        `SELECT a.*,
+           EXISTS (SELECT 1 FROM activity c WHERE c.tx = a.tx AND c.pot = a.pot AND c.kind = 'contributed') AS app,
+           a.kind = 'paid' AND a.detail = 'false' AND EXISTS (
+             SELECT 1 FROM activity h WHERE h.pot = a.pot AND h.kind = 'held' AND h.bill_id = a.bill_id
+           ) AS unanswered
          FROM activity a
          WHERE a.pot = ? AND a.kind != 'contributed' AND (? IS NULL OR a.event_id < ?)
          ORDER BY a.event_id DESC LIMIT ?`,
@@ -288,6 +294,7 @@ export class Store {
         category: (r.category as string | null) ?? null,
         detail: r.detail === null ? null : (JSON.parse(String(r.detail)) as number | boolean),
         note: (r.note as string | null) ?? null,
+        unanswered: !!r.unanswered,
       };
     });
   }

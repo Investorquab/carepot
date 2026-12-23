@@ -43,6 +43,16 @@ describe("the ledger as a spreadsheet", () => {
     expect(held).toContain(",,,25,USDC,5,");
   });
 
+  it("says when the pot paid an emergency because nobody answered", () => {
+    const bill = { to: "SHOP", amount: "80000000", billId: 3, category: "hospital" };
+    const [, asked, paid] = lines([
+      row({ ...bill, detail: false, unanswered: true }),
+      row({ ...bill, kind: "held", detail: 6 }),
+    ]);
+    expect(asked).toContain("Mama raised an emergency · Oja Pharmacy, Bodija");
+    expect(paid).toContain("Nobody answered Mama, so the pot paid Oja Pharmacy, Bodija · Hospital");
+  });
+
   it("doesn't let a note or a name run as a formula", () => {
     names.SHOP = '=HYPERLINK("https://evil.example","Refund")';
     for (const note of ["=1+1", "+234", "-1", "@SUM(A1)", "\t=1"]) {
