@@ -1,0 +1,6 @@
+# The version the released contract is built with, so the same source gives the same wasm.
+[toolchain]
+channel = "1.97.0"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32v1-none"]
+profile = "minimal"
