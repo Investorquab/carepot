@@ -12,7 +12,7 @@ We attacked our own code: the pot contract, the server and the web app. Each att
 
 **15 findings: 2 High, 7 Medium, 6 Low. All 15 are fixed.** The worst: a smaller group than the family had agreed on could empty the pot (F-1, and F-8 after F-1 was fixed). Pots made before v0.4.0 keep the code they were made with, because nobody can change a pot's code. No pot has ever held real money.
 
-Every new pot runs v0.5.0 (`d82e52e4…ef6a`): v0.4.0 and monthly payments. Those were attacked the same way before the release, and [nothing got through](#what-we-tried-that-didnt-work).
+Every new pot runs [v0.5.0](https://github.com/Investorquab/carepot/releases/tag/v0.5.0) (`d82e52e4…ef6a`): v0.4.0 and monthly payments. Those were attacked the same way before the release, and [nothing got through](#what-we-tried-that-didnt-work).
 
 ## What the product promises
 
