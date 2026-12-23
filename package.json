@@ -7,6 +7,9 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "demo": "node scripts/demo.mjs",
+    "demo:local": "node scripts/demo.mjs --local",
+    "verify": "pnpm --filter @carepot/api verify",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r --if-present typecheck",
