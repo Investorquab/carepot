@@ -1,111 +1,99 @@
 # Carepot internal audit
 
-An internal, attacker-minded audit of Carepot's code: the Soroban pot contract, the API server (fee forwarder, family setup, recovery, receipts, demo, mock anchor) and the web app. Each attack was written down first, run as a test or a script, and recorded whether it worked or not. Findings were fixed with a regression test that reproduces the attack, then attacked again. This is not a third-party audit.
+We attacked our own code: the pot contract, the server and the web app. Each attack was written down first, run as a test or a script, and recorded whether it worked or not. What worked was fixed, got a test that repeats the attack, and was attacked again. **This is not a third-party audit.**
 
-|                       |                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------ |
-| Date                  | 22 December 2026                                                                     |
-| Commit audited        | `57b5a9c` (fixes in the commits listed below)                                        |
-| Contract              | v0.2.0, wasm sha256 `0bad37db…862f`, demo pot `CAX44PAQ…UCHHBG` (testnet)            |
-| Tested against        | the code, local runs of the API, and Stellar testnet                                 |
-| Not attacked          | the live API server and the live web app (see [Not tested](#not-tested-and-trusted)) |
-| Tests after the audit | 36 contract, 98 API (4 new security tests), 12 core, 9 web                           |
+|  | First round | Second round |
+| --- | --- | --- |
+| Date | 22 December 2026 | 23 December 2026 |
+| Code | commit `57b5a9c`, contract v0.2.0 | commit `a39521d`, contract v0.3.0, and everything built since |
+| Why | before the first release families could use | another review found a way round a fix from round one, so the contract was read again from the start |
+| Found | F-1 to F-7 | F-8 to F-15 |
+| Result | fixed, F-1 and F-2 in v0.3.0 | fixed, F-8 to F-12 in v0.4.0 (`5039a884…3fd8`), the version every new pot runs |
 
-## Summary
+**15 findings: 2 High, 7 Medium, 6 Low. All 15 are fixed.** The worst: a smaller group than the family had agreed on could empty the pot (F-1, and F-8 after F-1 was fixed). Pots made before v0.4.0 keep the code they were made with, because nobody can change a pot's code. No pot has ever held real money.
 
-| Area                | What was tried                                                                                                                                            | Result                                 |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Leaks               | Secret scan of the tree, all git history and the built web bundle; source maps; screenshots                                                               | Nothing found                          |
-| Pot contract        | Unsigned calls, admin paths, limits, held bills, approvals, votes, the reserve, emergencies, the release after a wait                                     | 2 findings (F-1, F-2), fixed in v0.3.0 |
-| Fee forwarder       | Calls to other contracts, other functions, signatures made with the sponsor's account, mismatched authorisations, spoofed IP headers, using up the budget | 1 finding (F-6), fixed                 |
-| Family setup drafts | Reading without an invite, agreeing for someone else, changing rules without the organiser's key, agreeing to old rules, creating early                   | Held                                   |
-| Mock naira anchor   | Pages without a token, HTML injection, bad bank details, settling twice, listing other people's cash-outs                                                 | 2 findings (F-3, F-4), fixed           |
-| Lost-phone recovery | Requests for non-members, extra calls, helpers outside the rules, locking a member out                                                                    | 1 finding (F-5), fixed                 |
-| Receipts and demo   | Non-JPEG uploads, size, filling storage, demo payments outside the demo payees                                                                            | Held                                   |
-| Web app             | HTML injection sinks, keys in browser storage, framing                                                                                                    | 1 finding (F-7), fixed                 |
+## What the product promises
 
-**7 findings: 1 High, 3 Medium, 3 Low. All 7 are fixed; F-1 and F-2 needed a new contract release (v0.3.0).** The worst impact, before the fix: two family members acting together could empty the pot to any address through an emergency, even when the family required more approvals than that.
+1. Money leaves the pot only within a spender's limits, or when as many people agree as the family decided.
+2. Nobody can change the rules or take money without the family's vote. That includes the server and the organiser.
+3. Only members act for a pot, and each signs for themselves.
+4. Only people with the invite link can join a setup, and only each person can agree for themselves.
+5. Someone who loses their phone can get their account back with two siblings' help.
+6. The server's fee budget pays for Carepot family actions and nothing else.
 
-## Threat model
-
-Promises the product makes:
-
-1. Money leaves the pot only within a spender's limits or with the approvals the family set.
-2. Nobody, including the server and the organiser, can change the rules or take money without a family vote.
-3. Only members can act for a pot; each member signs their own actions.
-4. Only the people with the invite link can join a setup draft; only each person can agree for themselves.
-5. A member who loses their phone can get their account back with two siblings' help.
-6. The sponsored fee budget only pays for Carepot family actions.
-
-Attackers assumed: an anonymous visitor, a stranger with a family's invite link, a dishonest family member (or two working together), someone with access to the API server, and a judge reading the public repository.
+Attackers we assumed: a stranger, a stranger with an invite link, one dishonest member or several working together, someone who controls the server, and a reader of this repository.
 
 ## Findings
 
-| ID  | Severity | What was wrong, and the impact                                                                                                                                                                                                                                     | How it was shown                                                                                                                                            | Fix                                                                                                                                                                                                                                                                                             | Status                                                                          |
-| --- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| F-1 | High     | An emergency pays on the first approval, for any amount, to any address that isn't a member. So two members acting together could send the whole pot anywhere, even when the family requires two or more approvals for a held bill. This breaks promise 1.         | Contract test: with two approvals required, one sibling raised an emergency to an unknown address for the whole pot and one other sibling's yes paid it all | One yes pays only a trusted payee, or up to what the reserve has left this month for one-yes emergencies (tracked on chain, so small ones can't add up); anything else needs the usual approvals. Commit `220d12e`, release v0.3.0, test `two_people_cannot_empty_the_pot_through_an_emergency` | Fixed                                                                           |
-| F-2 | Low      | A sibling, who can't be given spending limits, could still pay a trusted payee directly, up to that payee's own monthly limit, with no approval. The money can only go to a payee the family trusts.                                                               | Contract test: a sibling paid the trusted clinic 600 at once                                                                                                | A payee's own limit applies only to parents and carers. Commit `220d12e`, release v0.3.0, test `a_payees_own_limit_is_only_for_people_who_spend`                                                                                                                                                | Fixed                                                                           |
-| F-3 | Medium   | The mock anchor matched a payment to a cash-out by finding the reference anywhere in the bill's note. One payment whose note held two references completed two cash-outs. With a real anchor, that would pay out twice.                                            | `anchor.test.ts`: "lets one pot payment settle only one cash-out" (failed before the fix)                                                                   | A payment settles at most one cash-out, and the reference must match a whole word                                                                                                                                                                                                               | Fixed                                                                           |
-| F-4 | Low      | `GET /sep24/transactions?account=` listed any account's cash-outs (bank, last four digits, amounts, references) without sign-in. The app never used it.                                                                                                            | `anchor.test.ts`: "doesn't list an account's cash-outs to anyone who asks" (returned 200 before the fix)                                                    | Route removed                                                                                                                                                                                                                                                                                   | Fixed                                                                           |
-| F-5 | Medium   | Anyone could open three recovery requests for a member's account and so block that member's real request, and repeat this every two days. Expired requests also kept counting until someone viewed the list.                                                       | `recovery.test.ts`: "doesn't let a stranger's requests lock a member out of recovery" (429 before the fix)                                                  | Cap per sender (by hashed IP) and per account; expired requests no longer count                                                                                                                                                                                                                 | Fixed                                                                           |
-| F-6 | Medium   | The rate limits had a daily cap for everyone but none per visitor. One visitor at the allowed per-minute rate could use the demo's whole day of actions in under an hour, switching the demo off for everyone, and could do the same to the day's fee sponsorship. | `forwarder.test.ts`: "keeps one client to a tenth of the day's budget" (one client got 300 before the fix)                                                  | Each client gets at most a tenth of the day's total                                                                                                                                                                                                                                             | Fixed. Many IP addresses together can still use up the cap (see residual risks) |
-| F-7 | Low      | The web app could be shown inside another site's frame (clickjacking). Passkey prompts don't appear inside cross-origin frames, which limits the harm.                                                                                                             | Response headers of the built app had no framing rules                                                                                                      | `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff` and a referrer policy in `apps/web/vercel.json`                                                                                                                                                                                          | Fixed in code; to check on the live site after deploy                           |
+### The contract
 
-The demo family's pot (`CAX44PAQ…UCHHBG`) still runs v0.2.0 until it is created again from the v0.3.0 release; testnet's contract upload fees are too high for that at the time of writing. F-1 can't be used there: the demo's members are the server's own test keys, and the demo only pays its own payees. New family pots are created from v0.3.0 once its code is on testnet; until then the server creates them from v0.2.0.
+| ID | Severity | What was wrong | Fix and the test that repeats the attack |
+| --- | --- | --- | --- |
+| F-1 | High | One yes paid an emergency of any size to any address, so two members could send the whole pot anywhere, even when the family required two approvals. | An emergency to someone the family doesn't trust pays at most what is left of the reserve on one yes. `220d12e`, `two_people_cannot_empty_the_pot_through_an_emergency` |
+| F-2 | Low | A sibling could pay a trusted payee alone, up to that payee's own limit. | A payee's limit is for parents and carers. `220d12e`, `a_payees_own_limit_is_only_for_people_who_spend` |
+| F-8 | High | Two of three siblings could still empty a pot that needs two approvals: vote to trust an account of their own, then call an emergency there and approve it. Voting the approvals down to one worked too. | A change that could let more money out needs as many people as a waiting bill does, not a plain majority. `5e1448e`, `two_of_three_siblings_cannot_drain_by_trusting_a_payee` |
+| F-9 | Medium | One yes paid an emergency of any size to any trusted payee, also to a taxi trusted for small rides. | One yes pays at most the payee's own limit or what is left of the reserve. `5e1448e`, `a_taxi_trusted_for_small_rides_cannot_be_sent_the_whole_pot_on_one_yes` |
+| F-10 | Medium | Emergencies on one yes and emergencies nobody answered each had the whole reserve, so a month could cost it twice. | They share one. `5e1448e`, `both_emergency_routes_share_one_reserve` |
+| F-11 | Low | A sibling could be given spending limits when the pot was made, or when they were added later, though siblings never spend alone. | Refused in both places. `5e1448e`, `a_sibling_cannot_be_given_spending_limits_at_creation_or_later` |
+| F-12 | Medium | New bills were kept on the ledger for 7 days instead of 30, because the renewal rule sat below the network's own minimum. A forgotten bill would have had to be restored for a fee. | Everything written lasts 30 days from its last use. `5e1448e`, `everything_written_lasts_thirty_days` |
 
-## What held
+### The server and the app
 
-- **Contract.**
-  - Every state change starts with the caller's signature check.
-  - There is no admin or upgrade function.
-  - Refused as expected:
-    - amounts of zero or less, and payments to the pot itself;
-    - payments to a member without the family;
-    - approving your own bill, approving twice, or a parent approving;
-    - voting twice, after the vote closes, or as a non-voter;
-    - releasing an emergency before the wait or as an outsider (error #42, then #20, on testnet), to an untrusted payee, or over the reserve.
-  - Evidence: the contract tests and the `e2e:setup` run on testnet.
-- **Forwarder.**
-  - It sponsors only:
-    - pot functions on pots this server indexes;
-    - a member account managing its own signers;
-    - creating a passkey wallet from the approved code.
-  - It refuses authorisations made with the sponsor's own account, and any whose function doesn't match the call.
-  - Client IP headers are only trusted behind the proxy, which replaces them, and the API port is bound to localhost.
-- **Setup drafts.** Each step needs the right secret: the invite key to read or join, the organiser's key to change the rules or create the pot, and each member's own key to agree. An agreement counts only for the current version of the rules, and the pot can't be created until everyone has agreed to that version (`drafts.test.ts`).
-- **Anchor pages.** Bank details are entered only on a page that needs the withdrawal's own token. All page output is escaped. Bank names come from a fixed list and account numbers must be exactly 10 digits.
-- **Demo.** A visitor can only pay the demo payees, with capped amounts, and only make the listed rule changes (`demo.test.ts`).
-- **Leaks.** No secret was found in the code, the git history or the built web app, and no source maps are shipped.
+| ID | Severity | What was wrong | Fix and the test that repeats the attack |
+| --- | --- | --- | --- |
+| F-3 | Medium | One payment whose note held two references completed two cash-outs at the test bank. | One payment settles one cash-out. `4ec440d`, "lets one pot payment settle only one cash-out" |
+| F-4 | Low | Anyone could list any account's cash-outs. | The route is gone. `4ec440d`, "doesn't list an account's cash-outs to anyone who asks" |
+| F-5 | Medium | Three made-up recovery requests blocked a member's real one. | Counted per sender as well, and old ones expire. `e4f2ba8`, "doesn't let a stranger's requests lock a member out of recovery" |
+| F-6 | Medium | One visitor could use up everybody's daily budget. | Everyone gets a share of it. `6aa9e85`, "keeps one client to a tenth of the day's budget" |
+| F-7 | Low | Another site could show the app inside a frame. | Refused by header. `0c7bbf4`, checked on the live site |
+| F-13 | Medium | Setting up recovery needs to know where an account was made. Anyone could send five made-up records about a member, which used up all five places and kept that member from setting recovery up. | The server takes only a transaction's hash and reads the rest from Stellar. `a44b573`, "reads where a member's account was made from Stellar, whatever a request claims" |
+| F-14 | Low | Naming a member was enough to register a phone for them, so a stranger's phones could push theirs off the list while the family read "Ringing now: Tunde". Found before release. | The member's passkey signs which phone rings for whom. `bd9e8b5`, "rings only a phone that the member's own passkey signed for" |
+| F-15 | Low | The cash-out page kept whole account numbers and names, and only ever showed the last four digits. | It keeps the four digits. Older rows are cut down at the next start. `a538b2e`, "cuts the whole account numbers an older version kept down to four digits" |
 
-## Accepted risks
+## What we tried that didn't work
 
-These are trade-offs of the design, written down in the [FAQ](docs/faq.md#what-are-the-trust-trade-offs):
+**The contract.** Paying nothing or less, or the pot itself. Paying a member without the others. Approving your own bill, a bill that pays you, twice, or as a parent. Voting twice, late, or as a parent. Counting the yes of someone since removed. Sending an unanswered emergency early, as an outsider, to someone untrusted, or beyond the reserve. Disguising the pot or a member behind an address with an id in it. Trusting one bank account and paying another at the same anchor. Swapping the code: the call that does it isn't in the wasm, which `pnpm verify` checks on the network's own copy.
 
-- A majority of siblings and carers can change any rule.
-- Any two siblings can restore an account. Helper keys sit in the browser's storage.
-- Joining a setup draft doesn't prove that the person owns the address they give.
-- Receipt photos can be read by anyone who knows the pot and the photo's hash, and the hash is on chain.
-- The server creates each pot from the agreed draft. A dishonest server could create a pot with different rules; families can check the rules on the Rules page and the code through the verified-build badge.
+**A group too small to approve a bill.** Random families, each with a gang one person too small, play forty moves with nobody stopping them: pay, call emergencies, approve, vote, wait for next month. In 6,000 games they never got more than the reserve in any month. Against v0.3.0, the same games took more than the reserve in 14 of 200. With one more person in the gang the same moves do empty the pot, as they should: that many can approve a bill. 200 games run with every `pnpm check`.
+
+**The tests themselves.** We changed the contract in 441 small ways and ran the tests against each. 38 didn't compile, 399 were caught, and 4 weren't; those four are in the functions that read lists page by page, and none could change an answer.
+
+**The server.** Calls to other contracts or functions, permissions signed with the sponsor's account, permissions that don't match the call, more than 4 of them, and a visitor address made up in a header: a direct call gets no new allowance that way, because only a request with the site's signed token may name its visitor. Setup steps without the right key, agreeing to old rules, creating a pot before everyone agreed. Phone addresses that aren't at a browser's own push service. Pointing somebody else's passkey at your account. HTML in bank pages. Receipts that aren't JPEGs, and too many of them.
+
+**The demo.** A visitor can act only in their own family, pay only its payees and the test bank, and only small amounts. No family's pot can be reached with another's token.
+
+**A swapped shop code.** A code with the pharmacy's name and another account waits for the family, and the person paying and everyone who could approve it see a warning (`e2e:shop`).
+
+**Leaks.** No secret in the code, the git history or the built app, and no source maps.
+
+## Risks we accept
+
+Written out in the [questions and answers](docs/faq.md#what-are-the-trust-trade-offs):
+
+- Enough members to approve a bill can always agree to move the money.
+- Any two siblings can put a new phone on someone's account. Their helper keys sit in browser storage.
+- Joining a setup doesn't prove who somebody is.
+- The server makes the pot from the agreed draft. If it cheated, the Rules page would show it, because that page reads the contract.
+- Pots are public: amounts, notes, hours of care, and who has a ringing phone. A receipt photo opens for anyone who knows its hash, which is on chain.
 - The demo family's keys are on the server.
-- The mock anchor has no SEP-10 sign-in.
-- Approvals and votes given by someone who is later removed from the family still count.
+- The test bank has no SEP-10 sign-in.
 
-## Not tested and trusted
+## Not tested
 
-- The live API server and the live web app were not attacked; only the code and local runs were. F-7 still needs checking on the live site after deploy.
-- No load or denial-of-service tests. Many IP addresses together can still use up a daily cap.
-- Trusted, not tested: Stellar and Soroban; Circle's USDC and EURC; OpenZeppelin's smart account and WebAuthn verifier; OpenZeppelin Channels; Reflector; the Central Bank of Nigeria rate; browsers' passkey storage.
+- No load tests. Many addresses together can use up a daily budget.
+- The live server was not attacked, only the same code on our machines and on testnet.
+- We trust, and did not test: Stellar and Soroban, Circle's tokens, OpenZeppelin's account and passkey contracts and Channels, Reflector, the Central Bank of Nigeria's rate, and the phones' own passkey storage.
 
-## How to re-run
+## Run it again
 
 ```bash
 pnpm check
 ```
 
 ```bash
-pnpm --filter @carepot/api exec vitest run test/anchor.test.ts test/recovery.test.ts test/forwarder.test.ts
+cd contracts && CAREPOT_GAMES=6000 cargo test --release a_group_too_small
 ```
 
 ```bash
-pnpm --filter @carepot/web e2e:setup
+pnpm verify
 ```
