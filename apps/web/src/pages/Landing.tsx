@@ -218,6 +218,25 @@ export function Landing() {
               </figcaption>
             </figure>
           </div>
+          <p>
+            It is an ordinary story. In Nigeria{" "}
+            <a
+              href="https://data.worldbank.org/indicator/SH.XPD.OOPC.CH.ZS?locations=NG"
+              target="_blank"
+              rel="noreferrer"
+            >
+              72% of health spending
+            </a>{" "}
+            is paid out of pocket, and people abroad sent{" "}
+            <a
+              href="https://data.worldbank.org/indicator/BX.TRF.PWKR.CD.DT?locations=NG"
+              target="_blank"
+              rel="noreferrer"
+            >
+              $22.8 billion home in 2025
+            </a>{" "}
+            (World Bank).
+          </p>
         </section>
 
         <section id="how" className="stack-lg" aria-labelledby="how-h">

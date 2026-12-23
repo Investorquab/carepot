@@ -44,7 +44,9 @@ Rather just look? [This family](https://carepot.vercel.app/pot/CASTJ5X6O23A5MEO4
 
 ## The problem
 
-Three children in London, Houston and Toronto pay for their mother's care in Ibadan. The money goes through one sibling's bank account. Nobody sees the whole month: who paid what, and whether the clinic was really paid. The answers live in screenshots in a WhatsApp group, and trust wears thin. A guide for siblings who disagree about a parent's care recommends _"predefined decision-making limits"_ ([Samarth Care](https://care.samarth.community/?p=131462)). Carepot makes those limits real.
+Three children in London, Houston and Toronto pay for their mother's care in Ibadan. The money goes through one sibling's bank account. Nobody sees the whole month: who paid what, and whether the clinic was really paid. The answers live in screenshots in a WhatsApp group, and trust wears thin.
+
+It is an ordinary story. In Nigeria [72% of health spending](https://data.worldbank.org/indicator/SH.XPD.OOPC.CH.ZS?locations=NG) is paid out of pocket, and people abroad sent [$22.8 billion home in 2025](https://data.worldbank.org/indicator/BX.TRF.PWKR.CD.DT?locations=NG). A guide for siblings who disagree about a parent's care recommends _"predefined decision-making limits"_ ([Samarth Care](https://care.samarth.community/?p=131462)). Carepot makes those limits real.
 
 ## What it does
 

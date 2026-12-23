@@ -100,3 +100,12 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 | Reading the shop's code from distorted pictures | 24 of 24 for the counter code, 23 of 24 for the printed poster, 12 of 24 for the longer code of a single bill |
 
 The live counts on the first page come from `/api/proof`. They count what families do in their own pots and what visitors do in their demo family. The steps our server takes to set a demo family up are left out.
+
+## Numbers from elsewhere
+
+Read from the World Bank's data service on 23 December 2026.
+
+| Number in the README | The World Bank's name for it |
+| --- | --- |
+| 72% of health spending in Nigeria is paid out of pocket | [Out-of-pocket expenditure, share of current health expenditure](https://api.worldbank.org/v2/country/NGA/indicator/SH.XPD.OOPC.CH.ZS?format=json&date=2023): 71.9% in 2023, the latest year there |
+| People abroad sent $22.8 billion home in 2025 | [Personal remittances, received](https://api.worldbank.org/v2/country/NGA/indicator/BX.TRF.PWKR.CD.DT?format=json&date=2025): $22.79 billion in 2025 |
