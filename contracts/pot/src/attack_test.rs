@@ -73,7 +73,7 @@ fn two_of_three_siblings_cannot_drain_by_trusting_a_payee() {
     // Two of three is a majority, but a held bill here takes three people.
     let trust = Change::TrustPayee((&f.thief).into(), s(&f.env, "Clinic"), i128::MAX);
     let p = f.pot.propose(&f.a, &trust);
-    assert_eq!(f.pot.votes_needed(&p), 3);
+    assert_eq!(f.pot.votes_needed(&trust), 3);
     assert_eq!(f.pot.vote(&f.b, &p, &true), ProposalStatus::Open);
     let e = f.pot.emergency(&f.a, &f.thief, &10_000, &note);
     assert_eq!(f.pot.approve(&f.b, &e.bill_id), BillStatus::Held);
@@ -132,7 +132,7 @@ fn a_vote_about_someone_since_removed_can_still_be_read_and_voted_down() {
         .propose(&f.tunde, &Change::RemoveMember(f.dayo.clone()));
     f.pot.vote(&f.bisi, &gone, &true);
     assert_eq!(f.pot.vote(&f.kemi, &gone, &true), ProposalStatus::Passed);
-    assert_eq!(f.pot.votes_needed(&about_dayo), 3);
+    assert_eq!(f.pot.votes_needed(&limits), 3);
     assert_eq!(
         f.pot.vote(&f.bisi, &about_dayo, &false),
         ProposalStatus::Rejected
@@ -144,8 +144,8 @@ fn a_plain_majority_is_enough_to_make_a_rule_stricter() {
     // Mama's phone is lost at night and one sibling is asleep: two can act at once.
     let f = three_siblings_two_approvals();
     let pass = |c: Change| {
+        assert_eq!(f.pot.votes_needed(&c), 2, "{c:?}");
         let p = f.pot.propose(&f.a, &c);
-        assert_eq!(f.pot.votes_needed(&p), 2, "{c:?}");
         assert_eq!(f.pot.vote(&f.b, &p, &true), ProposalStatus::Passed, "{c:?}");
     };
     pass(Change::SetLimits(f.mama.clone(), 0, 0));
@@ -157,8 +157,8 @@ fn a_plain_majority_is_enough_to_make_a_rule_stricter() {
         Change::SetLimits(f.mama.clone(), 0, 1),
         Change::SetEmergencyWait(3_600),
     ] {
+        assert_eq!(f.pot.votes_needed(&c), 3, "{c:?}");
         let p = f.pot.propose(&f.a, &c);
-        assert_eq!(f.pot.votes_needed(&p), 3, "{c:?}");
         assert_eq!(f.pot.vote(&f.b, &p, &true), ProposalStatus::Open, "{c:?}");
     }
 }
@@ -198,8 +198,7 @@ fn stricter_and_looser_are_told_apart_against_todays_rules() {
         (Change::SetLimits(f.dayo.clone(), 100, 500), 3),
         (Change::SetLimits(f.dayo.clone(), 101, 500), 4),
     ] {
-        let p = f.pot.propose(&f.mama, &c);
-        assert_eq!(f.pot.votes_needed(&p), needed, "{c:?}");
+        assert_eq!(f.pot.votes_needed(&c), needed, "{c:?}");
     }
 }
 
@@ -220,14 +219,17 @@ fn a_taxi_trusted_for_small_rides_cannot_be_sent_the_whole_pot_on_one_yes() {
     }
     let note = s(&f.env, "help");
     let e = f.pot.emergency(&f.a, &taxi, &10_000, &note);
+    assert_eq!(f.pot.emergency_approvals(&taxi, &10_000), 2);
     assert_eq!(f.pot.approve(&f.b, &e.bill_id), BillStatus::Held);
     assert_eq!(f.token.balance(&taxi), 0);
     // The hospital the family gave its own limit is paid on one yes, up to that
     // limit, and an emergency counts against it like any other payment.
     let e = f.pot.emergency(&f.mama, &hospital, &1_500, &note);
+    assert_eq!(f.pot.emergency_approvals(&hospital, &1_500), 1);
     assert_eq!(f.pot.approve(&f.b, &e.bill_id), BillStatus::Paid);
     assert_eq!(f.pot.payee_left(&hospital), 500);
     let e = f.pot.emergency(&f.mama, &hospital, &501, &note);
+    assert_eq!(f.pot.emergency_approvals(&hospital, &501), 2);
     assert_eq!(f.pot.approve(&f.b, &e.bill_id), BillStatus::Held);
     assert_eq!(f.pot.approve(&f.c, &e.bill_id), BillStatus::Paid);
     // The usual approvals don't use the hospital's limit.
@@ -244,6 +246,7 @@ fn both_emergency_routes_share_one_reserve() {
     let note = s(&f.env, "e");
     let other = Address::generate(&f.env);
     let quick = f.pot.emergency(&f.mama, &other, &70, &note);
+    assert_eq!(f.pot.emergency_approvals(&other, &70), 1);
     assert_eq!(f.pot.approve(&f.bisi, &quick.bill_id), BillStatus::Paid);
     assert_eq!(f.pot.emergency_left(), 30);
     let late = f.pot.emergency(&f.mama, &f.clinic, &31, &note);
@@ -256,8 +259,23 @@ fn both_emergency_routes_share_one_reserve() {
     assert_eq!(f.pot.release(&f.mama, &fits.bill_id), BillStatus::Paid);
     // And the other way round: nothing is left for a one-yes emergency.
     let more = f.pot.emergency(&f.mama, &other, &1, &note);
+    assert_eq!(f.pot.emergency_approvals(&other, &1), 2);
     assert_eq!(f.pot.approve(&f.bisi, &more.bill_id), BillStatus::Held);
     assert_eq!(f.pot.emergency_left(), 0);
+}
+
+#[test]
+fn an_everyday_bill_never_gets_the_emergency_shortcut() {
+    let f = setup_with(2);
+    f.pot.contribute(&f.tunde, &2_000);
+    set_wait(&f, 0, 500);
+    // The same amount and payee as an emergency one yes would pay.
+    assert_eq!(f.pot.emergency_approvals(&f.clinic, &10), 1);
+    let held = pay(&f, &f.mama, &f.clinic, 10);
+    assert_eq!(held.reason, HoldReason::NewPayee);
+    assert_eq!(f.pot.approve(&f.bisi, &held.bill_id), BillStatus::Held);
+    assert_eq!(f.pot.approve(&f.kemi, &held.bill_id), BillStatus::Paid);
+    assert_eq!(f.pot.emergency_left(), 500);
 }
 
 // Audit F-11: creation and AddMember accepted spending limits for a sibling.

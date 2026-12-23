@@ -42,7 +42,7 @@ use soroban_sdk::{
     contract, contractimpl, panic_with_error, symbol_short, Address, BytesN, Env, MuxedAddress,
     String, Symbol, Vec,
 };
-use spend::{charge_one_yes, charge_reserve, pay_out, try_alone};
+use spend::{charge_reserve, is_approved, pay_out, try_alone};
 use store::*;
 use votes::{
     change_kind, check_change, check_new_member, check_new_payee, member_from, settle, yes_needed,
@@ -239,10 +239,7 @@ impl Pot {
         }
         .publish(&env);
 
-        let enough = approvals >= config(&env).approvals_needed
-            || (bill.reason == HoldReason::Emergency
-                && charge_one_yes(&env, &bill.to, bill.amount));
-        if enough {
+        if is_approved(&env, &bill, approvals) {
             pay_out(&env, &mut bill, true);
         } else {
             save_bill(&env, &bill);
@@ -281,7 +278,7 @@ impl Pot {
 
     /// An emergency (a hospital bill): held for the family like any big bill, but
     /// it may use the reserve, and one yes pays it if it fits the payee's own limit
-    /// or what is left of the reserve this period (see `charge_one_yes`).
+    /// or what is left of the reserve this period (see `emergency_approvals`).
     pub fn emergency(
         env: Env,
         requester: Address,
@@ -570,10 +567,10 @@ impl Pot {
         load_proposal(&env, id)
     }
 
-    /// How many yes votes this change needs: a majority, and at least as many people
-    /// as it takes to pay a held bill unless it only makes a rule stricter.
-    pub fn votes_needed(env: Env, id: u64) -> u32 {
-        yes_needed(&env, &load_proposal(&env, id).change)
+    /// How many yes votes `change` would need today: a majority, and at least as many
+    /// people as it takes to pay a held bill unless it only makes a rule stricter.
+    pub fn votes_needed(env: Env, change: Change) -> u32 {
+        yes_needed(&env, &change)
     }
 
     /// Proposals from `from_id` upward, at most `limit` (capped at 50).
@@ -618,6 +615,13 @@ impl Pot {
     /// on none. Bigger ones need the usual approvals.
     pub fn emergency_left(env: Env) -> i128 {
         spend::emergency_left(&env)
+    }
+
+    /// How many approvals an emergency of `amount` to `to` would need now: one if it
+    /// fits the payee's own limit or what is left of the reserve, else the family's
+    /// usual number.
+    pub fn emergency_approvals(env: Env, to: MuxedAddress, amount: i128) -> u32 {
+        spend::emergency_approvals(&env, &to, amount)
     }
 
     /// What the pot can still pay `payee` this period under its own limit.

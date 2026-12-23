@@ -78,16 +78,35 @@ pub fn charge_reserve(env: &Env, amount: i128) -> bool {
     fits
 }
 
-/// One yes is enough for an emergency that fits what the family lets this payee
-/// receive on its own, or what is left of the reserve. Anything bigger needs the
-/// family's usual approvals, so a single yes never moves more than the family
+/// How many approvals an emergency needs. One is enough if it fits what the family
+/// lets this payee receive on its own, or what is left of the reserve. Anything
+/// bigger needs the usual number, so a single yes never moves more than the family
 /// already decided it may.
-pub fn charge_one_yes(env: &Env, to: &MuxedAddress, amount: i128) -> bool {
-    if amount <= payee_left(env, to) {
-        charge_payee(env, to, amount);
+pub fn emergency_approvals(env: &Env, to: &MuxedAddress, amount: i128) -> u32 {
+    if amount <= payee_left(env, to) || amount <= emergency_left(env) {
+        1
+    } else {
+        config(env).approvals_needed
+    }
+}
+
+/// Is `bill` approved, now that `approvals` people have said yes? An emergency that
+/// got through with fewer than usual is counted against what let it through.
+pub fn is_approved(env: &Env, bill: &Bill, approvals: u32) -> bool {
+    if approvals >= config(env).approvals_needed {
         return true;
     }
-    charge_reserve(env, amount)
+    if bill.reason != HoldReason::Emergency
+        || approvals < emergency_approvals(env, &bill.to, bill.amount)
+    {
+        return false;
+    }
+    if bill.amount <= payee_left(env, &bill.to) {
+        charge_payee(env, &bill.to, bill.amount);
+        true
+    } else {
+        charge_reserve(env, bill.amount)
+    }
 }
 
 /// Pays a bill out of the pot and records it.
