@@ -132,7 +132,7 @@ const STEPS = [
     img: "/screens/add.webp",
     alt: "Tunde's Add money screen: he types £20 and sees what the pot gets in USDC and naira.",
     title: "Siblings pay their share",
-    text: "From London, Houston or Toronto, each sibling adds money in the app or sends USDC to their own W deposit address. Every deposit is credited to the person who sent it.",
+    text: "From London, Houston or Toronto, each sibling adds money in the app, once or every month, or sends USDC to their own W deposit address. Every deposit is credited to the person who sent it.",
   },
   {
     img: "/screens/mama.webp",
@@ -254,6 +254,9 @@ export function Landing() {
                   Money leaves only by a payment within limits or an approved bill. There is no withdraw.
                 </li>
                 <li>Money added in the app is recorded against the sibling who added it.</li>
+                <li>
+                  A monthly payment takes what the sibling signed for, once a month. Never more, never sooner.
+                </li>
                 <li>The first payment to someone new waits for the family, until a vote trusts them.</li>
                 <li>
                   A reserve stays in the pot for emergencies. One yes can send at most what is left of it each
