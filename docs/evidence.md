@@ -71,6 +71,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 | Run | What it goes through |
 | --- | --- |
 | `e2e:judge` | The README's two minutes, amount by amount, after another visitor has spent their Mama's day; the guided path; a second phone; money in by bank transfer; a payee with a borrowed name; the server going down |
+| `e2e:live` | The same path on [the live site](https://carepot.vercel.app), as any visitor would find it. The phones may talk to that address and Stellar's own RPC, and to nothing else |
 | `e2e:family` | Three people make passkeys. Money arrives at a W address and from the app. Mama pays, then asks for more, and Kemi approves. Mama signs in on another phone. A stranger can't make a phone ring in Kemi's name |
 | `e2e:monthly` | Kemi signs once with a passkey. A month (100 seconds here) later the next payment goes in with nobody pressing anything, and her phone says so. Nobody can take one early. Her account runs short, her phone tells her, and she stops it |
 | `e2e:setup` | Invite, join, rules, agree, create. The clinic is paid past Mama's own limit. An emergency nobody answers goes out after ten minutes, and not before |
@@ -90,7 +91,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 
 | What | Result |
 | --- | --- |
-| Tests in `pnpm check` | 376: 78 for the contract, 216 for the server, 61 for the app, 21 for what they share |
+| Tests in `pnpm check` | 377: 78 for the contract, 216 for the server, 62 for the app, 21 for what they share |
 | Small changes made to the contract to see if the tests notice | 489, of which 44 didn't compile, 441 were noticed and 4 weren't. Those four can't change an answer |
 | Random attack games by a group too small to approve a bill | 6,000, never more than the reserve in a month |
 | Accessibility: 43 screens on a phone and a laptop, checked by axe against WCAG 2.2 A and AA | Nothing found. Axe sees only part of what can be wrong, and nobody with a screen reader has tried it |
@@ -99,7 +100,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 | Network fee of a payment with a passkey | About 0.07 XLM, nearly all of it rent for keeping the bill on the ledger. [More on cost](faq.md#what-does-it-cost) |
 | Reading the shop's code from distorted pictures | 24 of 24 for the counter code, 23 of 24 for the printed poster, 12 of 24 for the longer code of a single bill |
 
-The live counts on the first page come from `/api/proof`. They count what families do in their own pots and what visitors do in their demo family. The steps our server takes to set a demo family up are left out.
+The live counts on the first page come from `/api/proof`. They count what families do in their own pots and what visitors do in their demo family. The steps our server takes to set a demo family up are left out. Our own runs on the live site are in there too.
 
 ## Numbers from elsewhere
 

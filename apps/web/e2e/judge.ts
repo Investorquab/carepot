@@ -5,6 +5,8 @@
 // buttons. Then a second phone joins that family, a bank transfer reaches the
 // pot, a stranger's account under a trusted name is caught, and the server goes away.
 //   pnpm --filter @carepot/web e2e:judge
+// The same on the site anyone can open, which can't be told to go away:
+//   pnpm --filter @carepot/web e2e:live
 import type { Page } from "playwright-core";
 import { stage } from "./stage.js";
 
@@ -251,16 +253,26 @@ const [first, rest] = await Promise.all([byHand(), byGuide()]);
 const pots = [first, ...rest].map((u) => u.split("/").pop());
 check("three visitors, three families", new Set(pots).size === 3, pots);
 
-// ------------------------------------------------- the server goes away
-s.stopServer();
-const late = await s.phone("a visitor while the server is down");
-await late.goto(`${s.app}/demo`);
-await late.getByText("Can't reach the Carepot server").waitFor({ timeout: 60_000 });
+// A network that blocks names it doesn't know must not stop anyone.
+const known = [new URL(s.app).host, "soroban-testnet.stellar.org"];
 check(
-  "with the server stopped, the demo says it can't be reached and offers to try again",
-  await late.getByRole("button", { name: "Try again" }).isVisible(),
+  "no phone needed any other address than the site's and Stellar's own RPC",
+  [...s.talkedTo].every((h) => known.includes(h)),
+  [...s.talkedTo],
 );
-await shot(late, "judge-offline");
+
+// ------------------------------------------------- the server goes away
+if (!s.hosted) {
+  s.stopServer();
+  const late = await s.phone("a visitor while the server is down");
+  await late.goto(`${s.app}/demo`);
+  await late.getByText("Can't reach the Carepot server").waitFor({ timeout: 60_000 });
+  check(
+    "with the server stopped, the demo says it can't be reached and offers to try again",
+    await late.getByRole("button", { name: "Try again" }).isVisible(),
+  );
+  await shot(late, "judge-offline");
+}
 
 s.save("judge-e2e", { pots, txs });
 await s.end();

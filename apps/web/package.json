@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "e2e:judge": "tsx e2e/judge.ts",
+    "e2e:live": "tsx e2e/judge.ts https://carepot.vercel.app",
     "e2e:family": "tsx e2e/family.ts",
     "e2e:demo": "tsx e2e/demo.ts",
     "e2e:monthly": "tsx e2e/monthly.ts",

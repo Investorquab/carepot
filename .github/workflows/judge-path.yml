@@ -2,6 +2,7 @@
 # the Actions tab.
 #   judge   the README's steps word for word, then a second phone, a bank pay-in, a
 #           payee with a borrowed name, and a server that goes down
+#   live    the same path on the hosted site, https://carepot.vercel.app
 #   monthly a passkey signature that gives every month, until it is stopped
 #   shop    a shop's printed code, paid; the same name on another account, held
 #   access  every page checked by axe at three widths
@@ -19,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [judge, monthly, shop, access, anchor]
+        run: [judge, live, monthly, shop, access, anchor]
     name: e2e:${{ matrix.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 25

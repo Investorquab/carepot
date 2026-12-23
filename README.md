@@ -2,7 +2,9 @@
 
 **One pot for a parent's care. The children abroad fill it, the parent spends from it with a fingerprint, and a Soroban contract keeps the rules the family agreed on.**
 
-[![CI](https://github.com/Investorquab/carepot/actions/workflows/ci.yml/badge.svg)](https://github.com/Investorquab/carepot/actions/workflows/ci.yml) Built for Stellar Hacks: Full Orbit, December 2026. Runs on Stellar testnet.
+[![CI](https://github.com/Investorquab/carepot/actions/workflows/ci.yml/badge.svg)](https://github.com/Investorquab/carepot/actions/workflows/ci.yml) [![Judge's path on testnet](https://github.com/Investorquab/carepot/actions/workflows/judge-path.yml/badge.svg)](https://github.com/Investorquab/carepot/actions/workflows/judge-path.yml)
+
+Built for Stellar Hacks: Full Orbit, December 2026. Runs on Stellar testnet.
 
 **[carepot.vercel.app](https://carepot.vercel.app)** · [Try the demo](https://carepot.vercel.app/demo) (no sign-in) · [Start your own pot](https://carepot.vercel.app/start) · [Questions and answers](docs/faq.md) · [Evidence](docs/evidence.md) · [Internal audit](audit.md)
 
@@ -25,7 +27,7 @@ That opens the app from your checkout at http://localhost:5173, talking to our h
 | Command | What it does |
 | --- | --- |
 | `pnpm verify` | The demo without a browser: it asks the server for a family, acts in it, and checks every result on Stellar's public RPC |
-| `pnpm check` | Lint, types, 376 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
+| `pnpm check` | Lint, types, 377 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
 
 Every setting is optional and explained in [`apps/api/.env.example`](apps/api/.env.example). To host it yourself, see [docs/deploy.md](docs/deploy.md).
 
@@ -88,7 +90,7 @@ sequenceDiagram
 
 | Stellar part | Used for |
 | --- | --- |
-| Soroban | The pot: limits, approvals, votes, emergencies ([source](contracts/pot/src), [v0.5.0](contracts/releases)) |
+| Soroban | The pot: limits, approvals, votes, emergencies ([source](contracts/pot/src), [v0.5.0](https://github.com/Investorquab/carepot/releases/tag/v0.5.0)) |
 | W addresses (Protocol 30) | Each sibling's own deposit address into one contract |
 | M addresses | Each bank account an anchor pays, as a payee of its own |
 | Token allowances | A sibling's monthly payment, capped by the token itself |

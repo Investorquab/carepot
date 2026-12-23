@@ -22,6 +22,10 @@ const notes = fileURLToPath(new URL("../../../private/evidence", import.meta.url
 const OUT = existsSync(notes) ? notes : join(tmpdir(), "carepot-e2e");
 const SHOTS = join(OUT, "screens");
 mkdirSync(SHOTS, { recursive: true });
+/** With an address after its name, a run walks that hosted site instead of one started here (`e2e:live`). */
+const HOSTED = process.argv[2]?.replace(/\/+$/, "");
+/** What a run on a hosted site leaves behind has names of its own. */
+const named = (what: string) => (HOSTED ? `live-${what}` : what);
 
 /** A port nobody is using. */
 const freePort = () =>
@@ -43,6 +47,31 @@ export async function channelsKey(): Promise<string> {
   const key = r.apiKey ?? r.api_key ?? r.key ?? r.token;
   if (!key) throw new Error("no Channels key");
   return key;
+}
+
+/** A Carepot server and the web app in front of it, on two free ports. */
+async function serve(name: string, settings: Partial<Config>) {
+  const [port, sitePort] = [await freePort(), await freePort()];
+  const app = `http://localhost:${sitePort}`;
+  const server = await start({
+    ...readConfig({}),
+    dbPath: ":memory:",
+    demo: false,
+    pollMs: 2000,
+    publicUrl: `${app}/api`,
+    ...settings,
+    port,
+  });
+  process.env.CAREPOT_API = `http://localhost:${port}`;
+  const dist = `dist-e2e-${name}`;
+  await build({ root: web, logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
+  const site = await preview({
+    root: web,
+    logLevel: "error",
+    build: { outDir: dist },
+    preview: { port: sitePort, strictPort: true },
+  });
+  return { app, server, site };
 }
 
 /** Someone's phone, signed in with a passkey account. */
@@ -69,28 +98,12 @@ export async function stage(
     if (!ok) failures.push(what);
   };
 
-  const [port, sitePort] = [await freePort(), await freePort()];
-  const app = `http://localhost:${sitePort}`;
-  const server = await start({
-    ...readConfig({}),
-    dbPath: ":memory:",
-    demo: false,
-    pollMs: 2000,
-    publicUrl: `${app}/api`,
-    ...settings,
-    port,
-  });
-  process.env.CAREPOT_API = `http://localhost:${port}`;
-  const dist = `dist-e2e-${name}`;
-  await build({ root: web, logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
-  const site = await preview({
-    root: web,
-    logLevel: "error",
-    build: { outDir: dist },
-    preview: { port: sitePort, strictPort: true },
-  });
+  const here = HOSTED ? null : await serve(name, settings);
+  const app = here?.app ?? (HOSTED as string);
   const browser = await chromium.launch(browserOptions);
-  log(`app ${app}, server ${process.env.CAREPOT_API}`);
+  log(here ? `app ${app}, server ${process.env.CAREPOT_API}` : `the hosted site ${app}`);
+  /** Every server a phone in this run asked for something. */
+  const talkedTo = new Set<string>();
 
   /** Where each phone keeps its passkeys: Chrome's test authenticator. */
   const keys = new Map<Page, { cdp: CDPSession; authenticatorId: string }>();
@@ -107,6 +120,10 @@ export async function stage(
     await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
     const page = await ctx.newPage();
     page.on("pageerror", (e) => check(`${who}'s phone shows no script error`, false, e.message));
+    page.on("request", (r) => {
+      const { host } = new URL(r.url());
+      if (host) talkedTo.add(host);
+    });
     page.on("response", async (r) => {
       // A server without the demo says so with a 404.
       if (r.url() === `${app}/api/demo` && r.status() === 404) return;
@@ -209,7 +226,7 @@ export async function stage(
   }
 
   /** Where a picture is kept. */
-  const file = (picture: string) => join(SHOTS, `${picture}.png`);
+  const file = (picture: string) => join(SHOTS, `${named(picture)}.png`);
   const shot = async (page: Page, picture: string, fullPage = true) => {
     // The menu sticks to the top of the window, so a picture of a whole page starts there.
     if (fullPage) await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -220,7 +237,13 @@ export async function stage(
     log,
     check,
     app,
-    server,
+    hosted: !here,
+    talkedTo,
+    /** The server started here. */
+    get server() {
+      if (!here) throw new Error("this run is on a hosted site, whose server is out of reach");
+      return here.server;
+    },
     phone,
     signUp,
     demoFamily,
@@ -235,14 +258,14 @@ export async function stage(
     /** Keeps what the run found next to the other evidence. */
     save: (name: string, what: Record<string, unknown>) =>
       writeFileSync(
-        join(OUT, `${name}.json`),
+        join(OUT, `${named(name)}.json`),
         `${JSON.stringify({ at: new Date().toISOString(), ...what, failures }, null, 2)}\n`,
       ),
-    stopServer: () => server.stop(),
+    stopServer: () => here?.server.stop(),
     async end(): Promise<never> {
       await browser.close();
-      site.httpServer.close();
-      server.stop();
+      here?.site.httpServer.close();
+      here?.server.stop();
       log(failures.length ? `${failures.length} check(s) failed` : "all checks passed");
       process.exit(failures.length ? 1 : 0);
     },
