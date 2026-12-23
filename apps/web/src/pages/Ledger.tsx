@@ -79,7 +79,7 @@ export function Ledger({ id }: { id: string }) {
           <h2 id="all-h" className="visually-hidden">
             All activity
           </h2>
-          <div className="row" style={{ flexWrap: "wrap" }}>
+          <div className="row" style={{ flexWrap: "wrap", marginTop: 0 }}>
             <fieldset className="chips compact">
               <legend className="visually-hidden">Show</legend>
               {KINDS.map((k) => (

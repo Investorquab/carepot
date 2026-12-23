@@ -733,15 +733,22 @@ h1 .num,
 .table th.r {
   text-align: right;
 }
+/* One grid for the whole list, so the bars of all rows start and end together. */
 .bars {
   list-style: none;
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr) max-content;
+  column-gap: var(--s3);
 }
 .bars li {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 110px 1fr auto;
-  gap: var(--s3);
+  grid-template-columns: subgrid;
   align-items: center;
   padding: var(--s1) 0;
+}
+.bars li > :last-child {
+  text-align: right;
 }
 .care-time {
   text-align: right;

@@ -132,13 +132,9 @@ const CHANGE_KIND: Record<string, string> = {
 };
 export const changeKindLabel = (k: string | null) => CHANGE_KIND[k ?? ""] ?? "a rule";
 
-/** Whole hours for big totals: "17 hours", "1 hour", "45 min". */
-export function hoursLabel(m: number | string | bigint): string {
-  const n = Number(m);
-  if (n < 60) return `${n} min`;
-  const h = Math.round(n / 60);
-  return `${h} ${h === 1 ? "hour" : "hours"}`;
-}
+/** A year of care: to the minute while it is short, in whole hours once it is long. */
+export const hoursLabel = (m: number | string | bigint): string =>
+  Number(m) < 2_880 ? minutesLabel(m) : `${Math.round(Number(m) / 60)} hours`;
 
 /** `value`, once it has stopped changing for `ms`: so typing an amount asks the network once, not per key. */
 export function useSettled<T>(value: T, ms = 400): T {
