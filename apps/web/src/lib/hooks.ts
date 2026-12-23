@@ -1,7 +1,7 @@
 import { CURRENCY, type Currency } from "@carepot/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { api, type MemberView, Offline, type PotView, type Rates, ROLE } from "./api";
+import { api, type MemberView, type MonthlyView, Offline, type PotView, type Rates, ROLE } from "./api";
 import { setPotToken, usableCurrency } from "./money";
 import { useSession } from "./session";
 
@@ -57,6 +57,10 @@ export function useMember(pot: PotView | undefined): MemberView | null {
   return useMemo(() => pot?.members.find((m) => m.addr === me) ?? null, [pot, me]);
 }
 
+/** Someone's monthly payment, while it runs. */
+export const monthlyOf = (pot: PotView, who: string | undefined): MonthlyView | undefined =>
+  pot.monthly?.find((m) => m.by === who && m.left > 0);
+
 export const siblings = (pot: PotView) => pot.members.filter((m) => m.role === ROLE.Sibling);
 /** Who can approve what `asker` asks for: every brother, sister and carer, but not the asker or whoever it pays. */
 export const deciders = (pot: PotView, asker: string | undefined, payee?: string) =>
@@ -97,6 +101,13 @@ export function ago(iso: string | number): string {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** "on 22 January", or "today". */
+export function onDay(secs: number): string {
+  const day = new Date(secs * 1000);
+  if (day.toDateString() === new Date().toDateString()) return "today";
+  return `on ${day.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
 }
 
 /** "3 h 20 min", "45 min", "2 days". */

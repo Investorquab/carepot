@@ -1,17 +1,26 @@
-import { CURRENCY, toUnits } from "@carepot/core";
+import { CURRENCY, MONTHS, monthShare, permissionUntil, toUnits } from "@carepot/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { AddressBox } from "../components/AddressBox";
 import { BankPayIn } from "../components/BankPayIn";
+import { Monthly } from "../components/Monthly";
 import { Problem, Shell, Waiting } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
-import { useMember, usePot, useRefresh } from "../lib/hooks";
-import { potCode, potCurrency, rateSource, show, toPotUnits, usableCurrency } from "../lib/money";
+import { minutesLabel, monthlyOf, onDay, useMember, usePot, useRefresh } from "../lib/hooks";
+import {
+  displayAmount,
+  potCode,
+  potCurrency,
+  rateSource,
+  show,
+  toPotUnits,
+  usableCurrency,
+} from "../lib/money";
 import { useSession } from "../lib/session";
-import { send, tokenBalance } from "../lib/wallet";
+import { latestLedger, send, tokenBalance } from "../lib/wallet";
 
 export function Contribute({ id }: { id: string }) {
   const { pot, rates } = usePot(id);
@@ -19,7 +28,12 @@ export function Contribute({ id }: { id: string }) {
   const { demoAs } = useSession();
   const refresh = useRefresh(id);
   const [amount, setAmount] = useState("");
-  const { run, sheet, busy } = useAction(refresh);
+  const [everyMonth, setEveryMonth] = useState(false);
+  const { run, sheet, busy } = useAction(() => {
+    refresh();
+    setAmount("");
+    setEveryMonth(false);
+  });
   const wallet = useQuery({
     queryKey: ["walletBalance", pot.data?.token, me?.addr],
     queryFn: () => tokenBalance(pot.data?.token ?? "", me?.addr ?? ""),
@@ -41,14 +55,21 @@ export function Contribute({ id }: { id: string }) {
   const units =
     currency === potCurrency() ? safe(amount) : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
   const have = wallet.data ?? null;
-  const tooMuch = have !== null && units > have;
+  const running = monthlyOf(p, me.addr);
+  // Whoever has given for this month already, even in a payment since stopped, starts with the next.
+  const from = p.monthly?.find((m) => m.by === me.addr)?.next ?? 0;
+  const later = everyMonth && from * 1000 > Date.now();
+  const month = minutesLabel(Math.max(1, Math.round(p.config.periodSecs / 60)));
+  const tooMuch = !later && have !== null && units > have;
   const share = p.shares.find((s) => s.addr === me.addr);
   const behind = share && BigInt(share.diff) < 0n ? -BigInt(share.diff) : 0n;
   const parent = p.members.find((m) => m.role === ROLE.Parent);
+  const mine = monthShare(p.members, me.addr);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (units <= 0n || tooMuch) return;
+    if (everyMonth) return give();
     run("Adding to the pot", async () => {
       const res = await send((c) => c.contribute({ from: me.addr, amount: units }), id, {
         method: "contribute",
@@ -61,17 +82,53 @@ export function Contribute({ id }: { id: string }) {
       };
     });
   };
+  const give = () =>
+    run("Setting up your monthly payment", async () => {
+      const res = await send(
+        async (c) =>
+          c.give_monthly({
+            by: me.addr,
+            amount: units,
+            months: MONTHS,
+            until_ledger: permissionUntil(await latestLedger()),
+          }),
+        id,
+        { method: "give_monthly", amount: unitsToDecimal(units) },
+      );
+      const shown = show(units, currency, r);
+      return {
+        title: "Every month from now on",
+        detail: later
+          ? `${shown} goes in by itself, starting ${onDay(from)}.`
+          : `${shown} is in the pot now, and goes in again every ${month}.`,
+        hash: res.hash,
+      };
+    });
+  const stop = () =>
+    run("Stopping your monthly payment", async () => {
+      const res = await send((c) => c.stop_monthly({ by: me.addr }), id, { method: "stop_monthly" });
+      return {
+        title: "Stopped",
+        detail: "Nothing more goes in by itself, and the pot can't take anything from your account.",
+        hash: res.hash,
+      };
+    });
 
   return (
     <Shell potId={id} potName={p.name}>
       <div className="narrow stack-lg">
-        <form className="stack" onSubmit={submit}>
+        <div className="stack">
           <h1>Add money</h1>
           {behind > 0n && (
             <p className="muted">
               You're <b className="num">{show(behind, currency, r)}</b> behind your agreed share overall.
             </p>
           )}
+        </div>
+        {running && (
+          <Monthly monthly={running} have={have} currency={currency} rates={r} busy={busy} onStop={stop} />
+        )}
+        <form className="stack" onSubmit={submit}>
           <label className="field">
             <span>You send</span>
             <div className="amount-input">
@@ -84,6 +141,33 @@ export function Contribute({ id }: { id: string }) {
               />
             </div>
           </label>
+          {mine > 0n && (
+            <button
+              type="button"
+              className="chip num"
+              onClick={() => setAmount(displayAmount(unitsToDecimal(mine), currency, r))}
+            >
+              Your share of a month: {show(mine, currency, r)}
+            </button>
+          )}
+          {p.monthly && (
+            <fieldset className="chips">
+              <legend style={{ marginBottom: 8 }}>
+                <b>How often</b>
+              </legend>
+              {[false, true].map((v) => (
+                <button
+                  type="button"
+                  key={String(v)}
+                  className="chip"
+                  aria-pressed={everyMonth === v}
+                  onClick={() => setEveryMonth(v)}
+                >
+                  {v ? "Every month" : "Once"}
+                </button>
+              ))}
+            </fieldset>
+          )}
           <p className="num" aria-live="polite">
             {units > 0n ? (
               <>
@@ -107,8 +191,21 @@ export function Contribute({ id }: { id: string }) {
             .
           </p>
           {tooMuch && <p className="note error">That's more than your account holds.</p>}
+          {everyMonth && (
+            <p className="note num">
+              {units > 0n ? show(units, currency, r) : "The amount"} goes in {later ? onDay(from) : "now"} and
+              then every {month}, {MONTHS} times in all. The pot can never take more or sooner. It comes out
+              of your Carepot account, and you can stop it any time.
+            </p>
+          )}
           <button type="submit" className="btn clay big block" disabled={busy || units <= 0n || tooMuch}>
-            {demoAs ? "Add to the pot" : "Add with my passkey"}
+            {everyMonth
+              ? running
+                ? "Change my monthly payment"
+                : "Give every month"
+              : demoAs
+                ? "Add to the pot"
+                : "Add with my passkey"}
           </button>
           {have === 0n && (
             <div className="note small">

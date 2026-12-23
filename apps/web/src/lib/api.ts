@@ -39,6 +39,13 @@ export interface ShareView {
   agreedBps: number;
 }
 
+export interface MonthlyView {
+  by: string;
+  amount: string;
+  left: number;
+  next: number;
+}
+
 export interface PotView {
   id: string;
   token: string;
@@ -58,6 +65,11 @@ export interface PotView {
    * `limit`: what the pot pays them a month beyond anyone's own limits ("0": none).
    */
   payees?: { addr: string; name: string; limit?: string }[];
+  /**
+   * Payments that come in by themselves; missing on pots that can't have them.
+   * `left`: months still to go (0: ended). `next`: when the next is due, in seconds.
+   */
+  monthly?: MonthlyView[];
   /** Which of the addresses this pot pays are bank accounts at the test bank, as "GTBank ••4821". */
   banks?: Record<string, string>;
   /** Who has a phone that rings when the family needs them (see ring.ts). */
@@ -88,6 +100,7 @@ export interface LedgerRow {
   tx: string;
   kind:
     | "deposit"
+    | "monthly"
     | "paid"
     | "held"
     | "approved"
@@ -100,7 +113,7 @@ export interface LedgerRow {
     | "helper";
   actor: string;
   member: string | null;
-  via: "w" | "app" | "direct" | null;
+  via: "w" | "app" | "monthly" | "direct" | null;
   to: string | null;
   amount: string | null;
   billId: number | null;

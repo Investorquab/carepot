@@ -43,6 +43,17 @@ describe("the ledger as a spreadsheet", () => {
     expect(held).toContain(",,,25,USDC,5,");
   });
 
+  it("counts a monthly payment when it goes in, not when it is set up or stopped", () => {
+    const [, set, first, stopped] = lines([
+      row({ kind: "monthly", actor: "TUNDE", amount: "500000000", detail: 0 }),
+      row({ kind: "deposit", actor: "", member: "TUNDE", via: "monthly", amount: "500000000" }),
+      row({ kind: "monthly", actor: "TUNDE", amount: "500000000", detail: 6 }),
+    ]);
+    expect(set).toContain(',"Tunde set up a monthly payment, for 6 months",Tunde,,,,,,USDC,');
+    expect(first).toContain(",Tunde's monthly payment went in,Tunde,,,50,,,USDC,");
+    expect(stopped).toContain(",Tunde stopped the monthly payment,Tunde,,,,,,USDC,");
+  });
+
   it("says when the pot paid an emergency because nobody answered", () => {
     const bill = { to: "SHOP", amount: "80000000", billId: 3, category: "hospital" };
     const [, asked, paid] = lines([

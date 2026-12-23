@@ -75,7 +75,8 @@ export function shareReminder(
   return [
     `Hi ${m.name}, a quick one about ${parent}'s pot.`,
     `You agreed to ${percent(share.agreedBps)} of what ${parent} needs, and you're ${show(behind, currency, rates)} behind so far.`,
-    `You can add from your deposit address (${m.wAddress}) or in the app: ${potLink(pot.id, "/add")}`,
+    `You can add ${pot.monthly ? "in the app, once or every month" : "in the app"}: ${potLink(pot.id, "/add")}`,
+    `Or send it to your deposit address: ${m.wAddress}`,
   ].join("\n");
 }
 

@@ -229,6 +229,9 @@ export async function previewPayment(
   return (await potClient(potId).pay({ ...p, receipt: undefined })).result;
 }
 
+/** Where the network's ledger is now: what a permission with an end is counted from. */
+export const latestLedger = async () => (await server.getLatestLedger()).sequence;
+
 /** Nobody has the key of this account: questions need a sender, but not a real one. */
 const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 

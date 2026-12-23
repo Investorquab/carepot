@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { BillLink, Feed, Said } from "../components/Feed";
+import { BillLink, Feed, Said, signed } from "../components/Feed";
 import { Shell, Waiting } from "../components/Shell";
 import { txLink } from "../lib/config";
 import { ledgerCsv, save } from "../lib/csv";
@@ -150,9 +150,7 @@ export function Ledger({ id }: { id: string }) {
                           <BillLink row={row} pot={id} bills={bills.data ?? []} />
                         </td>
                         <td className="r num" style={{ whiteSpace: "nowrap" }}>
-                          {row.amount && row.kind !== "care"
-                            ? `${row.kind === "deposit" ? "+" : row.kind === "paid" ? "−" : ""}${show(row.amount, currency, r)}`
-                            : ""}
+                          {signed(row, currency, r)}
                         </td>
                         <td className="r">
                           <a href={txLink(row.tx)} target="_blank" rel="noreferrer">

@@ -12,7 +12,17 @@ import { KoloPanel } from "../components/KoloPanel";
 import { Ring } from "../components/Ring";
 import { Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
-import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
+import {
+  monthlyOf,
+  namer,
+  onDay,
+  siblings,
+  useMember,
+  usePot,
+  useProposals,
+  useRefresh,
+  viewerCurrency,
+} from "../lib/hooks";
 import { percent, potCode, potCurrency, show } from "../lib/money";
 import { isHelperPhone, recoveryApi } from "../lib/recoveryBoard";
 import { useSession } from "../lib/session";
@@ -50,6 +60,7 @@ export function PotHome({ id }: { id: string }) {
   const name = namer(p, bills.data);
   const held = (bills.data ?? []).filter((b) => b.status === BILL.Held);
   const share = p.shares.find((s) => s.addr === me?.addr);
+  const monthly = monthlyOf(p, me?.addr);
   const isCarer = me?.role === ROLE.Carer;
   const isExample = demo?.example === id;
   const nowS = Date.now() / 1000;
@@ -104,7 +115,7 @@ export function PotHome({ id }: { id: string }) {
           </div>
         </section>
 
-        {isExample && <ExampleStory id={id} />}
+        {isExample && <ExampleStory pot={p} />}
 
         {!me && !isExample && (
           <div className="note">
@@ -168,8 +179,14 @@ export function PotHome({ id }: { id: string }) {
                   <b className="num">{show(share.given, currency, r)}</b> so far; your fair part of everything
                   given is <b className="num">{show(share.fair, currency, r)}</b>.
                 </p>
+                {monthly && (
+                  <p>
+                    Your <b className="num">{show(monthly.amount, currency, r)}</b> a month goes in by itself
+                    {monthly.next > nowS ? `, next ${onDay(monthly.next)}` : ""}.
+                  </p>
+                )}
                 <Link href={`/pot/${id}/add`} className="btn secondary">
-                  Add money or get your deposit address
+                  {p.monthly && !monthly ? "Add money, once or every month" : "Add money"}
                 </Link>
               </section>
             )}

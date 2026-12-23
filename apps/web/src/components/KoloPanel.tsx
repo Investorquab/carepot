@@ -1,6 +1,6 @@
-import type { Currency } from "@carepot/core";
+import { type Currency, monthNeeds } from "@carepot/core";
 import type { PotView, Rates } from "../lib/api";
-import { siblings } from "../lib/hooks";
+import { monthlyOf, siblings } from "../lib/hooks";
 import { percent, show } from "../lib/money";
 import { Kolo, memberColor } from "./Kolo";
 
@@ -19,7 +19,7 @@ export function KoloPanel({
   rates: Rates | undefined;
 }) {
   const sibs = siblings(pot);
-  const target = pot.members.filter((m) => m.role !== 0).reduce((a, m) => a + BigInt(m.periodLimit), 0n);
+  const target = monthNeeds(pot.members);
   const bands = sibs.map((m) => ({
     key: m.addr,
     value: BigInt(pot.period.given[m.addr] ?? "0"),
@@ -48,6 +48,7 @@ export function KoloPanel({
               const s = shares.get(m.addr);
               const diff = BigInt(s?.diff ?? "0");
               const tenth = BigInt(s?.fair ?? "0") / 10n || 1n;
+              const monthly = monthlyOf(pot, m.addr);
               return (
                 <li key={m.addr}>
                   <span className="swatch" style={{ background: memberColor(pot.members, m.addr) }} />
@@ -56,6 +57,9 @@ export function KoloPanel({
                     <span>
                       {m.city && `${m.city} · `}agreed {percent(s?.agreedBps ?? 0)}
                     </span>
+                    {monthly && (
+                      <span className="num">gives {show(monthly.amount, currency, rates)} every month</span>
+                    )}
                   </span>
                   <span className="amt num">
                     {show(pot.period.given[m.addr] ?? "0", currency, rates)}

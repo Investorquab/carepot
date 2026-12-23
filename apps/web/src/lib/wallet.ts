@@ -21,6 +21,7 @@ export const emergencyNeeds = later("emergencyNeeds");
 export const votesNeeded = later("votesNeeded");
 export const previewPayment = later("previewPayment");
 export const tokenBalance = later("tokenBalance");
+export const latestLedger = later("latestLedger");
 
 /** Has this browser ever kept a passkey account? (The kit's database is made with the first one.) */
 const usedBefore = async () =>

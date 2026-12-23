@@ -22,7 +22,8 @@ export interface Family {
 }
 
 export type DemoBody =
-  | { method: "contribute"; amount: string }
+  | { method: "contribute" | "give_monthly"; amount: string }
+  | { method: "stop_monthly" }
   | { method: "pay"; to: string; amount: string; category: string; note: string; receipt?: string }
   | { method: "approve" | "decline" | "cancel"; billId: string }
   | { method: "emergency"; to: string; amount: string; note: string }

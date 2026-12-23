@@ -19,9 +19,17 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
   switch (r.kind) {
     case "deposit": {
       const who = r.member ? name(r.member) : "Someone outside the family";
+      if (r.via === "monthly") return { who, text: `${who}'s monthly payment went in` };
       const how = r.via === "w" ? "to their deposit address" : r.via === "app" ? "in the app" : "to the pot";
       return { who, text: `${who} added money ${how}` };
     }
+    case "monthly":
+      return {
+        who: name(r.actor),
+        text: r.detail
+          ? `${name(r.actor)} set up a monthly payment, for ${r.detail} ${r.detail === 1 ? "month" : "months"}`
+          : `${name(r.actor)} stopped the monthly payment`,
+      };
     case "paid":
       return {
         who: name(r.actor),
@@ -73,6 +81,13 @@ export function describe(r: LedgerRow, name: (a: string) => string) {
           : `The family voted no on ${changeKindLabel(r.category)}`,
       };
   }
+}
+
+/** The money a row is about: "+£30" in, "−£5" out, "£20" when it was only asked for or set up. */
+export function signed(r: LedgerRow, currency: Currency, rates: Rates | undefined): string {
+  // A row of care keeps its minutes there, and a monthly payment that was stopped is over.
+  if (!r.amount || r.kind === "care" || (r.kind === "monthly" && !r.detail)) return "";
+  return `${r.kind === "deposit" ? "+" : r.kind === "paid" ? "−" : ""}${show(r.amount, currency, rates)}`;
 }
 
 /**
@@ -143,7 +158,7 @@ export function Feed({
       {rows.map((r) => {
         const { who: initial } = describe(r, name);
         const who = r.kind === "deposit" ? r.member : r.actor || null;
-        const amount = r.kind === "care" ? null : r.amount;
+        const amount = signed(r, currency, rates);
         return (
           <li key={r.eventId} className="feed-row">
             <span className="dot" style={{ background: color(who) }} aria-hidden="true">
@@ -154,8 +169,7 @@ export function Feed({
             </span>
             {amount && (
               <span className={`amt num ${r.kind === "deposit" ? "in" : r.kind === "held" ? "held" : ""}`}>
-                {r.kind === "deposit" ? "+" : r.kind === "paid" ? "−" : ""}
-                {show(amount, currency, rates)}
+                {amount}
               </span>
             )}
             <span className="meta">
