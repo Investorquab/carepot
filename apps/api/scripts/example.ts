@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { toUnits } from "@carepot/core";
+import { MONTHS, permissionUntil, toUnits } from "@carepot/core";
 import { once, open, ownKeys } from "../src/accounts.js";
 import { BankDesk } from "../src/bank.js";
 import { buyUsdcFor, server, USDC, USDC_SAC } from "../src/chain.js";
@@ -44,8 +44,9 @@ const cast: Cast = {
 };
 console.log("accounts and test money…");
 await Promise.all([keys.anchor, keys.taxi, ...Object.values(keys.people)].map((k) => open(k, [USDC])));
+// Enough for all six of Kemi's months: they go on by themselves, with nobody left to sign.
 await Promise.all(
-  (Object.keys(GIFTS) as (keyof typeof GIFTS)[]).map((w) => buyUsdcFor(keys.people[w].publicKey(), "100")),
+  (Object.keys(GIFTS) as (keyof typeof GIFTS)[]).map((w) => buyUsdcFor(keys.people[w].publicKey(), "200")),
 );
 await putCode(payers, release.wasm, () => readFileSync(file));
 
@@ -127,7 +128,12 @@ await act("Dayo logs a night at the clinic with Mama", "dayo", "log_care", {
   minutes: 540,
   note: "Stayed with Mama at the clinic",
 });
-await act("Kemi adds 25 USDC", "kemi", "contribute", { from: addr.kemi, amount: toUnits("25") });
+await act("Kemi signs once to give 25 USDC every month, and the first goes in", "kemi", "give_monthly", {
+  by: addr.kemi,
+  amount: toUnits("25"),
+  months: MONTHS,
+  until_ledger: permissionUntil((await server.getLatestLedger()).sequence),
+});
 
 console.log("waiting until the first emergency has gone unanswered for ten minutes…");
 for (let tries = 1; ; tries++) {
