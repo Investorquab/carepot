@@ -1,6 +1,7 @@
 import { fromUnits, toUnits } from "@carepot/core";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
+import { NewPayeeFields, NOBODY } from "../components/NewPayee";
 import { Shell } from "../components/Shell";
 import { contractLink, txLink } from "../lib/config";
 import {
@@ -12,7 +13,8 @@ import {
   saveDraftKeys,
 } from "../lib/drafts";
 import { plainError } from "../lib/errors";
-import { DEMO_WAITS, isNoCap, NO_CAP, waitText } from "../lib/rules";
+import { short } from "../lib/payees";
+import { DEMO_WAITS, isNoCap, NO_CAP, votesFor, waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
 import { rememberPot } from "./recent";
 
@@ -24,7 +26,7 @@ const ROLES = [
 
 export function RoleChips({ role, setRole }: { role: number; setRole: (r: number) => void }) {
   return (
-    <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+    <fieldset className="stack">
       <legend className="small muted">You are</legend>
       <div className="chips">
         {ROLES.map(([label], i) => (
@@ -387,6 +389,7 @@ function RulesText({ d }: { d: DraftView }) {
   const spenders = d.members.filter((m) => m.role !== 0);
   const voters = d.members.filter((m) => m.role !== 1);
   const share = voters.filter((m) => m.role === 0 && m.weight > 0);
+  const { stricter, looser } = votesFor(voters.length, d.approvals);
   return (
     <section
       className="card stack"
@@ -410,7 +413,7 @@ function RulesText({ d }: { d: DraftView }) {
         <li>{money(d.reserve, d.token)} is kept back as an emergency reserve.</li>
         {d.payees.map((p) => (
           <li key={p.addr}>
-            <b>{p.name}</b> is trusted
+            <b>{p.name}</b> ({d.banks?.[p.addr] ?? short(p.addr)}) is trusted
             {BigInt(p.limit) === 0n
               ? ": paying them stays within each person's own limits."
               : isNoCap(p.limit)
@@ -419,20 +422,28 @@ function RulesText({ d }: { d: DraftView }) {
           </li>
         ))}
         <li>
-          {d.emergencyWait > 0
-            ? `If an emergency to a trusted payee gets no answer within ${waitText(d.emergencyWait)}, anyone in the family can send it from the reserve. Anyone can still say no before then.`
-            : "An emergency always waits for one yes from the family."}
+          {d.approvals === 1
+            ? "An emergency pays on one yes, like any bill that waits, and may use the reserve."
+            : `An emergency pays on one yes if it fits the payee's own amount for the month, or what is left of the reserve. More than that needs ${d.approvals} yeses.`}
         </li>
         <li>
-          An emergency to a trusted payee pays on one yes. To anyone else, one yes pays only up to the reserve
-          each month; more needs the usual approvals.
+          {d.emergencyWait > 0
+            ? `If an emergency to a trusted payee gets no answer within ${waitText(d.emergencyWait)}, anyone in the family can send it from the reserve. Anyone can still say no before then.`
+            : "An emergency nobody answers keeps waiting."}
         </li>
         {share.length > 0 && (
           <li>Shares of the monthly cost: {share.map((m) => `${m.name} ${m.weight}`).join(", ")}.</li>
         )}
-        <li>
-          After the pot is made, the rules change only when most of the brothers, sisters and carers vote yes.
-        </li>
+        {voters.length > 1 && (
+          <li>
+            After the pot is made, the rules change only by vote.{" "}
+            {stricter === looser
+              ? `A change takes ${looser} of the ${voters.length} brothers, sisters and carers.`
+              : `Making a rule stricter takes ${stricter} of the ${voters.length} brothers, sisters and carers; one that could let more money out takes ${looser}.`}
+            {looser === voters.length &&
+              " That is all of you. If one of you can't answer any more, bills can still be approved, but no rule can be loosened."}
+          </li>
+        )}
       </ul>
     </section>
   );
@@ -451,13 +462,14 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
       period: whole(m.period),
     })),
   );
+  const [adding, setAdding] = useState<typeof NOBODY | null>(null);
   const [payees, setPayees] = useState(() =>
     d.payees.map((p) => ({
       addr: p.addr,
+      where: d.banks?.[p.addr] ?? short(p.addr),
       name: p.name,
       limit: isNoCap(p.limit) ? "" : whole(p.limit),
       noCap: isNoCap(p.limit),
-      key: p.addr,
     })),
   );
   const [busy, setBusy] = useState(false);
@@ -493,7 +505,7 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
     for (const p of payees) {
       const limit = p.noCap ? NO_CAP.toString() : units(p.limit);
       if (limit === null) return setError(`Check ${p.name || "the payee"}'s limit.`);
-      ps.push({ addr: p.addr.trim(), name: p.name.trim(), limit });
+      ps.push({ addr: p.addr, name: p.name.trim(), limit });
     }
     const r = units(reserve);
     if (r === null) return setError("Check the reserve.");
@@ -526,7 +538,7 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
         const m = member(p.addr);
         if (!m) return null;
         return (
-          <fieldset key={p.addr} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset key={p.addr} className="stack">
             <legend>
               <b>{m.name}</b> · {ROLES[m.role]?.[0]}
             </legend>
@@ -603,9 +615,9 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
         />
       </label>
 
-      <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+      <fieldset className="stack">
         <legend className="small">
-          If nobody answers an emergency to a trusted payee, it pays itself after
+          If nobody answers an emergency to a trusted payee, the family may send it from the reserve after
         </legend>
         <div className="chips">
           {DEMO_WAITS.map((w) => (
@@ -622,35 +634,20 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
         </div>
       </fieldset>
 
-      <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+      <fieldset className="stack">
         <legend className="small">Trusted payees (a hospital, a pharmacy)</legend>
         {payees.map((p, i) => (
-          <div
-            key={p.key}
-            className="stack"
-            style={{ borderTop: "1px solid var(--line, #ddd)", paddingTop: "0.5rem" }}
-          >
+          <div key={p.addr} className="stack payee-rule">
             <label className="field">
-              <span>Name</span>
+              <span>
+                Name <span className="muted">· paid at {p.where}</span>
+              </span>
               <input
                 className="input"
                 value={p.name}
                 maxLength={40}
                 onChange={(e) =>
                   setPayees((xs) => xs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))
-                }
-              />
-            </label>
-            <label className="field">
-              <span>Their Stellar address</span>
-              <input
-                className="input"
-                value={p.addr}
-                placeholder="G… or C…"
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(e) =>
-                  setPayees((xs) => xs.map((x, j) => (j === i ? { ...x, addr: e.target.value.trim() } : x)))
                 }
               />
             </label>
@@ -686,18 +683,34 @@ function Editor({ d, organiserKey, reload }: { d: DraftView; organiserKey: strin
             </button>
           </div>
         ))}
-        <button
-          type="button"
-          className="btn secondary"
-          onClick={() =>
-            setPayees((xs) => [
-              ...xs,
-              { addr: "", name: "", limit: "0", noCap: false, key: `new-${Date.now()}` },
-            ])
-          }
-        >
-          Add a trusted payee
-        </button>
+        {adding ? (
+          <div className="stack payee-rule">
+            <NewPayeeFields value={adding} onChange={setAdding} />
+            {payees.some((p) => p.addr === adding.addr) && (
+              <p className="note error">They are already on the list.</p>
+            )}
+            <div className="row">
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={!adding.addr || !adding.name.trim() || payees.some((p) => p.addr === adding.addr)}
+                onClick={() => {
+                  setPayees((xs) => [...xs, { ...adding, limit: "0", noCap: false }]);
+                  setAdding(null);
+                }}
+              >
+                Add {adding.name.trim() || "them"}
+              </button>
+              <button type="button" className="btn quiet" onClick={() => setAdding(null)}>
+                Never mind
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn secondary" onClick={() => setAdding(NOBODY)}>
+            Add a trusted payee
+          </button>
+        )}
       </fieldset>
 
       <button type="submit" className="btn block" disabled={busy}>

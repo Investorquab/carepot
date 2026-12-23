@@ -1,9 +1,11 @@
 import type { Currency } from "@carepot/core";
 import { CURRENCY } from "@carepot/core";
 import type { Change } from "@carepot/pot-client";
-import { StrKey } from "@stellar/stellar-sdk";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Outcome, useAction } from "../components/Action";
+import { NewPayeeFields, NOBODY } from "../components/NewPayee";
+import { PayeeTiles } from "../components/PayeeTiles";
 import { Shell, Waiting } from "../components/Shell";
 import {
   type ChangeView,
@@ -15,19 +17,31 @@ import {
   VOTE,
 } from "../lib/api";
 import { type DemoChange, unitsToDecimal } from "../lib/demo";
-import { ago, namer, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
+import {
+  ago,
+  namer,
+  useMember,
+  usePot,
+  useProposals,
+  useRefresh,
+  useSettled,
+  viewerCurrency,
+} from "../lib/hooks";
 import { show, toPotUnits } from "../lib/money";
-import { DEMO_WAITS, isNoCap, NO_CAP, WAITS, waitText } from "../lib/rules";
+import { DEMO_WAITS, isNoCap, NO_CAP, votesFor, WAITS, waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
-import { send } from "../lib/wallet";
+import { send, votesNeeded } from "../lib/wallet";
 
 const ROLES = ["Sibling", "Parent", "Carer at home"];
 const voters = (p: PotView) => p.members.filter((m) => m.role !== ROLE.Parent);
-const majority = (p: PotView) => Math.floor(voters(p).length / 2) + 1;
+const most = (p: PotView) => votesFor(voters(p).length, 0).stricter;
+const yeses = (n: number) => `${n} yes vote${n === 1 ? "" : "s"}`;
 
 /**
  * The family's rules, and the only way to change them: a vote. Siblings and
- * carers vote; a majority puts the change into force on the pot itself.
+ * carers vote. Making a rule stricter takes most of them; a change that could let
+ * more money out takes at least as many people as approving a bill does. The pot
+ * counts, and says how many each change needs.
  */
 export function Rules({ id }: { id: string }) {
   const { pot, bills, rates } = usePot(id);
@@ -35,6 +49,12 @@ export function Rules({ id }: { id: string }) {
   const me = useMember(pot.data);
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
+  // Any new reserve counts as a rule that could let more money out. Pots made before v0.4.0 answer null.
+  const looser = useQuery({
+    queryKey: ["votes-looser", id, pot.data?.config.approvalsNeeded, pot.data?.members.length],
+    queryFn: () => votesNeeded(id, { tag: "SetReserve", values: [BigInt(pot.data?.config.reserve ?? "0")] }),
+    enabled: !!pot.data,
+  });
 
   if (!pot.data) return <Waiting id={id} on={pot} what="the rules" />;
   const p = pot.data;
@@ -56,7 +76,11 @@ export function Rules({ id }: { id: string }) {
           <h1>Family rules</h1>
           <p className="muted">
             These rules live in the pot itself. Nobody can change them alone, not even whoever set the pot up.{" "}
-            {hasVotes ? `A change needs ${majority(p)} of the ${voters(p).length} people who vote.` : ""}
+            {hasVotes &&
+              looser.isSuccess &&
+              ((looser.data ?? most(p)) === most(p)
+                ? `A change takes ${most(p)} of the ${voters(p).length} people who vote.`
+                : `Making a rule stricter takes ${most(p)} of the ${voters(p).length} people who vote; one that could let more money out takes ${looser.data}.`)}
           </p>
         </div>
 
@@ -101,8 +125,10 @@ export function Rules({ id }: { id: string }) {
             </ul>
             <p className="small muted">
               A bill over a limit needs {p.config.approvalsNeeded}{" "}
-              {p.config.approvalsNeeded === 1 ? "approval" : "approvals"}. An emergency needs one if it goes
-              to a trusted payee, or fits what the reserve has left this month for emergencies.
+              {p.config.approvalsNeeded === 1 ? "approval" : "approvals"}.{" "}
+              {p.config.approvalsNeeded === 1
+                ? "So does an emergency."
+                : "An emergency needs only one if it fits the payee's own amount, or what is left of the reserve this month."}
             </p>
           </section>
 
@@ -124,6 +150,7 @@ export function Rules({ id }: { id: string }) {
                     {trusted.map((t) => (
                       <li key={t.addr}>
                         {t.name}
+                        {p.banks?.[t.addr] && <span className="muted"> · {p.banks[t.addr]}</span>}
                         {t.limit && BigInt(t.limit) > 0n && (
                           <span className="num">
                             {" "}
@@ -141,8 +168,8 @@ export function Rules({ id }: { id: string }) {
                 <h3>When nobody answers</h3>
                 <p className="small" data-testid="emergency-wait">
                   {p.config.emergencyWait
-                    ? `An emergency to a trusted payee that nobody approves or declines within ${waitText(p.config.emergencyWait)} pays itself, from the reserve.`
-                    : "An emergency waits until someone in the family approves it. The family can vote to let it pay itself after a few hours."}
+                    ? `If nobody approves or declines an emergency to a trusted payee within ${waitText(p.config.emergencyWait)}, anyone in the family can send it from the reserve.`
+                    : "An emergency waits until someone in the family approves it. The family can vote to let it be sent from the reserve after a few hours without an answer."}
                 </p>
               </>
             ) : (
@@ -206,7 +233,7 @@ export function changeText(
     case "emwait":
       return c.secs === 0
         ? "Emergencies always wait for someone to approve"
-        : `An emergency nobody answers within ${waitText(c.secs)} pays itself (trusted payees only, up to the reserve)`;
+        : `An emergency nobody answers within ${waitText(c.secs)} can be sent from the reserve (trusted payees only)`;
     case "untrust":
       return `Stop trusting ${name(c.payee)}`;
     case "reserve":
@@ -247,7 +274,8 @@ function ProposalCard({
       ? "Agreed"
       : x.status === VOTE.Rejected
         ? "Turned down"
-        : "Closed without a majority";
+        : "Closed without enough votes";
+  const needs = x.needs ?? most(pot);
   const canVote =
     open && !!me && me.role !== ROLE.Parent && !x.yes.includes(me.addr) && !x.no.includes(me.addr);
   const vote = (yes: boolean) =>
@@ -267,7 +295,7 @@ function ProposalCard({
               : "Vote counted",
         detail:
           s === VOTE.Open
-            ? `It needs ${majority(pot)} yes votes to pass.`
+            ? `It needs ${yeses(needs)} to pass.`
             : s === VOTE.Passed
               ? "The pot follows the new rule from now on."
               : undefined,
@@ -290,7 +318,7 @@ function ProposalCard({
         Asked by {name(x.by)}. {x.yes.length} yes{x.yes.length ? ` (${x.yes.map(name).join(", ")})` : ""} ·{" "}
         {x.no.length} no{x.no.length ? ` (${x.no.map(name).join(", ")})` : ""}
         {open
-          ? ` · needs ${majority(pot)} yes · closes ${new Date(x.closesAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
+          ? ` · needs ${needs} yes · closes ${new Date(x.closesAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
           : ""}
       </p>
       {canVote && (
@@ -332,11 +360,11 @@ function Propose({
   run: (title: string, fn: () => Promise<Outcome>) => void;
   busy: boolean;
 }) {
-  const { demo, demoAs } = useSession();
-  const inDemo = !!demo && !!demoAs && demo.pot === pot.id;
+  const { demo } = useSession();
+  const inDemo = demo?.pot === pot.id;
   const [kind, setKind] = useState<Kind>("trust");
   const [payee, setPayee] = useState("");
-  const [payeeName, setPayeeName] = useState("");
+  const [fresh, setFresh] = useState(NOBODY);
   const spenders = pot.members.filter((m) => m.role !== ROLE.Sibling);
   const [member, setMember] = useState(spenders[0]?.addr ?? "");
   const [day, setDay] = useState("");
@@ -350,16 +378,14 @@ function Propose({
   const units = (v: string) => (v.trim() ? toPotUnits(Number(v.replace(/,/g, "")), currency, rates) : -1n);
   // A payee's own monthly limit: none, an amount, or (outside the demo) no cap.
   const own = noCap && !inDemo ? NO_CAP : ownLimit.trim() ? units(ownLimit) : 0n;
-  const trustable = inDemo ? demo.payees.filter((x) => !trusted.some((t) => t.addr === x.addr)) : [];
-
   let change: Change | null = null;
   let body: DemoChange | null = null;
+  const known = trusted.find((t) => t.addr === fresh.addr);
   if (kind === "trust") {
-    const n = inDemo ? (demo.payees.find((x) => x.addr === payee)?.name ?? "") : payeeName.trim();
-    const ok = (StrKey.isValidEd25519PublicKey(payee) || StrKey.isValidContract(payee)) && n.length > 0;
-    if (ok && own >= 0n) {
-      change = { tag: "TrustPayee", values: [payee, n.slice(0, 40), own] };
-      body = { kind: "trust", payee, limit: unitsToDecimal(own) };
+    const n = fresh.name.trim();
+    if (fresh.addr && n && !known && own >= 0n) {
+      change = { tag: "TrustPayee", values: [fresh.addr, n, own] };
+      body = { kind: "trust", payee: fresh.addr, name: n, limit: unitsToDecimal(own) };
     }
   } else if (kind === "payeelim") {
     if (trusted.some((t) => t.addr === payee) && own >= 0n) {
@@ -389,6 +415,18 @@ function Propose({
     }
   }
 
+  // The pot says how many people this very change takes.
+  const asked = useSettled(
+    change ? JSON.stringify(change, (_, v) => (typeof v === "bigint" ? `${v}` : v)) : "",
+  );
+  const takes = useQuery({
+    queryKey: ["votes-needed", pot.id, asked],
+    queryFn: () => (change ? votesNeeded(pot.id, change) : null),
+    enabled: !!asked && !!change,
+    staleTime: 15_000,
+  });
+  const needs = change ? (takes.data ?? null) : null;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!change || !body || busy) return;
@@ -401,7 +439,7 @@ function Propose({
       });
       return {
         title: "The family has been asked",
-        detail: `Change ${String(r.result)} is open for a week. ${me.role === ROLE.Parent ? "" : "Your yes is already counted. "}It needs ${majority(pot)} yes votes.`,
+        detail: `Change ${String(r.result)} is open for a week. ${me.role === ROLE.Parent ? "" : "Your yes is already counted. "}${needs ? `It needs ${yeses(needs)}.` : ""}`,
         hash: r.hash,
       };
     });
@@ -410,7 +448,7 @@ function Propose({
   return (
     <form className="card stack" onSubmit={submit} aria-labelledby="propose-h">
       <h2 id="propose-h">Ask the family to change a rule</h2>
-      <fieldset className="chips" style={{ border: 0, padding: 0, margin: 0 }}>
+      <fieldset className="chips">
         <legend className="visually-hidden">What to change</legend>
         {KINDS.map((k) => (
           <button
@@ -428,68 +466,22 @@ function Propose({
         ))}
       </fieldset>
 
-      {kind === "trust" &&
-        (inDemo ? (
-          trustable.length ? (
-            <div className="payees">
-              {trustable.map((x) => (
-                <button
-                  type="button"
-                  key={x.addr}
-                  className="payee"
-                  aria-pressed={payee === x.addr}
-                  style={payee === x.addr ? { background: "var(--indigo)", color: "var(--base)" } : undefined}
-                  onClick={() => setPayee(x.addr)}
-                >
-                  <b>{x.name}</b>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="muted small">The family already trusts every demo payee.</p>
-          )
-        ) : (
-          <>
-            <label className="field">
-              <span>Name</span>
-              <input
-                className="input"
-                value={payeeName}
-                maxLength={40}
-                onChange={(e) => setPayeeName(e.target.value)}
-                placeholder="e.g. Ring Road Clinic"
-              />
-            </label>
-            <label className="field">
-              <span>Their Stellar address</span>
-              <input
-                className="input"
-                value={payee}
-                onChange={(e) => setPayee(e.target.value.trim())}
-                placeholder="G… or C…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-          </>
-        ))}
+      {kind === "trust" && (
+        <>
+          <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} />
+          {known && <p className="note error">The family already trusts this one, as {known.name}.</p>}
+        </>
+      )}
 
       {(kind === "untrust" || kind === "payeelim") &&
         (trusted.length ? (
-          <div className="payees">
-            {trusted.map((x) => (
-              <button
-                type="button"
-                key={x.addr}
-                className="payee"
-                aria-pressed={payee === x.addr}
-                style={payee === x.addr ? { background: "var(--indigo)", color: "var(--base)" } : undefined}
-                onClick={() => setPayee(x.addr)}
-              >
-                <b>{x.name}</b>
-              </button>
-            ))}
-          </div>
+          <PayeeTiles
+            pot={pot}
+            bills={undefined}
+            addrs={trusted.map((x) => x.addr)}
+            value={payee}
+            onPick={setPayee}
+          />
         ) : (
           <p className="muted small">Nobody is trusted yet.</p>
         ))}
@@ -519,10 +511,10 @@ function Propose({
       )}
 
       {kind === "emwait" && (
-        <fieldset className="chips" style={{ border: 0, padding: 0, margin: 0 }}>
+        <fieldset className="chips">
           <legend className="small muted" style={{ marginBottom: 8 }}>
-            If Mama asks for emergency money for a trusted hospital and nobody approves or declines it in
-            time, it pays itself from the reserve.
+            If someone asks for emergency money for a trusted hospital and nobody approves or declines it in
+            time, anyone in the family can send it from the reserve.
           </legend>
           {waits.map((w) => (
             <button
@@ -590,11 +582,12 @@ function Propose({
       )}
 
       <p className="small muted">
-        The vote stays open for a week. It passes when {majority(pot)} of{" "}
-        {voters(pot)
-          .map((v) => v.name)
-          .join(", ")}{" "}
-        say yes.
+        The vote stays open for a week.{" "}
+        {needs
+          ? `This change takes ${needs} yes votes out of ${voters(pot).length}: ${voters(pot)
+              .map((v) => v.name)
+              .join(", ")}.`
+          : ""}
       </p>
       <button type="submit" className="btn clay block" disabled={!change || busy}>
         Ask the family

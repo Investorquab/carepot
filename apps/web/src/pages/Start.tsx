@@ -56,6 +56,10 @@ export function Start() {
             everyone has agreed is the pot made on Stellar, and from then on only a family vote changes the
             rules.
           </p>
+          <p>
+            It takes at least three people: a parent, a brother or sister, and one more who can say yes to a
+            bill.
+          </p>
           <p className="note">
             This runs on Stellar's test network. The money is test money with no value, so you can try it all
             with your family first.
@@ -80,7 +84,7 @@ export function Start() {
                 placeholder="e.g. Adeyemi family"
               />
             </label>
-            <fieldset className="chips" style={{ border: 0, padding: 0, margin: 0 }}>
+            <fieldset className="chips">
               <legend className="small muted">The pot holds</legend>
               {(
                 [
