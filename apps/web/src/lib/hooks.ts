@@ -13,7 +13,8 @@ export const LIVE = 5000;
 const CURRENCIES = Object.keys(CURRENCY) as Currency[];
 
 export function usePot(id: string) {
-  const pot = useQuery({ queryKey: ["pot", id], queryFn: () => api.pot(id), refetchInterval: LIVE });
+  const { ready } = useSession();
+  const found = useQuery({ queryKey: ["pot", id], queryFn: () => api.pot(id), refetchInterval: LIVE });
   const ledger = useQuery({ queryKey: ["ledger", id], queryFn: () => api.ledger(id), refetchInterval: LIVE });
   const bills = useQuery({ queryKey: ["bills", id], queryFn: () => api.bills(id), refetchInterval: LIVE });
   const rates = useQuery({
@@ -23,7 +24,10 @@ export function usePot(id: string) {
     // A currency the server couldn't read just now is usually back within a minute.
     refetchInterval: (q) => (CURRENCIES.every((c) => q.state.data?.[c]) ? 5 * 60_000 : 15_000),
   });
-  setPotToken(pot.data?.token);
+  setPotToken(found.data?.token);
+  // Who is looking decides what a page says and in which currency. Until that is known, a page
+  // has no pot to show: Mama shouldn't read "only Mama can pay" while her phone looks her up.
+  const pot = { data: ready ? found.data : undefined, error: found.error, refetch: found.refetch };
   return { pot, ledger, bills, rates };
 }
 

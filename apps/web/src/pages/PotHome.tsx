@@ -34,7 +34,7 @@ export function PotHome({ id }: { id: string }) {
   const { pot, ledger, bills, rates } = usePot(id);
   const proposals = useProposals(id);
   const me = useMember(pot.data);
-  const { me: wallet, ready, demo, demoAs } = useSession();
+  const { me: wallet, demo, demoAs } = useSession();
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
   const recovery = useQuery({
@@ -51,7 +51,7 @@ export function PotHome({ id }: { id: string }) {
     if (pot.data && me && !demoAs) rememberPot(id, pot.data.name);
   }, [pot.data, me, demoAs, id]);
 
-  if (!pot.data || !ready) return <Waiting id={id} on={pot} />;
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   if (me?.role === ROLE.Parent) return <ParentHome pot={p} me={me} />;
 

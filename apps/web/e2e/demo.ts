@@ -31,6 +31,29 @@ await shot(page, "demo-mama-pidgin");
 await page.getByRole("button", { name: "Make writing big" }).click();
 await page.getByLabel("Language").selectOption({ label: "English" });
 
+// --- The pot arrives before the server says who she is: no page may take her for a stranger
+let answer = () => {};
+const answered = new Promise<void>((ok) => {
+  answer = ok;
+});
+await page.route("**/api/demo", async (route) => {
+  await answered;
+  await route.continue();
+});
+const potCame = page.waitForResponse((r) => r.url().endsWith(`/api/pots/${home.split("/").pop()}`));
+await page.goto(`${home}/pay`);
+await potCame;
+await page.waitForTimeout(500);
+const meanwhile = await page.locator("main").innerText();
+answer();
+await page.getByRole("heading", { name: "Pay someone" }).waitFor({ timeout: 30_000 });
+await page.unroute("**/api/demo");
+check(
+  "on a slow connection Mama isn't told that only Mama can pay",
+  /^Loading/.test(meanwhile.trim()),
+  meanwhile.slice(0, 80),
+);
+
 // --- A bigger bill, with a (made-up) receipt photo
 const invoice = await page.context().newPage();
 await invoice.setViewportSize({ width: 420, height: 300 });
