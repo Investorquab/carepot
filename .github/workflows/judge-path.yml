@@ -1,6 +1,9 @@
-# The README's steps in a real browser, on Stellar testnet, on a clean machine:
-# three visitors with a family each, a second phone, a bank pay-in, a payee with a
-# borrowed name, and a server that goes down. Started by hand from the Actions tab.
+# Real browsers against Stellar testnet, on a clean machine. Started by hand from
+# the Actions tab.
+#   judge   the README's steps word for word, then a second phone, a bank pay-in, a
+#           payee with a borrowed name, and a server that goes down
+#   shop    a shop's printed code, paid; the same name on another account, held
+#   access  every page checked by axe at three widths
 name: Judge's path on testnet
 
 on:
@@ -11,6 +14,11 @@ permissions:
 
 jobs:
   walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [judge, shop, access]
+    name: e2e:${{ matrix.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -21,10 +29,10 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @carepot/web exec playwright-core install --with-deps chromium
-      - run: pnpm --filter @carepot/web e2e:judge
+      - run: pnpm --filter @carepot/web e2e:${{ matrix.run }}
       - name: Keep the screenshots and transaction hashes
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: judge-path
+          name: ${{ matrix.run }}
           path: /tmp/carepot-e2e
