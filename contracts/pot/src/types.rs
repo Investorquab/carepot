@@ -88,6 +88,18 @@ pub struct Member {
     pub mux_id: u64,
 }
 
+/// What a member lets the pot take from their own account, once a month.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Monthly {
+    pub by: Address,
+    pub amount: i128,
+    /// How many more times. 0: it has run its months, or was stopped.
+    pub left: u32,
+    /// The earliest it can be taken again. A new one from the same person keeps this.
+    pub next: u64,
+}
+
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
@@ -253,6 +265,8 @@ pub enum DataKey {
     PayeeSpend(Address, Option<u64>),
     /// What emergencies took from the reserve in a period, on one yes or on none.
     EmergencyUsed(u64),
+    /// Everyone's monthly payments, kept with the pot itself.
+    Monthly,
 }
 
 /// What the pot has paid a payee this period under the payee's own limit.

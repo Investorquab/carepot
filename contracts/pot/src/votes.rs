@@ -2,6 +2,7 @@
 
 use crate::{
     events::Decided,
+    monthly,
     store::{config, find_payee, member_of, members, next_mux_id, payees, still_voters, voters},
     Change, DataKey, Error, Member, MemberInput, Payee, Proposal, ProposalStatus, Role,
     MAX_EMERGENCY_WAIT, MAX_MEMBERS, MAX_PAYEES, MAX_TEXT,
@@ -268,7 +269,10 @@ fn apply_change(env: &Env, c: &Change) {
         Change::SetReserve(r) => cfg.reserve = *r,
         Change::SetApprovals(n) => cfg.approvals_needed = *n,
         Change::AddMember(m) => ms.push_back(member_from(m, next_mux_id(env))),
-        Change::RemoveMember(who) => ms = without(env, &ms, |m| &m.addr == who),
+        Change::RemoveMember(who) => {
+            ms = without(env, &ms, |m| &m.addr == who);
+            monthly::forget(env, who);
+        }
     }
     s.set(&DataKey::Config, &cfg);
     s.set(&DataKey::Members, &ms);

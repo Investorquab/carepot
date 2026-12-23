@@ -41,6 +41,9 @@ export const CONTRACT: Record<number, string> = {
   42: "It isn't time yet. The family still has time to answer.",
   43: "Only an emergency to a payee the family trusts can pay itself.",
   44: "Emergencies that pay themselves can't use more than the reserve in a month. Ask the family to approve it.",
+  45: "A monthly payment can run for one to twelve months.",
+  46: "There is no monthly payment running.",
+  47: "This month's payment has gone in already.",
 };
 
 const contractWords = (msg: string) => CONTRACT[Number(/Error\(Contract, #(\d+)\)/.exec(msg)?.[1])];

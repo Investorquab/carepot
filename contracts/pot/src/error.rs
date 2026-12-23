@@ -43,4 +43,9 @@ pub enum Error {
     NotTrusted = 43,
     /// Self-paying emergencies can't use more than the reserve in a period.
     OverReserve = 44,
+    BadMonths = 45,
+    /// This person has no monthly payment running.
+    NoMonthly = 46,
+    /// This month's payment was taken already.
+    NotDue = 47,
 }

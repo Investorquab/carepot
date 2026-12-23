@@ -9,6 +9,18 @@ pub struct Contributed {
     pub from: Address,
     pub amount: i128,
     pub period: u64,
+    /// It came in by itself, as a monthly payment.
+    pub monthly: bool,
+}
+
+/// A member set a monthly payment, or stopped it (`months` 0).
+#[contractevent(topics = ["monthly"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MonthlySet {
+    #[topic]
+    pub by: Address,
+    pub amount: i128,
+    pub months: u32,
 }
 
 /// Money left the pot.

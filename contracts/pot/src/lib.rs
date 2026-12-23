@@ -21,6 +21,7 @@
 
 mod error;
 mod events;
+mod monthly;
 mod spend;
 mod store;
 mod types;
@@ -31,13 +32,15 @@ mod attack_test;
 #[cfg(test)]
 mod edges_test;
 #[cfg(test)]
+mod monthly_test;
+#[cfg(test)]
 mod test;
 
 pub use error::Error;
 pub use types::*;
 
 use events::{
-    Approved, Cancelled, CareLogged, Contributed, Declined, Held, HelperSet, Proposed, Released,
+    Approved, Cancelled, CareLogged, Declined, Held, HelperSet, MonthlySet, Proposed, Released,
     Voted,
 };
 use soroban_sdk::{
@@ -62,6 +65,8 @@ const VOTE_DAYS: u64 = 7;
 const MAX_CARE_MINUTES: u32 = 1_440;
 /// Longest wait a family can set before an unanswered emergency pays itself.
 const MAX_EMERGENCY_WAIT: u64 = 7 * 86_400;
+/// Most months one signature can cover.
+const MAX_MONTHS: u32 = 12;
 
 fn categories() -> [Symbol; 7] {
     [
@@ -166,25 +171,71 @@ impl Pot {
         }
         member_of(&env, &from);
         token_client(&env).transfer(&from, env.current_contract_address(), &amount);
-
-        let period = current_period(&env);
-        let p = env.storage().persistent();
-        let key = DataKey::Given(from.clone(), period);
-        let given: i128 = p.get(&key).unwrap_or(0);
-        p.set(&key, &(given + amount));
-        bump(&env, &key);
-        let tkey = DataKey::GivenTotal(from.clone());
-        let total: i128 = p.get(&tkey).unwrap_or(0);
-        p.set(&tkey, &(total + amount));
-        bump(&env, &tkey);
+        monthly::credit(&env, from, amount, false);
         bump_instance(&env);
+    }
 
-        Contributed {
-            from,
+    /// One signature, and `by` gives `amount` every month: now, and once in each month
+    /// after, `months` times in all. The token lets this pot take that much from them and
+    /// no more, until `until_ledger`. Setting it again replaces it but keeps its day, so
+    /// changing the amount never makes anyone pay twice in a month.
+    pub fn give_monthly(env: Env, by: Address, amount: i128, months: u32, until_ledger: u32) {
+        by.require_auth();
+        member_of(&env, &by);
+        if amount <= 0 {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        if months == 0 || months > MAX_MONTHS {
+            panic_with_error!(&env, Error::BadMonths);
+        }
+        let all = amount * months as i128;
+        token_client(&env).approve(&by, &env.current_contract_address(), &all, &until_ledger);
+        let now = env.ledger().timestamp();
+        let m = Monthly {
+            by: by.clone(),
             amount,
-            period,
+            left: months,
+            next: monthly::of(&env, &by).map_or(now, |old| old.next),
+        };
+        MonthlySet { by, amount, months }.publish(&env);
+        if m.next <= now {
+            monthly::take(&env, m);
+        } else {
+            monthly::save(&env, m);
+        }
+        bump_instance(&env);
+    }
+
+    /// Takes a monthly payment that is due. Anyone may call it and nobody has to sign:
+    /// it can only do what the giver agreed to, so a family doesn't depend on our server.
+    pub fn collect(env: Env, from: Address) {
+        let m = giving(&env, &from);
+        if env.ledger().timestamp() < m.next {
+            panic_with_error!(&env, Error::NotDue);
+        }
+        monthly::take(&env, m);
+        bump_instance(&env);
+    }
+
+    /// Ends a monthly payment, and the token's permission with it.
+    pub fn stop_monthly(env: Env, by: Address) {
+        by.require_auth();
+        let mut m = giving(&env, &by);
+        token_client(&env).approve(&by, &env.current_contract_address(), &0, &0);
+        m.left = 0;
+        MonthlySet {
+            by,
+            amount: m.amount,
+            months: 0,
         }
         .publish(&env);
+        monthly::save(&env, m);
+        bump_instance(&env);
+    }
+
+    /// Everyone's monthly payment. One with nothing left has ended.
+    pub fn monthly(env: Env) -> Vec<Monthly> {
+        monthly::all(&env)
     }
 
     // --------------------------------------------------------------- money out
@@ -629,6 +680,14 @@ impl Pot {
 }
 
 // --------------------------------------------------------------------- helpers
+
+/// The monthly payment of `who`, if it still has months to run.
+fn giving(env: &Env, who: &Address) -> Monthly {
+    match monthly::of(env, who) {
+        Some(m) if m.left > 0 => m,
+        _ => panic_with_error!(env, Error::NoMonthly),
+    }
+}
 
 /// What every payment out has to get right, whoever asks for it.
 fn check_payment(env: &Env, to: &MuxedAddress, amount: i128, note: &String) {
