@@ -12,6 +12,7 @@
     "e2e:judge": "tsx e2e/judge.ts",
     "e2e:family": "tsx e2e/family.ts",
     "e2e:demo": "tsx e2e/demo.ts",
+    "e2e:monthly": "tsx e2e/monthly.ts",
     "e2e:rings": "tsx e2e/rings.ts",
     "e2e:access": "tsx e2e/access.ts",
     "e2e:shop": "tsx e2e/shop.ts",

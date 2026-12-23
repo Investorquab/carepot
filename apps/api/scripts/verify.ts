@@ -9,8 +9,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { wAddress } from "@carepot/core";
 import { Errors, HoldReason, Role } from "@carepot/pot-client";
-import { Keypair } from "@stellar/stellar-sdk";
-import { retry, server } from "../src/chain.js";
+import { Address, Keypair } from "@stellar/stellar-sdk";
+import { ask as askContract, retry, server, USDC_SAC } from "../src/chain.js";
 import { potClient } from "../src/pots.js";
 import { readReleases, wasmPath } from "../src/releases.js";
 
@@ -248,6 +248,34 @@ await act(
   "Bisi says yes, and the clinic is paid",
   { as: bisi, method: "approve", billId: sos.toString() },
   async () => (await bill(sos)).status === 1,
+);
+
+// ---------------------------------------------------------------- every month
+say("\nMoney that goes in by itself");
+const beforeKemi = await balance();
+/** How much the token lets this pot take from Kemi's account. */
+const allowed = () =>
+  retry(() =>
+    askContract<bigint>(USDC_SAC, "allowance", new Address(kemi).toScVal(), new Address(pot).toScVal()),
+  );
+await act(
+  "Kemi signs once to give 10 USDC every month, and the first goes in",
+  { as: kemi, method: "give_monthly", amount: "10" },
+  async () => {
+    const m = (await retry(() => client.monthly())).result.find((x) => x.by === kemi);
+    return m?.left === 5 && (await balance()) === beforeKemi + U(10);
+  },
+);
+check(
+  "the token lets this pot take the five that are left, 50 USDC, and no more",
+  (await allowed()) === U(50),
+);
+const early = await would(() => client.collect({ from: kemi }));
+check("somebody tries to take the next one today: refused", early === "NotDue", String(early));
+await act(
+  "Kemi stops it, and the token's permission is gone",
+  { as: kemi, method: "stop_monthly" },
+  async () => (await allowed()) === 0n,
 );
 
 // ---------------------------------------------------------------- the bank

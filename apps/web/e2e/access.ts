@@ -159,6 +159,14 @@ async function family() {
       const page = await join("Tunde");
       await open(page, "Tunde", home, "Approve");
       await open(page, "Tunde", at("/add"), "Add money");
+      await page.getByRole("button", { name: /^Your share of a month/ }).click();
+      await page.getByRole("button", { name: "Every month", exact: true }).click();
+      await page.getByText(/and then every 30 days/).waitFor();
+      await look(page, "/add, every month");
+      await page.getByRole("button", { name: "Give every month" }).click();
+      await s.said(page, "Every month from now on");
+      await page.getByTestId("monthly").waitFor({ timeout: 60_000 });
+      await look(page, "/add with a monthly payment running");
       await open(page, "Tunde", at("/ledger"), "Where the money went");
       await open(page, "Tunde", at("/rules"), "Trusted payees");
       await page.locator("details").evaluateAll((all) => {

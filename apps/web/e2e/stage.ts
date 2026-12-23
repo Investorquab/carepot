@@ -141,9 +141,10 @@ export async function stage(
     return page;
   }
 
-  /** Someone who makes a passkey account in the app, on a phone of their own. */
-  async function signUp(name: string): Promise<Phone> {
+  /** Someone who makes a passkey account in the app, on a phone of their own (`first`: got ready before it opens the app). */
+  async function signUp(name: string, first?: (page: Page) => Promise<unknown>): Promise<Phone> {
     const page = await phone(name, { passkeys: true });
+    await first?.(page);
     await page.goto(`${app}/me`);
     await page.getByLabel("Your first name").fill(name);
     await page.getByRole("button", { name: "Create my passkey" }).click();

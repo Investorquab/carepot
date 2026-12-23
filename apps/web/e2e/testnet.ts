@@ -60,7 +60,13 @@ export const trusted = (addr: string, name: string, limit = "0"): Payee => ({
 });
 
 /** Makes a pot from the newest release in contracts/releases, with one approval and no reserve. */
-export async function makePot(o: { members: MemberInput[]; payees: Payee[]; token?: string }) {
+export async function makePot(o: {
+  members: MemberInput[];
+  payees: Payee[];
+  token?: string;
+  /** How long this family's day and month last, in seconds, for a run that can't wait 30 days. */
+  month?: bigint;
+}) {
   const release = readReleases().pot[0];
   const file = release && wasmPath(release);
   if (!release || !file) throw new Error("contracts/releases has no pot code");
@@ -69,8 +75,8 @@ export async function makePot(o: { members: MemberInput[]; payees: Payee[]; toke
     token: o.token ?? USDC_SAC,
     config: {
       name: "Adeyemi family",
-      day_secs: 86_400n,
-      period_secs: 2_592_000n,
+      day_secs: o.month ?? 86_400n,
+      period_secs: o.month ?? 2_592_000n,
       approvals_needed: 1,
       reserve: 0n,
       emergency_wait: 0n,
