@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
+import { NotFound, Offline } from "../lib/api";
+import { useLostTouch } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { DemoBanner } from "./DemoBanner";
 import { Wordmark } from "./Kolo";
@@ -15,6 +17,7 @@ export function Shell({
 }) {
   const [loc] = useLocation();
   const { me, ready, demoAs } = useSession();
+  const lostTouch = useLostTouch(potId);
   const nav = potId
     ? [
         { href: `/pot/${potId}`, label: "Home" },
@@ -45,7 +48,14 @@ export function Shell({
           </nav>
         </div>
       </header>
-      <main className="shell-main">{children}</main>
+      <main className="shell-main">
+        {lostTouch && (
+          <p className="note" role="status">
+            Can't reach the Carepot server right now. This is how the pot looked a moment ago.
+          </p>
+        )}
+        {children}
+      </main>
     </>
   );
 }
@@ -64,4 +74,37 @@ export function Problem({ children }: { children: ReactNode }) {
       {children}
     </div>
   );
+}
+
+/** The server didn't answer: say so, and let people try again. */
+export function OutOfReach({ onRetry }: { onRetry: () => unknown }) {
+  return (
+    <div className="note error stack" role="alert">
+      <p>{new Offline().message}</p>
+      <button type="button" className="btn secondary" onClick={() => onRetry()}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+/** What a pot's page shows until the pot is here: loading, no such pot, or no connection. */
+export function Waiting({
+  id,
+  on,
+  what,
+}: {
+  id: string;
+  on: { error: Error | null; refetch: () => unknown };
+  what?: string;
+}) {
+  if (on.error instanceof NotFound)
+    return (
+      <Shell>
+        <Problem>
+          We couldn't find this pot. Check the link, or ask whoever invited you for a new one.
+        </Problem>
+      </Shell>
+    );
+  return <Shell potId={id}>{on.error ? <OutOfReach onRetry={on.refetch} /> : <Loading what={what} />}</Shell>;
 }

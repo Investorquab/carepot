@@ -11,6 +11,9 @@ interface Session {
   demo: DemoInfo | null;
   demoAs: string | null;
   actAs(addr: string | null): void;
+  /** The Carepot server didn't answer; `retry` asks again. */
+  offline: boolean;
+  retry(): Promise<void>;
   ready: boolean;
   create(name: string): Promise<string>;
   signIn(): Promise<string>;
@@ -28,24 +31,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const ready = walletReady && demoReady;
   const [demo, setDemo] = useState<DemoInfo | null>(null);
   const [demoAs, setDemoAs] = useState<string | null>(() => savedDemo()?.as ?? null);
+  const [offline, setOffline] = useState(false);
+  const retry = useCallback(async () => {
+    try {
+      const d = await fetchDemo();
+      setOffline(false);
+      setDemo(d);
+      if (d) for (const p of d.payees) payeeBook.set(p.addr, p.name);
+      const saved = savedDemo();
+      if (!d || !saved || saved.pot !== d.pot || !d.members.some((m) => m.addr === saved.as)) {
+        saveDemo(null);
+        setDemoAs(null);
+      }
+    } catch {
+      setOffline(true);
+    } finally {
+      setDemoReady(true);
+    }
+  }, []);
   useEffect(() => {
     restore().then((addr) => {
       setMe(addr);
       setWalletReady(true);
     });
-    fetchDemo()
-      .then((d) => {
-        setDemo(d);
-        if (d) for (const p of d.payees) payeeBook.set(p.addr, p.name);
-        const saved = savedDemo();
-        if (!d || !saved || saved.pot !== d.pot || !d.members.some((m) => m.addr === saved.as)) {
-          saveDemo(null);
-          setDemoAs(null);
-        }
-      })
-      .catch(() => setDemo(null))
-      .finally(() => setDemoReady(true));
-  }, []);
+    void retry();
+  }, [retry]);
+  // While the server is out of reach, keep asking, so the page comes back by itself.
+  useEffect(() => {
+    if (!offline) return;
+    const t = setInterval(retry, 5000);
+    return () => clearInterval(t);
+  }, [offline, retry]);
   // Keep the wallet module's demo actor in step (send() reads it).
   useEffect(() => {
     setDemoActor(demo && demoAs ? { pot: demo.pot, as: demoAs } : null);
@@ -82,6 +98,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         demo,
         demoAs: demo ? demoAs : null,
         actAs,
+        offline,
+        retry,
         ready,
         create,
         signIn: doSignIn,

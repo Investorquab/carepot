@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { memberColor } from "../components/Kolo";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Shell, Waiting } from "../components/Shell";
 import { api, ROLE, type YearView } from "../lib/api";
 import {
   CARE_KINDS,
@@ -23,18 +23,7 @@ export function Year({ id, year }: { id: string; year: number }) {
   const { pot, rates } = usePot(id);
   const me = useMember(pot.data);
   const y = useQuery({ queryKey: ["year", id, year], queryFn: () => api.year(id, year) });
-  if (y.isError)
-    return (
-      <Shell potId={id}>
-        <Problem>We couldn't load this year.</Problem>
-      </Shell>
-    );
-  if (!y.data || !pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading what={`${year}`} />
-      </Shell>
-    );
+  if (!y.data || !pot.data) return <Waiting id={id} on={pot.data ? y : pot} what={`${year}`} />;
   return (
     <YearBody
       y={y.data}

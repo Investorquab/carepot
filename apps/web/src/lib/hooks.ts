@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { api, type BillView, type MemberView, type PotView, type Rates, ROLE } from "./api";
+import { api, type BillView, type MemberView, Offline, type PotView, type Rates, ROLE } from "./api";
 import { payeeBook } from "./demo";
 import { setPotToken, usableCurrency } from "./money";
 import { useSession } from "./session";
@@ -15,6 +15,12 @@ export function usePot(id: string) {
   const rates = useQuery({ queryKey: ["rates"], queryFn: api.rates, staleTime: 5 * 60_000 });
   setPotToken(pot.data?.token);
   return { pot, ledger, bills, rates };
+}
+
+/** True while a pot already on screen can't be refreshed because the server is out of reach. */
+export function useLostTouch(id: string | undefined): boolean {
+  const q = useQuery({ queryKey: ["pot", id], queryFn: () => api.pot(id ?? ""), enabled: false });
+  return !!q.data && q.error instanceof Offline;
 }
 
 /** The family's rule-change votes, newest last. */

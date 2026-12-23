@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
 import { DisplayPrefs } from "../components/DisplayPrefs";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Problem, Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { CATEGORIES, namer, payeeName, useMember, usePot, useRefresh } from "../lib/hooks";
@@ -42,12 +42,7 @@ export function Pay({ id }: { id: string }) {
     enabled: !!me,
   });
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   if (!me || me.role === ROLE.Sibling)
     return (

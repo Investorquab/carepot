@@ -4,7 +4,7 @@ import type { Change } from "@carepot/pot-client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { useState } from "react";
 import { type Outcome, useAction } from "../components/Action";
-import { Loading, Shell } from "../components/Shell";
+import { Shell, Waiting } from "../components/Shell";
 import {
   type ChangeView,
   type MemberView,
@@ -36,12 +36,7 @@ export function Rules({ id }: { id: string }) {
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading what="the rules" />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} what="the rules" />;
   const p = pot.data;
   const r = rates.data;
   const currency = viewerCurrency(me, r);

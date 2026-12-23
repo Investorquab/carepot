@@ -7,13 +7,16 @@ import { Buffer } from "buffer";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { NotFound } from "./lib/api";
 import { SessionProvider } from "./lib/session";
 
 // The Stellar SDK expects Node's Buffer in the browser.
 (globalThis as unknown as { Buffer: typeof Buffer }).Buffer ??= Buffer;
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } },
+  defaultOptions: {
+    queries: { retry: (n, e) => n < 1 && !(e instanceof NotFound), refetchOnWindowFocus: true },
+  },
 });
 
 const root = document.getElementById("root");

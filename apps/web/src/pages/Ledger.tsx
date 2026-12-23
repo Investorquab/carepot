@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { describe, Feed } from "../components/Feed";
-import { Loading, Shell } from "../components/Shell";
+import { Shell, Waiting } from "../components/Shell";
 import { txLink } from "../lib/config";
 import { categoryLabel, namer, useMember, usePot, viewerCurrency } from "../lib/hooks";
 import { show } from "../lib/money";
@@ -21,12 +21,7 @@ export function Ledger({ id }: { id: string }) {
   const me = useMember(pot.data);
   const [kind, setKind] = useState("all");
   const [who, setWho] = useState("all");
-  if (!pot.data || !ledger.data)
-    return (
-      <Shell potId={id}>
-        <Loading what="the ledger" />
-      </Shell>
-    );
+  if (!pot.data || !ledger.data) return <Waiting id={id} on={pot.data ? ledger : pot} what="the ledger" />;
   const p = pot.data;
   const r = rates.data;
   const currency = viewerCurrency(me, r);

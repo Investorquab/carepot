@@ -1,5 +1,5 @@
 import { useLocation } from "wouter";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Loading, OutOfReach, Problem, Shell } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { useSession } from "../lib/session";
 
@@ -20,12 +20,18 @@ const CITY: Record<string, string> = {
 
 /** Pick a member of the demo family and use Carepot as them, with no wallet. */
 export function Demo() {
-  const { demo, ready, actAs } = useSession();
+  const { demo, ready, actAs, offline, retry } = useSession();
   const [, go] = useLocation();
   if (!ready)
     return (
       <Shell>
         <Loading what="the demo family" />
+      </Shell>
+    );
+  if (offline && !demo)
+    return (
+      <Shell>
+        <OutOfReach onRetry={retry} />
       </Shell>
     );
   if (!demo)

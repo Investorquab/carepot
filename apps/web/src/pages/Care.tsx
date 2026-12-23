@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { CareCard } from "../components/CareCard";
-import { Loading, Shell } from "../components/Shell";
+import { Shell, Waiting } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { CARE_KINDS, careLabel, minutesLabel, useMember, usePot, useRefresh } from "../lib/hooks";
 import { send } from "../lib/wallet";
@@ -25,12 +25,7 @@ export function Care({ id }: { id: string }) {
     setDone(true);
   });
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   const parent = p.members.find((m) => m.role === ROLE.Parent)?.name ?? "your parent";
   const canLog = !!me && me.role !== ROLE.Parent;

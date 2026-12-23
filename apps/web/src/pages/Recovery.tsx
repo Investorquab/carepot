@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
-import { Loading, Shell } from "../components/Shell";
+import { Loading, Shell, Waiting } from "../components/Shell";
 import { type PotView, ROLE } from "../lib/api";
 import { plainError } from "../lib/errors";
 import { useMember, usePot } from "../lib/hooks";
@@ -41,12 +41,7 @@ export function Recovery({ id }: { id: string }) {
   // Kept in state: it stays on screen after the new phone signs in.
   const [pending, setPending] = useState(() => pendingRecovery());
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   const isDemo = demo?.pot === id;
 

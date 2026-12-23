@@ -3,7 +3,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Problem, Shell, Waiting } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { namer, useMember, usePot, useRefresh } from "../lib/hooks";
@@ -35,12 +35,7 @@ export function Emergency({ id }: { id: string }) {
     setDone(true);
   });
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   if (!me)
     return (

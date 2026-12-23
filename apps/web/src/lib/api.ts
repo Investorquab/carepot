@@ -179,10 +179,26 @@ export interface Rate {
 }
 export type Rates = Partial<Record<Currency, Rate>>;
 
-async function get<T>(path: string): Promise<T> {
-  const r = await fetch(`${config.apiUrl}${path}`);
-  if (!r.ok) throw new Error(r.status === 404 ? "not found" : `The Carepot server answered ${r.status}`);
-  return r.json() as Promise<T>;
+/** The server couldn't be reached at all. Different from "there is no such pot". */
+export class Offline extends Error {
+  constructor() {
+    super("Can't reach the Carepot server. Check your connection and try again.");
+  }
+}
+export class NotFound extends Error {}
+
+/** Reads JSON from the server. */
+export async function get<T>(path: string): Promise<T> {
+  const r = await fetch(`${config.apiUrl}${path}`).catch(() => {
+    throw new Offline();
+  });
+  if (r.status === 404) throw new NotFound("not found");
+  // 502 to 504 come from whatever stands in front of the server when it is down.
+  if (r.status >= 502 && r.status <= 504) throw new Offline();
+  if (!r.ok) throw new Error(`The Carepot server answered ${r.status}`);
+  return r.json().catch(() => {
+    throw new Offline();
+  }) as Promise<T>;
 }
 
 export const api = {

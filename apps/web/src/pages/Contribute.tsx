@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { useAction } from "../components/Action";
 import { AddressBox } from "../components/AddressBox";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Problem, Shell, Waiting } from "../components/Shell";
 import { ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
@@ -27,12 +27,7 @@ export function Contribute({ id }: { id: string }) {
     refetchInterval: 10_000,
   });
 
-  if (!pot.data)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   if (!me || me.role !== ROLE.Sibling)
     return (

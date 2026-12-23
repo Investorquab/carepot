@@ -1,4 +1,5 @@
 import { rpc } from "@stellar/stellar-sdk";
+import { get, NotFound } from "./api";
 import { config } from "./config";
 
 /**
@@ -36,9 +37,14 @@ const KEY = "carepot.demo";
 /** Names of payees the server knows (the demo payees), by address. */
 export const payeeBook = new Map<string, string>();
 
+/** The demo family, or null when this server has none. Throws Offline when it can't be reached. */
 export async function fetchDemo(): Promise<DemoInfo | null> {
-  const r = await fetch(`${config.apiUrl}/demo`);
-  return r.ok ? ((await r.json()) as DemoInfo) : null;
+  try {
+    return await get<DemoInfo>("/demo");
+  } catch (e) {
+    if (e instanceof NotFound) return null;
+    throw e;
+  }
 }
 
 /** The demo member chosen in this tab, if any (kept per tab, not across the device). */

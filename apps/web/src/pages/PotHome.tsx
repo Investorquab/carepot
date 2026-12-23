@@ -7,7 +7,7 @@ import { CareCard } from "../components/CareCard";
 import { CodeBadge } from "../components/CodeBadge";
 import { Feed } from "../components/Feed";
 import { KoloPanel } from "../components/KoloPanel";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
 import { potCode, potCurrency, show } from "../lib/money";
@@ -38,20 +38,7 @@ export function PotHome({ id }: { id: string }) {
     if (pot.data && me) rememberPot(id, pot.data.name);
   }, [pot.data, me, id]);
 
-  if (pot.isError)
-    return (
-      <Shell>
-        <Problem>
-          We couldn't find this pot. Check the link, or ask whoever invited you for a new one.
-        </Problem>
-      </Shell>
-    );
-  if (!pot.data || !ready)
-    return (
-      <Shell potId={id}>
-        <Loading />
-      </Shell>
-    );
+  if (!pot.data || !ready) return <Waiting id={id} on={pot} />;
   const p = pot.data;
   if (me?.role === ROLE.Parent) return <ParentHome pot={p} me={me} />;
 

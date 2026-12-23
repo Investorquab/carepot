@@ -1,6 +1,6 @@
 import { useAction } from "../components/Action";
 import { BillCard } from "../components/BillCard";
-import { Loading, Problem, Shell } from "../components/Shell";
+import { Problem, Shell, Waiting } from "../components/Shell";
 import { namer, useMember, usePot, useRefresh, viewerCurrency } from "../lib/hooks";
 
 export function Bill({ id, billId }: { id: string; billId: string }) {
@@ -8,12 +8,7 @@ export function Bill({ id, billId }: { id: string; billId: string }) {
   const me = useMember(pot.data);
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
-  if (!pot.data || !bills.data)
-    return (
-      <Shell potId={id}>
-        <Loading what="the bill" />
-      </Shell>
-    );
+  if (!pot.data || !bills.data) return <Waiting id={id} on={pot.data ? bills : pot} what="the bill" />;
   const bill = bills.data.find((b) => b.id === billId);
   return (
     <Shell potId={id} potName={pot.data.name}>
