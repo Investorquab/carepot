@@ -27,7 +27,6 @@ const quote = (await anchor.locator(".quote").textContent()) ?? "";
 check("the anchor quotes naira after its fee", /Arrives: ₦[\d,]+/.test(quote), quote);
 await anchor.getByLabel("Bank").selectOption("GTBank");
 await anchor.getByLabel("Account number (10 digits)").fill("0123456789");
-await anchor.getByLabel("Name on the account").fill("Test Account");
 await shot(anchor, "cashout-anchor-page");
 await anchor.getByRole("button", { name: "Continue" }).click();
 await anchor.waitForEvent("close", { timeout: 10_000 }).catch(() => anchor.close());

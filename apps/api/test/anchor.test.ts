@@ -45,6 +45,24 @@ describe("the pretend naira anchor (SEP-24)", () => {
     expect((await app.request(`/sep24/transactions?account=${mama}`)).status).toBe(404);
   });
 
+  it("cuts the whole account numbers an older version kept down to four digits", () => {
+    const db = new DatabaseSync(":memory:");
+    const board = new AnchorBoard(db);
+    const old = { bank: "GTBank", accountNo: "0123456789", accountName: "Folake Adeyemi" };
+    board.save({ id: "a", pot: POT, account: mama, startedAt: 1, ...old } as unknown as Withdrawal);
+    board.save({ id: "b", pot: POT, account: mama, startedAt: 1, last4: null } as Withdrawal);
+    const again = new AnchorBoard(db);
+    expect(again.get("a")).toEqual({
+      id: "a",
+      pot: POT,
+      account: mama,
+      startedAt: 1,
+      bank: "GTBank",
+      last4: "6789",
+    });
+    expect(again.get("b")?.last4).toBeNull();
+  });
+
   it("is found through stellar.toml and lists what it takes", async () => {
     const { app } = setup();
     const toml = await (await app.request("http://anchor.test/.well-known/stellar.toml")).text();
@@ -101,23 +119,16 @@ describe("the pretend naira anchor (SEP-24)", () => {
     expect((await app.request(`/sep24/interactive?id=${s.id}&token=wrong`)).status).toBe(404);
 
     const bad = await app.request(
-      post(
-        "/sep24/interactive",
-        { id: s.id, token, bank: "GTBank", account_no: "123", account_name: "Mama" },
-        true,
-      ),
+      post("/sep24/interactive", { id: s.id, token, bank: "GTBank", account_no: "123" }, true),
     );
     expect(bad.status).toBe(400);
     const ok = await app.request(
-      post(
-        "/sep24/interactive",
-        { id: s.id, token, bank: "GTBank", account_no: "0123456789", account_name: "Folake Adeyemi" },
-        true,
-      ),
+      post("/sep24/interactive", { id: s.id, token, bank: "GTBank", account_no: "0123456789" }, true),
     );
     expect(ok.status).toBe(200);
     tx = (await (await app.request(`/sep24/transaction?id=${s.id}`)).json()) as typeof tx;
     const ref = board.get(s.id)?.ref;
+    expect(JSON.stringify(board.get(s.id))).not.toContain("0123456789");
     expect(tx.transaction).toMatchObject({
       status: "pending_user_transfer_start",
       amount_in: "40.00",
@@ -162,8 +173,7 @@ describe("settling a cash-out from the pot's bills", () => {
     status: "pending_user_transfer_start",
     ref: "AB12CD34",
     bank: "GTBank",
-    accountNo: "0123456789",
-    accountName: "Folake",
+    last4: "6789",
     ngnPerUnit: 1500,
     billId: null,
     payout: null,

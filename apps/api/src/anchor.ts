@@ -34,8 +34,8 @@ export interface Withdrawal {
   status: Status;
   ref: string;
   bank: string | null;
-  accountNo: string | null;
-  accountName: string | null;
+  /** The last four digits of the bank account. This bank pays nobody, so it keeps no more than it shows. */
+  last4: string | null;
   ngnPerUnit: number | null;
   billId: string | null;
   payout: string | null;
@@ -86,7 +86,11 @@ export class AnchorBoard {
       started_at INTEGER NOT NULL,
       body TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS sep24_account ON sep24 (account, started_at);`);
+    CREATE INDEX IF NOT EXISTS sep24_account ON sep24 (account, started_at);
+    -- Databases from when whole account numbers and names were kept.
+    UPDATE sep24 SET body = json_remove(
+      json_set(body, '$.last4', substr(json_extract(body, '$.accountNo'), -4)), '$.accountNo', '$.accountName')
+      WHERE json_extract(body, '$.accountNo') IS NOT NULL;`);
   }
 
   get(id: string): Withdrawal | null {
@@ -175,7 +179,7 @@ export function settle(
       status: "completed",
       payout: `MOCK-${w.ref}`,
       completedAt: bill.settledAt ? bill.settledAt * 1000 : nowMs,
-      message: `Pretend payout sent to ${w.bank} ••••${(w.accountNo ?? "").slice(-4)}. No real naira moved: this anchor is a test mock.`,
+      message: `Pretend payout sent to ${w.bank} ••••${w.last4 ?? ""}. No real naira moved: this anchor is a test mock.`,
     };
   return {
     ...w,
@@ -204,7 +208,7 @@ export function sep24View(w: Withdrawal, anchorAccount: string, origin: string) 
     withdraw_memo: w.status === "incomplete" ? null : w.ref,
     withdraw_memo_type: "text",
     from: w.pot,
-    to: w.accountNo ? `${w.bank} ••••${w.accountNo.slice(-4)}` : null,
+    to: w.last4 ? `${w.bank} ••••${w.last4}` : null,
     external_transaction_id: w.payout,
     message: w.message,
     // Carepot extras: which pot bill carries the payment, and that this anchor is a mock.
@@ -312,8 +316,7 @@ export function anchorRoutes(
       status: "incomplete",
       ref: randomBytes(4).toString("hex").toUpperCase(),
       bank: null,
-      accountNo: null,
-      accountName: null,
+      last4: null,
       ngnPerUnit: null,
       billId: null,
       payout: null,
@@ -377,7 +380,6 @@ Arrives: <b>₦${Number(q.amount_out).toLocaleString("en-NG")}</b></div>
 <input type="hidden" name="id" value="${esc(w.id)}"><input type="hidden" name="token" value="${esc(w.token)}">
 <label for="bank">Bank</label><select id="bank" name="bank">${BANKS.map((b) => `<option>${esc(b)}</option>`).join("")}</select>
 <label for="no">Account number (10 digits)</label><input id="no" name="account_no" inputmode="numeric" pattern="[0-9]{10}" required>
-<label for="nm">Name on the account</label><input id="nm" name="account_name" maxlength="60" required>
 <button type="submit">Continue</button></form>`,
       ),
     );
@@ -391,12 +393,11 @@ Arrives: <b>₦${Number(q.amount_out).toLocaleString("en-NG")}</b></div>
     if (w.status !== "incomplete") return c.html(page("Done", "<h1>All set</h1><p>Go back to Carepot.</p>"));
     const bank = typeof b.bank === "string" && BANKS.includes(b.bank) ? b.bank : null;
     const no = typeof b.account_no === "string" && /^\d{10}$/.test(b.account_no) ? b.account_no : null;
-    const name = typeof b.account_name === "string" ? b.account_name.trim().slice(0, 60) : "";
-    if (!bank || !no || !name)
+    if (!bank || !no)
       return c.html(
         page(
           "Check the details",
-          '<h1>Check the details</h1><p class="err">Choose a bank, and give a 10-digit account number and the name on it.</p><p>Go back and try again.</p>',
+          '<h1>Check the details</h1><p class="err">Choose a bank, and give a 10-digit account number.</p><p>Go back and try again.</p>',
         ),
         400,
       );
@@ -405,8 +406,7 @@ Arrives: <b>₦${Number(q.amount_out).toLocaleString("en-NG")}</b></div>
     d.board.save({
       ...w,
       bank,
-      accountNo: no,
-      accountName: name,
+      last4: no.slice(-4),
       ngnPerUnit: rate,
       status: "pending_user_transfer_start",
       startedAt: d.now(),
