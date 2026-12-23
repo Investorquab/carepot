@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { creditedMember, Store } from "../src/db.js";
 import { activityFromEvent } from "../src/decode.js";
@@ -83,6 +87,47 @@ describe("Store", () => {
       rulesChanged: 0,
       sponsored: 1,
     });
+  });
+
+  it("leaves the demo's families and taps out of those counts", () => {
+    const s = loaded();
+    s.addPot({ ...potInfo, id: "CDEMO" }, 6264111, true);
+    s.insert(rows.map((r) => ({ ...r, eventId: `demo-${r.eventId}`, pot: "CDEMO" })));
+    s.logRelay("demo-call", "CDEMO", "pay", "abc", true);
+    expect(s.proof()).toMatchObject({ pots: 1, deposits: 3, payments: 2, sponsored: 0 });
+    expect(s.familyCount()).toBe(1);
+    // Reading its rules again after a vote doesn't turn it into a family pot.
+    s.addPot({ ...potInfo, id: "CDEMO" }, 6264111);
+    expect(s.familyCount()).toBe(1);
+    expect(s.ledger("CDEMO")).toHaveLength(7);
+  });
+
+  it("knows everyone a pot has paid or been asked to pay", () => {
+    const paid = rows.filter((r) => r.kind === "paid" || r.kind === "held").map((r) => r.to);
+    expect(paid.length).toBeGreaterThan(0);
+    expect(new Set(loaded().paidTo(potInfo.id))).toEqual(new Set(paid));
+    expect(loaded().paidTo("CUNKNOWN")).toEqual([]);
+  });
+
+  it("opens a database from before demo families, whose pots all count", () => {
+    const dir = mkdtempSync(join(tmpdir(), "carepot-"));
+    try {
+      const file = join(dir, "old.sqlite");
+      const old = new DatabaseSync(file);
+      old.exec(
+        "CREATE TABLE pots (id TEXT PRIMARY KEY, token TEXT NOT NULL, info TEXT NOT NULL, next_ledger INTEGER NOT NULL, added_at TEXT NOT NULL)",
+      );
+      old
+        .prepare("INSERT INTO pots VALUES (?, ?, ?, ?, ?)")
+        .run(potInfo.id, potInfo.token, JSON.stringify(potInfo), 5, "2026-12-15T00:00:00Z");
+      old.close();
+      const s = new Store(file);
+      expect(s.familyCount()).toBe(1);
+      expect(s.pots()[0]).toMatchObject({ id: potInfo.id, nextLedger: 5 });
+      s.db.close();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it("returns nothing for a pot it does not know", () => {

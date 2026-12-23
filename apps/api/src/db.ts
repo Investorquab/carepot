@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS pots (
   token TEXT NOT NULL,
   info TEXT NOT NULL,
   next_ledger INTEGER NOT NULL,
-  added_at TEXT NOT NULL
+  added_at TEXT NOT NULL,
+  demo INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS activity (
   event_id TEXT PRIMARY KEY,
@@ -110,14 +111,26 @@ export class Store {
     // Databases made before care notes existed.
     const cols = this.db.prepare("PRAGMA table_info(activity)").all() as { name: string }[];
     if (!cols.some((c) => c.name === "note")) this.db.exec("ALTER TABLE activity ADD COLUMN note TEXT");
+    // Databases made before every visitor had a demo family of their own.
+    const potCols = this.db.prepare("PRAGMA table_info(pots)").all() as { name: string }[];
+    if (!potCols.some((c) => c.name === "demo"))
+      this.db.exec("ALTER TABLE pots ADD COLUMN demo INTEGER NOT NULL DEFAULT 0");
   }
 
-  addPot(p: PotRecord, fromLedger: number): void {
+  /** `demo`: a visitor's demo family, which counts towards nothing on the landing page. */
+  addPot(p: PotRecord, fromLedger: number, demo = false): void {
     this.db
       .prepare(
-        "INSERT INTO pots (id, token, info, next_ledger, added_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET info = excluded.info",
+        "INSERT INTO pots (id, token, info, next_ledger, added_at, demo) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET info = excluded.info",
       )
-      .run(p.id, p.token, JSON.stringify(p), fromLedger, new Date().toISOString());
+      .run(p.id, p.token, JSON.stringify(p), fromLedger, new Date().toISOString(), demo ? 1 : 0);
+  }
+
+  /** How many family pots this server follows, demo families left out. */
+  familyCount(): number {
+    return Number(
+      (this.db.prepare("SELECT COUNT(*) AS n FROM pots WHERE demo = 0").get() as { n: number }).n,
+    );
   }
 
   pots(): (PotRecord & { nextLedger: number })[] {
@@ -152,6 +165,14 @@ export class Store {
       const key = latest.get(m);
       return key ? [{ member: m, key }] : [];
     });
+  }
+
+  /** Everyone this pot has paid or been asked to pay. */
+  paidTo(id: string): string[] {
+    const rows = this.db
+      .prepare("SELECT DISTINCT to_addr FROM activity WHERE pot = ? AND kind IN ('paid', 'held')")
+      .all(id) as { to_addr: string | null }[];
+    return rows.flatMap((r) => (r.to_addr ? [r.to_addr] : []));
   }
 
   setNextLedger(id: string, ledger: number): void {
@@ -420,20 +441,25 @@ export class Store {
       .run(new Date().toISOString(), kind, target, fn, hash, ok ? 1 : 0);
   }
 
-  /** Live counts for the landing page's proof strip. */
+  /**
+   * Live counts for the landing page's proof strip. Demo families are left out:
+   * this server makes them itself, so their activity proves nothing.
+   */
   proof(): Record<string, number> {
     const one = (sql: string) => Number((this.db.prepare(sql).get() as { n: number }).n);
+    const rows = (where: string) =>
+      one(`SELECT COUNT(*) AS n FROM activity a JOIN pots p ON p.id = a.pot WHERE p.demo = 0 AND a.${where}`);
     return {
-      pots: one("SELECT COUNT(*) AS n FROM pots"),
-      deposits: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'deposit'"),
-      wDeposits: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'deposit' AND mux_id IS NOT NULL"),
-      payments: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'paid'"),
-      held: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'held'"),
-      approvals: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'approved'"),
-      emergencies: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'held' AND detail = '6'"),
-      careEntries: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'care'"),
-      rulesChanged: one("SELECT COUNT(*) AS n FROM activity WHERE kind = 'decided' AND detail = 'true'"),
-      sponsored: one("SELECT COUNT(*) AS n FROM relayed WHERE ok = 1"),
+      pots: this.familyCount(),
+      deposits: rows("kind = 'deposit'"),
+      wDeposits: rows("kind = 'deposit' AND a.mux_id IS NOT NULL"),
+      payments: rows("kind = 'paid'"),
+      held: rows("kind = 'held'"),
+      approvals: rows("kind = 'approved'"),
+      emergencies: rows("kind = 'held' AND a.detail = '6'"),
+      careEntries: rows("kind = 'care'"),
+      rulesChanged: rows("kind = 'decided' AND a.detail = 'true'"),
+      sponsored: one("SELECT COUNT(*) AS n FROM relayed WHERE ok = 1 AND kind NOT LIKE 'demo-%'"),
     };
   }
 }

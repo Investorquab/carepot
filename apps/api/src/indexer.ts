@@ -77,52 +77,132 @@ export function filtersFor(pot: { id: string; token: string }): rpc.Server.GetEv
 }
 
 /**
- * Pulls every new event for every pot into the store. Each pot keeps the next
- * ledger to read from; a page that comes back full is followed by the next.
- * Returns the number of new rows.
+ * Pulls a pot's new events into the store. Each pot keeps the next ledger to
+ * read from; a page that comes back full is followed by the next. Returns the
+ * number of new rows.
  */
-export async function pollOnce(store: Store, chain: ChainReader, pageSize = 100): Promise<number> {
+export async function pollPot(
+  store: Store,
+  chain: ChainReader,
+  pot: { id: string; token: string; nextLedger: number },
+  pageSize = 100,
+): Promise<number> {
   let added = 0;
-  for (const pot of store.pots()) {
-    let req: rpc.Server.GetEventsRequest = {
-      startLedger: pot.nextLedger,
-      filters: filtersFor(pot),
-      limit: pageSize,
-    };
-    for (let page = 0; page < 50; page++) {
-      let res: Awaited<ReturnType<ChainReader["events"]>>;
-      try {
-        res = await chain.events(req);
-      } catch (e) {
-        // RPC nodes keep about a week of events. If this pot fell behind that
-        // window, skip to now and say so; the older rows already stored stay.
-        if (page === 0 && /startLedger|ledger range/i.test((e as Error).message)) {
-          const now = await chain.latestLedger();
-          console.error(`[indexer] ${pot.id} fell behind the RPC window; skipping to ledger ${now}`);
-          store.setNextLedger(pot.id, now);
-          break;
-        }
-        throw e;
-      }
-      const rows = res.events.flatMap((e) => {
-        const a = activityFromEvent(e, pot.id, pot.token);
-        return a ? [a] : [];
-      });
-      added += store.insert(rows);
-      // A passed vote changes the pot's rules (limits, payees, members): read them again.
-      if (rows.some((r) => r.kind === "decided" && r.detail === true)) {
-        store.addPot(await chain.potInfo(pot.id), pot.nextLedger);
-      }
-      if (res.events.length < pageSize || !res.cursor) {
-        // Caught up. Next time start from the last ledger seen (repeats are ignored).
-        const last = res.events.at(-1)?.ledger ?? res.latestLedger;
-        store.setNextLedger(pot.id, Math.max(pot.nextLedger, Math.min(last, res.latestLedger)));
+  let req: rpc.Server.GetEventsRequest = {
+    startLedger: pot.nextLedger,
+    filters: filtersFor(pot),
+    limit: pageSize,
+  };
+  for (let page = 0; page < 50; page++) {
+    let res: Awaited<ReturnType<ChainReader["events"]>>;
+    try {
+      res = await chain.events(req);
+    } catch (e) {
+      // RPC nodes keep about a week of events. If this pot fell behind that
+      // window, skip to now and say so; the older rows already stored stay.
+      if (page === 0 && /startLedger|ledger range/i.test((e as Error).message)) {
+        const now = await chain.latestLedger();
+        console.error(`[indexer] ${pot.id} fell behind the RPC window; skipping to ledger ${now}`);
+        store.setNextLedger(pot.id, now);
         break;
       }
-      req = { filters: filtersFor(pot), cursor: res.cursor, limit: pageSize };
+      throw e;
     }
+    const rows = res.events.flatMap((e) => {
+      const a = activityFromEvent(e, pot.id, pot.token);
+      return a ? [a] : [];
+    });
+    added += store.insert(rows);
+    // A passed vote changes the pot's rules (limits, payees, members): read them again.
+    if (rows.some((r) => r.kind === "decided" && r.detail === true)) {
+      store.addPot(await chain.potInfo(pot.id), pot.nextLedger);
+    }
+    if (res.events.length < pageSize || !res.cursor) {
+      // Caught up. Next time start from the last ledger seen (repeats are ignored).
+      const last = res.events.at(-1)?.ledger ?? res.latestLedger;
+      store.setNextLedger(pot.id, Math.max(pot.nextLedger, Math.min(last, res.latestLedger)));
+      break;
+    }
+    req = { filters: filtersFor(pot), cursor: res.cursor, limit: pageSize };
   }
   return added;
+}
+
+/** Reads every pot once. */
+export async function pollOnce(store: Store, chain: ChainReader, pageSize = 100): Promise<number> {
+  let added = 0;
+  for (const pot of store.pots()) added += await pollPot(store, chain, pot, pageSize);
+  return added;
+}
+
+/** A pot counts as watched for this long after somebody last looked at it. */
+const WATCHED_MS = 5 * 60_000;
+/** Pots nobody is looking at are read this often, well inside the week RPC nodes keep events. */
+const IDLE_MS = 3 * 3_600_000;
+/** The longest a page waits for fresh events before it gets what is stored. */
+const PATIENCE_MS = 4_000;
+
+/**
+ * Keeps pots up to date in proportion to who is looking: the pots people have
+ * open every few seconds, the others a few times a day. A pot that has been
+ * quiet is read again before its next visitor gets an answer.
+ */
+export class Watcher {
+  private lookedAt = new Map<string, number>();
+  private readAt = new Map<string, number>();
+  private reading = new Map<string, Promise<number>>();
+
+  constructor(
+    private store: Store,
+    private chain: ChainReader,
+    private everyMs: number,
+    private now: () => number = Date.now,
+  ) {}
+
+  private read(pot: { id: string; token: string; nextLedger: number }): Promise<number> {
+    const going = this.reading.get(pot.id);
+    if (going) return going;
+    const p = pollPot(this.store, this.chain, pot)
+      .then((n) => {
+        this.readAt.set(pot.id, this.now());
+        return n;
+      })
+      .finally(() => this.reading.delete(pot.id));
+    this.reading.set(pot.id, p);
+    return p;
+  }
+
+  /** Somebody opened this pot. Resolves once its events are recent. */
+  async look(id: string): Promise<void> {
+    this.lookedAt.set(id, this.now());
+    if (this.now() - (this.readAt.get(id) ?? 0) <= 2 * this.everyMs) return;
+    const pot = this.store.pots().find((p) => p.id === id);
+    if (!pot) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.read(pot).catch((e) => console.error("[indexer]", (e as Error).message)),
+      new Promise((r) => {
+        timer = setTimeout(r, PATIENCE_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  /** One round: reads the pots that are due, a few at a time. */
+  async round(): Promise<number> {
+    const t = this.now();
+    const due = this.store.pots().filter((p) => {
+      const watched = t - (this.lookedAt.get(p.id) ?? 0) < WATCHED_MS;
+      return t - (this.readAt.get(p.id) ?? 0) >= (watched ? 0 : IDLE_MS);
+    });
+    let added = 0;
+    for (let i = 0; i < due.length; i += 5)
+      for (const r of await Promise.allSettled(due.slice(i, i + 5).map((p) => this.read(p)))) {
+        if (r.status === "fulfilled") added += r.value;
+        else console.error("[indexer]", (r.reason as Error).message);
+      }
+    return added;
+  }
 }
 
 /** Adds a pot after checking it runs the Carepot pot wasm. */
@@ -132,11 +212,12 @@ export async function registerPot(
   id: string,
   potWasmHashes: string[],
   fromLedger?: number,
+  demo = false,
 ): Promise<PotRecord> {
   const hash = await chain.wasmHash(id);
   if (!hash || !potWasmHashes.includes(hash)) throw new Error("not a Carepot pot");
   const info = await chain.potInfo(id);
   if (!POT_TOKENS.includes(info.token)) throw new Error("not a Carepot pot");
-  store.addPot(info, fromLedger ?? (await chain.latestLedger()));
+  store.addPot(info, fromLedger ?? (await chain.latestLedger()), demo);
   return info;
 }

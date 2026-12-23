@@ -2,7 +2,7 @@ import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { EURC_SAC, XLM_SAC } from "../src/chain.js";
 import { Store } from "../src/db.js";
-import { type ChainReader, pollOnce, registerPot } from "../src/indexer.js";
+import { type ChainReader, pollOnce, registerPot, Watcher } from "../src/indexer.js";
 import { potEvents, potInfo } from "./helpers.js";
 
 function fakeChain(pageSize: number): ChainReader & { requests: unknown[] } {
@@ -90,5 +90,59 @@ describe("indexer after a family vote", () => {
     await pollOnce(s, chain);
     expect(s.pots()[0]?.payees).toEqual(trusted.payees);
     expect(s.pots()[0]?.nextLedger).toBeGreaterThanOrEqual(6264111);
+  });
+});
+
+describe("reading pots in proportion to who is looking", () => {
+  const HOUR = 3_600_000;
+  const ONE = potInfo.id;
+  const TWO = "CBZZTKYF6Q44FWQ24ZU7KFXADDSM7XSJH7E7RDYV3GGFKZOUD6NZOWBN";
+  function watching() {
+    let t = 100 * HOUR;
+    const s = new Store();
+    const reads: string[] = [];
+    const chain: ChainReader = {
+      ...fakeChain(100),
+      events: async (req) => {
+        reads.push(String(req.filters?.[0]?.contractIds?.[0]));
+        return { events: [], latestLedger: 6264200 };
+      },
+    };
+    s.addPot(potInfo, 1);
+    s.addPot({ ...potInfo, id: TWO }, 1);
+    const w = new Watcher(s, chain, 5000, () => t);
+    const count = () => reads.splice(0).length;
+    return { w, count, reads, pass: (ms: number) => (t += ms) };
+  }
+
+  it("reads an open pot every round and the others every three hours", async () => {
+    const { w, count, reads, pass } = watching();
+    await w.round();
+    expect(count()).toBe(2); // everything once, to catch up
+    pass(5000);
+    await w.round();
+    expect(count()).toBe(0);
+    await w.look(ONE);
+    pass(5000);
+    await w.round();
+    expect(reads.splice(0)).toEqual([ONE]);
+    pass(5 * 60_000);
+    await w.round();
+    expect(count()).toBe(0); // nobody has looked for five minutes
+    pass(3 * HOUR);
+    await w.round();
+    expect(count()).toBe(2);
+  });
+
+  it("reads a quiet pot before its next visitor gets an answer, and once for all who ask", async () => {
+    const { w, count, pass } = watching();
+    await w.round();
+    count();
+    pass(HOUR);
+    await Promise.all([w.look(TWO), w.look(TWO), w.look(TWO)]);
+    expect(count()).toBe(1);
+    await w.look(TWO); // read a moment ago
+    await w.look("CUNKNOWN");
+    expect(count()).toBe(0);
   });
 });
