@@ -1,4 +1,4 @@
-use soroban_sdk::{contractevent, Address, String, Symbol};
+use soroban_sdk::{contractevent, Address, MuxedAddress, String, Symbol};
 
 /// A member paid into the pot through the app (credited on chain).
 /// Deposits to a member's W address appear as token transfer events instead.
@@ -19,7 +19,7 @@ pub struct Paid {
     pub bill_id: u64,
     #[topic]
     pub requester: Address,
-    pub to: Address,
+    pub to: MuxedAddress,
     pub amount: i128,
     pub category: Symbol,
     pub approved: bool,
@@ -33,7 +33,7 @@ pub struct Held {
     pub bill_id: u64,
     #[topic]
     pub requester: Address,
-    pub to: Address,
+    pub to: MuxedAddress,
     pub amount: i128,
     pub category: Symbol,
     pub reason: u32,

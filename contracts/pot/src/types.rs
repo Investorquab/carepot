@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address, BytesN, String, Symbol, Vec};
+use soroban_sdk::{contracttype, Address, BytesN, MuxedAddress, String, Symbol, Vec};
 
 /// What a family member does in the pot.
 #[contracttype]
@@ -29,7 +29,7 @@ pub struct Config {
     /// A floor the pot keeps for emergencies. Everyday payments that would
     /// dip below it wait for the family; an approved bill may use it.
     pub reserve: i128,
-    /// Seconds after which an emergency nobody answered pays itself, if it is
+    /// Seconds after which an emergency nobody answered can be paid anyway, if it is
     /// to a trusted payee and fits in the reserve. 0: emergencies wait for an approval.
     pub emergency_wait: u64,
 }
@@ -39,7 +39,9 @@ pub struct Config {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Payee {
-    pub addr: Address,
+    /// A Stellar address, or an anchor's address with the id it gave one bank
+    /// account (a muxed address). Each id is a payee of its own.
+    pub addr: MuxedAddress,
     pub name: String,
     /// Most the pot pays this payee per period without asking, whoever pays,
     /// on top of the spender's own limits (a hospital, say). 0: only the
@@ -114,7 +116,7 @@ pub enum HoldReason {
     NewPayee = 4,
     /// Paying it now would dip into the emergency reserve.
     UsesReserve = 5,
-    /// An emergency: the first approval pays it, and it may use the reserve.
+    /// An emergency: it may use the reserve, and one approval can be enough.
     Emergency = 6,
 }
 
@@ -124,7 +126,7 @@ pub enum HoldReason {
 pub struct Bill {
     pub id: u64,
     pub requester: Address,
-    pub to: Address,
+    pub to: MuxedAddress,
     pub amount: i128,
     pub category: Symbol,
     pub note: String,
@@ -178,9 +180,9 @@ pub enum Change {
     /// A sibling's agreed share weight.
     SetWeight(Address, u32),
     /// Trust a payee, with its own limit per period (see Payee::limit).
-    TrustPayee(Address, String, i128),
-    RemovePayee(Address),
-    SetPayeeLimit(Address, i128),
+    TrustPayee(MuxedAddress, String, i128),
+    RemovePayee(MuxedAddress),
+    SetPayeeLimit(MuxedAddress, i128),
     /// Seconds before an unanswered emergency pays itself (0 turns it off).
     SetEmergencyWait(u64),
     SetReserve(i128),
@@ -194,9 +196,9 @@ pub enum Change {
 #[repr(u32)]
 pub enum ProposalStatus {
     Open = 0,
-    /// A majority said yes; the change is in force.
+    /// Enough people said yes; the change is in force.
     Passed = 1,
-    /// A majority said no.
+    /// Too many said no for it to pass.
     Rejected = 2,
 }
 
@@ -246,12 +248,11 @@ pub enum DataKey {
     CareTotal(Address),
     /// A sibling's recovery helper key, held on their phone.
     HelperKey(Address),
-    /// What the pot paid a payee this period under the payee's own limit.
-    PayeeSpend(Address),
-    /// Emergencies that paid themselves this period (they share the reserve).
-    Released(u64),
-    /// Emergency money paid on one yes to a payee the family hasn't trusted, per period.
-    QuickPaid(u64),
+    /// What the pot paid a payee this period under the payee's own limit. The two
+    /// parts of its address, because a muxed address can't be a key.
+    PayeeSpend(Address, Option<u64>),
+    /// What emergencies took from the reserve in a period, on one yes or on none.
+    EmergencyUsed(u64),
 }
 
 /// What the pot has paid a payee this period under the payee's own limit.
