@@ -1,16 +1,26 @@
 import { rpc } from "@stellar/stellar-sdk";
-import { get, NotFound } from "./api";
+import { get, NotFound, Offline, post, Refused } from "./api";
 import { config } from "./config";
 
 /**
- * The demo family: one testnet pot whose members' keys the Carepot server
- * holds. In demo mode the app acts as the member you choose, and the server
- * signs and sends that member's action (fees sponsored), with demo caps.
+ * The demo. Every visitor gets a family pot of their own on Stellar testnet,
+ * whose members' keys the Carepot server holds. The app acts as the member you
+ * choose, and the server signs and sends that member's action with the fee
+ * paid, within the demo's caps.
  */
 export interface DemoInfo {
-  pot: string;
   members: { name: string; addr: string; role: number }[];
   payees: { name: string; addr: string }[];
+  /** A finished family pot to look at. Nobody can act in it. */
+  example: string | null;
+  /** Servers from before every visitor had a family of their own have one pot for everybody. */
+  pot?: string;
+}
+
+/** One visitor's family: the pot, and the key that lets this visitor act in it. */
+export interface Family {
+  pot: string;
+  token: string;
 }
 
 export type DemoBody =
@@ -25,19 +35,17 @@ export type DemoBody =
 
 /** The rule changes the demo family can vote on. */
 export type DemoChange =
-  | { kind: "trust"; payee: string; limit?: string }
+  | { kind: "trust"; payee: string; name?: string; limit?: string }
   | { kind: "untrust"; payee: string }
   | { kind: "payeelim"; payee: string; limit: string }
   | { kind: "emwait"; secs: number }
   | { kind: "limits"; member: string; day: string; period: string }
   | { kind: "reserve"; amount: string };
 
-const KEY = "carepot.demo";
-
 /** Names of payees the server knows (the demo payees), by address. */
 export const payeeBook = new Map<string, string>();
 
-/** The demo family, or null when this server has none. Throws Offline when it can't be reached. */
+/** The demo's people and payees, or null when this server runs no demo. Throws Offline when it can't be reached. */
 export async function fetchDemo(): Promise<DemoInfo | null> {
   try {
     return await get<DemoInfo>("/demo");
@@ -47,19 +55,71 @@ export async function fetchDemo(): Promise<DemoInfo | null> {
   }
 }
 
-/** The demo member chosen in this tab, if any (kept per tab, not across the device). */
-export function savedDemo(): { pot: string; as: string } | null {
+// ------------------------------------------------------- what this device keeps
+
+/** The family is remembered on the device, the chosen person only in this tab, so two tabs can be two people. */
+const FAMILY = "carepot.family";
+const ACTING = "carepot.demo";
+
+const read = <T>(from: Storage, key: string): Partial<T> | null => {
   try {
-    const v = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
-    return v && typeof v.pot === "string" && typeof v.as === "string" ? v : null;
+    return JSON.parse(from.getItem(key) ?? "null");
   } catch {
     return null;
   }
+};
+const familyOf = (v: Partial<Family> | null): Family | null =>
+  v && typeof v.pot === "string" && typeof v.token === "string" ? { pot: v.pot, token: v.token } : null;
+
+/** The family this tab is in, with the person chosen here, if any. */
+export function savedDemo(): { family: Family | null; as: string | null } {
+  const here = read<Family & { as: string }>(sessionStorage, ACTING);
+  const family = familyOf(here);
+  if (family) return { family, as: typeof here?.as === "string" ? here.as : null };
+  return { family: familyOf(read<Family>(localStorage, FAMILY)), as: null };
 }
-export function saveDemo(v: { pot: string; as: string } | null) {
-  if (v) sessionStorage.setItem(KEY, JSON.stringify(v));
-  else sessionStorage.removeItem(KEY);
+
+export function saveDemo(family: Family | null, as: string | null) {
+  if (!family) {
+    sessionStorage.removeItem(ACTING);
+    localStorage.removeItem(FAMILY);
+    return;
+  }
+  localStorage.setItem(FAMILY, JSON.stringify(family));
+  sessionStorage.setItem(ACTING, JSON.stringify({ ...family, as }));
 }
+
+// -------------------------------------------------------- a family of your own
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The visitor's family: the one they have, or a new one. A few are kept ready;
+ * when they are all taken the next is made on the spot, which takes about half
+ * a minute (`onWait` says that this is happening).
+ */
+export async function startFamily(
+  have: Family | null,
+  { fresh = false, onWait = () => {} }: { fresh?: boolean; onWait?: () => void } = {},
+): Promise<Family> {
+  for (let i = 0; i < 60; i++) {
+    const r = await post<Partial<Family> & { waiting?: boolean }>("/demo/start", { ...have, fresh });
+    const family = familyOf(r);
+    if (family) return family;
+    onWait();
+    await pause(3000);
+  }
+  throw new Refused("the network is slow today and your family isn't ready yet; try again in a minute", 504);
+}
+
+/** Opens the same demo family on another phone. The key rides in the #fragment, so it reaches no server log. */
+export const familyLink = (f: Family) => `${location.origin}/demo#${f.pot}.${f.token}`;
+export function familyFromLink(hash: string): Family | null {
+  const m = /^#(C[A-Z2-7]{55})\.([\w-]{10,64})$/.exec(hash);
+  return m ? { pot: m[1] as string, token: m[2] as string } : null;
+}
+
+// ------------------------------------------------------------------- actions
 
 /** USDC units as a plain decimal string, e.g. 125000000n → "12.5". */
 export function unitsToDecimal(u: bigint): string {
@@ -69,25 +129,23 @@ export function unitsToDecimal(u: bigint): string {
 }
 
 /** Sends a demo action and waits for the ledger; returns the hash and the call's return value. */
-export async function demoAct(as: string, body: DemoBody): Promise<{ hash: string; value: unknown }> {
-  const r = await fetch(`${config.apiUrl}/demo/act`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...body, as }),
+export async function demoAct(
+  family: Family,
+  as: string,
+  body: DemoBody,
+): Promise<{ hash: string; value: unknown }> {
+  const r = await post<{ data?: { hash?: string } }>("/demo/act", { ...body, ...family, as }).catch((e) => {
+    // What the network said comes back word for word (502), for plainError to translate.
+    throw e instanceof Refused && e.status === 502 ? new Error(e.message) : e;
   });
-  const j = (await r.json().catch(() => ({}))) as {
-    success?: boolean;
-    data?: { hash?: string };
-    error?: string;
-  };
-  if (!j.success || !j.data?.hash) throw new Error(j.error ?? `The Carepot server answered ${r.status}`);
-  const hash = j.data.hash;
+  const hash = r.data?.hash;
+  if (!hash) throw new Offline();
   const server = new rpc.Server(config.rpcUrl);
-  for (let i = 0; i < 40; i++) {
-    const t = await server.getTransaction(hash);
-    if (t.status === rpc.Api.GetTransactionStatus.SUCCESS) return { hash, value: t.returnValue };
-    if (t.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error("The network refused it.");
-    await new Promise((res) => setTimeout(res, 1500));
+  for (let i = 0; i < 60; i++) {
+    const t = await server.getTransaction(hash).catch(() => null);
+    if (t?.status === rpc.Api.GetTransactionStatus.SUCCESS) return { hash, value: t.returnValue };
+    if (t?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error("The network refused it.");
+    await pause(1000);
   }
-  throw new Error("The network is slow; check the ledger in a minute.");
+  throw new Refused("the network is slow; check the ledger in a minute", 504);
 }

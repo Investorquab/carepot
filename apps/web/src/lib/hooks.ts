@@ -1,18 +1,28 @@
+import { CURRENCY, type Currency } from "@carepot/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { api, type BillView, type MemberView, Offline, type PotView, type Rates, ROLE } from "./api";
-import { payeeBook } from "./demo";
+import { useEffect, useMemo, useState } from "react";
+import { api, type MemberView, Offline, type PotView, type Rates, ROLE } from "./api";
 import { setPotToken, usableCurrency } from "./money";
 import { useSession } from "./session";
 
+export { namer } from "./payees";
+
 /** Pot data refreshes every few seconds, so a payment or approval shows up on every phone. */
-const LIVE = 5000;
+export const LIVE = 5000;
+
+const CURRENCIES = Object.keys(CURRENCY) as Currency[];
 
 export function usePot(id: string) {
   const pot = useQuery({ queryKey: ["pot", id], queryFn: () => api.pot(id), refetchInterval: LIVE });
   const ledger = useQuery({ queryKey: ["ledger", id], queryFn: () => api.ledger(id), refetchInterval: LIVE });
   const bills = useQuery({ queryKey: ["bills", id], queryFn: () => api.bills(id), refetchInterval: LIVE });
-  const rates = useQuery({ queryKey: ["rates"], queryFn: api.rates, staleTime: 5 * 60_000 });
+  const rates = useQuery({
+    queryKey: ["rates"],
+    queryFn: api.rates,
+    staleTime: 60_000,
+    // A currency the server couldn't read just now is usually back within a minute.
+    refetchInterval: (q) => (CURRENCIES.every((c) => q.state.data?.[c]) ? 5 * 60_000 : 15_000),
+  });
   setPotToken(pot.data?.token);
   return { pot, ledger, bills, rates };
 }
@@ -25,13 +35,18 @@ export function useLostTouch(id: string | undefined): boolean {
 
 /** The family's rule-change votes, newest last. */
 export function useProposals(id: string) {
-  return useQuery({ queryKey: ["proposals", id], queryFn: () => api.proposals(id), refetchInterval: LIVE });
+  return useQuery({
+    queryKey: ["proposals", id],
+    queryFn: () => api.proposals(id),
+    refetchInterval: LIVE,
+    enabled: !!id,
+  });
 }
 
 export function useRefresh(id: string) {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["pot", "ledger", "bills", "allowance", "proposals"])
+    for (const k of ["pot", "ledger", "bills", "allowance", "proposals", "payouts", "emergency-left"])
       qc.invalidateQueries({ queryKey: [k, id] });
   };
 }
@@ -43,22 +58,15 @@ export function useMember(pot: PotView | undefined): MemberView | null {
 }
 
 export const siblings = (pot: PotView) => pot.members.filter((m) => m.role === ROLE.Sibling);
+/** Who can approve what `asker` asks for: every brother, sister and carer but the asker. */
+export const deciders = (pot: PotView, asker: string | undefined) =>
+  pot.members.filter((m) => m.role !== ROLE.Parent && m.addr !== asker);
+/** "Tunde, Bisi or Kemi". */
+export function orList(names: string[], or = "or"): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} ${or} ${names.at(-1)}`;
+}
 export const viewerCurrency = (member: MemberView | null, rates?: Rates) =>
   usableCurrency(member?.city, rates);
-
-/** A readable name for any address: a member's name, a payee named in a bill note, or a short address. */
-export function namer(pot: PotView | undefined, bills: BillView[] | undefined) {
-  const names = new Map<string, string>();
-  for (const b of bills ?? []) if (b.note) names.set(b.to, payeeName(b.note));
-  for (const [addr, name] of payeeBook) names.set(addr, name);
-  for (const t of pot?.payees ?? []) names.set(t.addr, t.name);
-  for (const m of pot?.members ?? []) names.set(m.addr, m.name);
-  return (addr: string) => names.get(addr) ?? short(addr);
-}
-
-/** "Oja Pharmacy, blood pressure drugs" → "Oja Pharmacy". */
-export const payeeName = (note: string) => note.split(/[,·–-]/)[0]?.trim() || note;
-export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 export const CATEGORIES: { id: string; label: string }[] = [
   { id: "medicine", label: "Medicine" },
@@ -103,7 +111,9 @@ const CHANGE_KIND: Record<string, string> = {
   limits: "spending limits",
   weight: "someone's share",
   trust: "trusting a payee",
+  payeelim: "a payee's own limit",
   untrust: "removing a trusted payee",
+  emwait: "when an unanswered emergency pays itself",
   reserve: "the emergency reserve",
   approvals: "how many approvals a bill needs",
   add: "adding a member",
@@ -117,4 +127,14 @@ export function hoursLabel(m: number | string | bigint): string {
   if (n < 60) return `${n} min`;
   const h = Math.round(n / 60);
   return `${h} ${h === 1 ? "hour" : "hours"}`;
+}
+
+/** `value`, once it has stopped changing for `ms`: so typing an amount asks the network once, not per key. */
+export function useSettled<T>(value: T, ms = 400): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
 }

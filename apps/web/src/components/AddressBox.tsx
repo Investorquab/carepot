@@ -1,8 +1,16 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 
-/** A deposit address with its QR code and a copy button. */
-export function AddressBox({ address, label }: { address: string; label: string }) {
+/** An address or a link, with its QR code and a copy button. */
+export function AddressBox({
+  address,
+  label,
+  what = "address",
+}: {
+  address: string;
+  label: string;
+  what?: "address" | "link";
+}) {
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -14,7 +22,7 @@ export function AddressBox({ address, label }: { address: string; label: string 
     <div className="row" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
       {qr && <img className="qr" src={qr} alt={`QR code for ${label}`} />}
       <div className="stack" style={{ flex: "1 1 220px" }}>
-        <div className="address" data-testid="deposit-address">
+        <div className="address" data-testid={what === "address" ? "deposit-address" : "link"}>
           {address}
         </div>
         <button
@@ -26,7 +34,7 @@ export function AddressBox({ address, label }: { address: string; label: string 
             setTimeout(() => setCopied(false), 2000);
           }}
         >
-          {copied ? "Copied" : "Copy address"}
+          {copied ? "Copied" : `Copy ${what}`}
         </button>
       </div>
     </div>

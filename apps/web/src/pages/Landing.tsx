@@ -106,11 +106,11 @@ function ProofStrip() {
           </li>
         ))}
       </ul>
-      {demo && (
+      {demo?.example && (
         <p className="small">
-          The demo family's pot:{" "}
-          <a href={contractLink(demo.pot)} target="_blank" rel="noreferrer">
-            {demo.pot.slice(0, 8)}…{demo.pot.slice(-6)} on stellar.expert
+          One family's pot to look into:{" "}
+          <a href={contractLink(demo.example)} target="_blank" rel="noreferrer">
+            {demo.example.slice(0, 8)}…{demo.example.slice(-6)} on stellar.expert
           </a>
         </p>
       )}
@@ -160,13 +160,15 @@ export function Landing() {
             </p>
             <div className="row hero-cta">
               <Link href="/demo" className="btn clay big">
-                Open the Adeyemi family pot
+                Try it with a demo family
               </Link>
               <Link href="/start" className="btn secondary big">
                 Start your family's pot
               </Link>
             </div>
-            <p className="small muted">Demo on Stellar testnet. No wallet or sign-up needed.</p>
+            <p className="small muted">
+              The demo is yours alone: a fresh family pot on Stellar testnet. No wallet, no sign-up.
+            </p>
           </div>
           <HeroLoop />
         </section>
@@ -272,25 +274,33 @@ export function Landing() {
         </section>
 
         <section className="stack judges" aria-labelledby="judges-h">
-          <h2 id="judges-h">For judges: the whole flow in a minute</h2>
+          <h2 id="judges-h">For judges: the whole flow in two minutes</h2>
+          <p>
+            Every visitor gets a new family pot, so this goes the same way each time. A bar at the top of the
+            demo leads you through it, with each form filled in.
+          </p>
           <ol className="path">
             <li>
               <Link href="/demo">Open the demo</Link> and choose <b>Mama</b>.
             </li>
-            <li>Pay Oja Pharmacy a small amount. It pays at once.</li>
-            <li>Pay the clinic more than she has left today. It's held for the family.</li>
+            <li>Pay Oja Pharmacy $5. It's inside her limits, so it pays at once.</li>
+            <li>Ask for $25 for the Estate power vendor. She may spend $20 a day, so the pot holds it.</li>
             <li>
-              Switch to <b>Tunde</b> in the yellow banner and approve it.
+              Switch to <b>Tunde</b> and approve it. Then vote yes on Mama's new daily limit: his is the third
+              yes, and the pot changes its own rule.
             </li>
-            <li>Open the Ledger, then follow any “see on Stellar” link to the transaction.</li>
+            <li>
+              As Mama, raise an emergency of $20 for the Ring Road Clinic. As <b>Bisi</b>, say yes.
+            </li>
+            <li>Open the ledger and follow any “see on Stellar” link to its transaction.</li>
           </ol>
           <dl className="ids">
-            {demo && (
+            {demo?.example && (
               <>
-                <dt>Demo family pot</dt>
+                <dt>A family pot that has done all of this</dt>
                 <dd>
-                  <a href={contractLink(demo.pot)} target="_blank" rel="noreferrer">
-                    {demo.pot}
+                  <a href={contractLink(demo.example)} target="_blank" rel="noreferrer">
+                    {demo.example}
                   </a>
                 </dd>
               </>
@@ -407,10 +417,10 @@ export function Landing() {
         </section>
 
         <section className="final">
-          <h2>See a family's month on Stellar.</h2>
+          <h2>Be Mama for two minutes.</h2>
           <div className="row">
             <Link href="/demo" className="btn clay big">
-              Open the Adeyemi family pot
+              Try it with a demo family
             </Link>
             <Link href="/start" className="btn secondary big">
               Start your family's pot

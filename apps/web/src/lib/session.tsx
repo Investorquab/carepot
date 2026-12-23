@@ -1,16 +1,24 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { type DemoInfo, fetchDemo, payeeBook, saveDemo, savedDemo } from "./demo";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { type DemoInfo, type Family, fetchDemo, payeeBook, saveDemo, savedDemo, startFamily } from "./demo";
 import { createAccount, restore, setDemoActor, signIn, signOut } from "./wallet";
+
+/** The demo as one visitor sees it: `pot` is their own family's, once they have one. */
+export type Demo = Omit<DemoInfo, "pot"> & { pot: string | null };
 
 interface Session {
   /** Who the app acts as: the demo member chosen in this tab, else the signed-in wallet. */
   me: string | null;
   /** The passkey wallet on this device, if any. */
   wallet: string | null;
-  /** The demo family, once loaded, and the member chosen in this tab. */
-  demo: DemoInfo | null;
+  /** The demo, once loaded, and the member chosen in this tab. */
+  demo: Demo | null;
   demoAs: string | null;
+  /** The visitor's own family, for opening it on a second phone. */
+  family: Family | null;
+  /** Becomes someone in the visitor's family (null: nobody). */
   actAs(addr: string | null): void;
+  /** Gives the visitor a family: the one they have, one from a link, or a fresh one. Returns its pot. */
+  startDemo(o?: { from?: Family | null; fresh?: boolean; onWait?: () => void }): Promise<string>;
   /** The Carepot server didn't answer; `retry` asks again. */
   offline: boolean;
   retry(): Promise<void>;
@@ -25,33 +33,36 @@ interface Session {
 const Ctx = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<string | null>(null);
+  const [wallet, setWallet] = useState<string | null>(null);
   const [walletReady, setWalletReady] = useState(false);
   const [demoReady, setDemoReady] = useState(false);
-  const ready = walletReady && demoReady;
-  const [demo, setDemo] = useState<DemoInfo | null>(null);
-  const [demoAs, setDemoAs] = useState<string | null>(() => savedDemo()?.as ?? null);
+  const [info, setInfo] = useState<DemoInfo | null>(null);
+  const [{ family, as }, setPlaying] = useState(savedDemo);
   const [offline, setOffline] = useState(false);
+
+  const play = useCallback((f: Family | null, who: string | null) => {
+    saveDemo(f, who);
+    setDemoActor(f && who ? { ...f, as: who } : null);
+    setPlaying({ family: f, as: who });
+  }, []);
   const retry = useCallback(async () => {
     try {
       const d = await fetchDemo();
       setOffline(false);
-      setDemo(d);
-      if (d) for (const p of d.payees) payeeBook.set(p.addr, p.name);
+      setInfo(d);
+      for (const p of d?.payees ?? []) payeeBook.set(p.addr, p.name);
       const saved = savedDemo();
-      if (!d || !saved || saved.pot !== d.pot || !d.members.some((m) => m.addr === saved.as)) {
-        saveDemo(null);
-        setDemoAs(null);
-      }
+      const known = saved.as && d?.members.some((m) => m.addr === saved.as) ? saved.as : null;
+      play(d ? saved.family : null, known);
     } catch {
       setOffline(true);
     } finally {
       setDemoReady(true);
     }
-  }, []);
+  }, [play]);
   useEffect(() => {
     restore().then((addr) => {
-      setMe(addr);
+      setWallet(addr);
       setWalletReady(true);
     });
     void retry();
@@ -62,49 +73,52 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const t = setInterval(retry, 5000);
     return () => clearInterval(t);
   }, [offline, retry]);
-  // Keep the wallet module's demo actor in step (send() reads it).
-  useEffect(() => {
-    setDemoActor(demo && demoAs ? { pot: demo.pot, as: demoAs } : null);
-  }, [demo, demoAs]);
-  const actAs = useCallback(
-    (addr: string | null) => {
-      if (!demo) return;
-      saveDemo(addr ? { pot: demo.pot, as: addr } : null);
-      setDemoActor(addr ? { pot: demo.pot, as: addr } : null);
-      setDemoAs(addr);
+
+  const startDemo = useCallback<Session["startDemo"]>(
+    async ({ from, fresh, onWait } = {}) => {
+      const got = info?.pot
+        ? { pot: info.pot, token: "shared" }
+        : await startFamily(from ?? family, { fresh, onWait });
+      play(got, got.pot === family?.pot ? as : null);
+      return got.pot;
     },
-    [demo],
+    [info, family, as, play],
   );
-  const acting = demo && demoAs ? demoAs : me;
+  const actAs = useCallback((addr: string | null) => play(savedDemo().family, addr), [play]);
+  const demo = useMemo(() => (info ? { ...info, pot: family?.pot ?? null } : null), [info, family]);
+  const demoAs = demo?.pot ? as : null;
+
   const create = useCallback(async (name: string) => {
     const a = await createAccount(name);
-    setMe(a);
+    setWallet(a);
     return a;
   }, []);
   const doSignIn = useCallback(async () => {
     const a = await signIn();
-    setMe(a);
+    setWallet(a);
     return a;
   }, []);
   const doSignOut = useCallback(async () => {
     await signOut();
-    setMe(null);
+    setWallet(null);
   }, []);
   return (
     <Ctx.Provider
       value={{
-        me: acting,
-        wallet: me,
+        me: demoAs ?? wallet,
+        wallet,
         demo,
-        demoAs: demo ? demoAs : null,
+        demoAs,
+        family,
         actAs,
+        startDemo,
         offline,
         retry,
-        ready,
+        ready: walletReady && demoReady,
         create,
         signIn: doSignIn,
         signOut: doSignOut,
-        adopt: setMe,
+        adopt: setWallet,
       }}
     >
       {children}

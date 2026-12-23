@@ -1,8 +1,9 @@
-import { Client } from "@carepot/pot-client";
+import { type Change, Client, type PayOutcome } from "@carepot/pot-client";
 import type { contract } from "@stellar/stellar-sdk";
 import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
+import { Refused } from "./api";
 import { config } from "./config";
-import { type DemoBody, demoAct } from "./demo";
+import { type DemoBody, demoAct, type Family } from "./demo";
 
 /**
  * Each family member signs with a passkey on their own phone (an OpenZeppelin
@@ -64,14 +65,14 @@ export interface Sent<T> {
 }
 
 /** Set by the session while a demo member is chosen in this tab. */
-let demoActor: { pot: string; as: string } | null = null;
-export const setDemoActor = (v: { pot: string; as: string } | null) => {
+let demoActor: (Family & { as: string }) | null = null;
+export const setDemoActor = (v: (Family & { as: string }) | null) => {
   demoActor = v;
 };
 
 /**
  * Builds a pot call, asks for the passkey and submits it through the forwarder.
- * In demo mode (on the demo pot) the server signs as the chosen demo member instead.
+ * In the visitor's demo family the server signs as the chosen member instead.
  * Throws with the network's message when anything fails (see plainError).
  */
 export async function send<T>(
@@ -80,8 +81,9 @@ export async function send<T>(
   demo?: DemoBody,
 ): Promise<Sent<T>> {
   if (demoActor && demoActor.pot === potId) {
-    if (!demo) throw new Error("This can't be done in the demo.");
-    const r = await demoAct(demoActor.as, demo);
+    if (!demo) throw new Refused("this can't be done in the demo", 400);
+    const { as, ...family } = demoActor;
+    const r = await demoAct(family, as, demo);
     const value = r.value
       ? potClient(potId).spec.funcResToNative(
           demo.method,
@@ -96,16 +98,37 @@ export async function send<T>(
   return { hash: r.hash, result: tx.result };
 }
 
-/** Reads (no signature): what a spender can still pay alone right now. */
+/**
+ * Questions for the pot, answered by the network without sending anything. Pots
+ * made before v0.4.0 don't know some of them; those answer null.
+ */
+const orNull = <T>(p: Promise<{ result: T }>): Promise<T | null> => p.then((r) => r.result).catch(() => null);
+
+/** What a spender can still pay alone right now. */
 export async function allowance(potId: string, who: string) {
   return (await potClient(potId).allowance({ who })).result;
 }
 
-/** Reads: how much emergency money this period can still go on one yes to an untrusted payee. */
+/** How much of the reserve is left this month for emergencies that fewer people than usual agree to. */
 export async function emergencyLeft(potId: string) {
   return (await potClient(potId).emergency_left()).result;
 }
 
-export async function potBalance(potId: string) {
-  return (await potClient(potId).balance()).result;
+/** How many people would have to say yes to this emergency. */
+export const emergencyNeeds = (potId: string, to: string, amount: bigint) =>
+  orNull(potClient(potId).emergency_approvals({ to, amount }));
+
+/** How many yes votes this rule change takes. */
+export const votesNeeded = (potId: string, change: Change) =>
+  orNull(potClient(potId).votes_needed({ change }));
+
+/**
+ * What would happen to this payment if it were sent now: paid at once, or held
+ * and why. The pot itself decides, so the answer can't drift from its rules.
+ */
+export async function previewPayment(
+  potId: string,
+  p: { spender: string; to: string; amount: bigint; category: string; note: string },
+): Promise<PayOutcome> {
+  return (await potClient(potId).pay({ ...p, receipt: undefined })).result;
 }

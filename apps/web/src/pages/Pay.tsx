@@ -8,9 +8,10 @@ import { DisplayPrefs } from "../components/DisplayPrefs";
 import { Problem, Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
-import { CATEGORIES, namer, payeeName, useMember, usePot, useRefresh } from "../lib/hooks";
+import { CATEGORIES, namer, useMember, usePot, useRefresh } from "../lib/hooks";
 import { type Key, useI18n } from "../lib/i18n";
 import { potCode, potCurrency, rateSource, show, toPotUnits, usableCurrency } from "../lib/money";
+import { nameInNote } from "../lib/payees";
 import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
 import { allowance, send } from "../lib/wallet";
@@ -147,7 +148,7 @@ export function Pay({ id }: { id: string }) {
                   onClick={() => setTo(x.addr)}
                 >
                   <b>{name(x.addr)}</b>
-                  <span style={to === x.addr ? { color: "inherit" } : undefined}>{payeeName(x.note)}</span>
+                  <span style={to === x.addr ? { color: "inherit" } : undefined}>{nameInNote(x.note)}</span>
                 </button>
               ))}
             </div>
