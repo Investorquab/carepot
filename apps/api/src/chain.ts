@@ -3,6 +3,7 @@ import {
   Account,
   Asset,
   BASE_FEE,
+  FeeBumpTransaction,
   Horizon,
   Keypair,
   Networks,
@@ -11,7 +12,7 @@ import {
   rpc,
   scValToNative,
   TransactionBuilder,
-  type xdr,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 export const TESTNET = {
@@ -97,6 +98,28 @@ export async function ask<T>(contract: string, fn: string, ...args: xdr.ScVal[])
   const sim = await server.simulateTransaction(tx);
   return rpc.Api.isSimulationError(sim) || !sim.result ? null : (scValToNative(sim.result.retval) as T);
 }
+
+/** What a transaction that went through asked the network to run, and in which ledger. */
+export async function hostCall(tx: string): Promise<{ ledger: number; func: xdr.HostFunction } | null> {
+  const found = await retry(() => horizon.transactions().transaction(tx).call()).catch((e) => {
+    if (e.response?.status === 404) return null;
+    throw e;
+  });
+  if (!found?.successful) return null;
+  const sent = TransactionBuilder.fromXDR(found.envelope_xdr, TESTNET.passphrase);
+  const [op] = (sent instanceof FeeBumpTransaction ? sent.innerTransaction : sent).operations;
+  return op?.type === "invokeHostFunction" ? { ledger: found.ledger_attr, func: op.func } : null;
+}
+
+/** Is there a contract at this address? */
+export const contractExists = (id: string): Promise<boolean> =>
+  retry(() => server.getContractData(id, xdr.ScVal.scvLedgerKeyContractInstance())).then(
+    () => true,
+    (e) => {
+      if (e.code === 404) return false;
+      throw e;
+    },
+  );
 
 /** Submits classic operations from `kp` through Horizon and waits. Returns the tx hash. */
 export async function classic(kp: Keypair, ops: ReturnType<typeof Operation.payment>[]): Promise<string> {

@@ -234,6 +234,7 @@ function setup(withDemo = true, made: string[] = [POT, "CSECOND"]) {
     verifiedBuilds: {},
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
+    births: undefined as never,
     webauthnVerifier: VERIFIER,
     latestLedger: async () => 1000,
     recoveryLimiter: new Limiter(100, 1000),

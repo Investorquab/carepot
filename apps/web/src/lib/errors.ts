@@ -57,6 +57,11 @@ export function plainError(e: unknown): string {
   // Part of the app that wasn't loaded yet, and now can't be: offline, or replaced by an update.
   if (/dynamically imported module|importing a module script/i.test(msg))
     return "Part of Carepot didn't load, so nothing was sent. Load this page again; it may just have been updated.";
+  // The passkey kit, signing in.
+  if (/not found on-chain for credential/i.test(msg))
+    return "This passkey doesn't open a Carepot account. Pick the one your account was made with, or make an account.";
+  if (/birth claim|birth verification|indexer/i.test(msg))
+    return "Couldn't check your account on Stellar just now. Try again in a minute.";
   if (/Failed to fetch|NetworkError|ECONN/i.test(msg))
     return "Can't reach the network right now. Check your connection and try again.";
   if (/not one exact live signer|immutable primary signer|no longer exists on wallet/i.test(msg))

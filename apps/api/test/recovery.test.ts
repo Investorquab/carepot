@@ -1,13 +1,14 @@
 import { Address, Keypair, Operation, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { Births } from "../src/births.js";
 import { Store } from "../src/db.js";
 import type { Activity } from "../src/decode.js";
 import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
 import { Receipts } from "../src/receipts.js";
 import { RecoveryBoard } from "../src/recovery.js";
-import { member, potInfo } from "./helpers.js";
+import { born, member, net, potInfo, relay } from "./helpers.js";
 
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 const MAMA = member("Mama");
@@ -35,9 +36,9 @@ function helperEvent(i: number, actor: string, key: string | null): Activity {
   };
 }
 
-function setup(ledger = { n: 1000 }) {
+function setup(ledger = { n: 1000 }, info = potInfo) {
   const store = new Store();
-  store.addPot(potInfo, 1);
+  store.addPot(info, 1);
   store.insert([
     helperEvent(1, member("Tunde"), tundeKey),
     helperEvent(2, member("Bisi"), bisiKey),
@@ -65,6 +66,7 @@ function setup(ledger = { n: 1000 }) {
     verifiedBuilds: { pot: "https://github.com/example/releases/tag/v0.1.0" },
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
+    births: new Births(store.db, net(), relay.accountWasmHash),
     webauthnVerifier: VERIFIER,
     latestLedger: async () => ledger.n,
     recoveryLimiter: new Limiter(100, 1000),
@@ -252,45 +254,63 @@ describe("lost-phone recovery requests", () => {
     expect(await refused(body({ rules: [{ id: 1, keys: [tundeKey] }] }))).toMatch(/two helper keys/);
   });
 
-  it("keeps where a member's account was born, for a new phone to sign in", async () => {
-    const { app } = setup();
-    const birth = {
-      birthWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
-      creationTransactionHash: "ab".repeat(32),
-      creationLedger: 6000000,
-      birthConstructorArgsHash: "cd".repeat(32),
-    };
-    expect((await post(app, `/pots/${POT}/recovery/birth`, { account: MAMA, birth })).status).toBe(200);
-    expect((await post(app, `/pots/${POT}/recovery/birth`, { account: MAMA, birth })).status).toBe(200);
-    expect(await (await app.request(`/pots/${POT}/recovery/birth/${MAMA}`)).json()).toEqual([birth]);
-    // Only members' passkey accounts, only well-formed records, at most five per account.
-    const tunde = member("Tunde");
-    expect((await post(app, `/pots/${POT}/recovery/birth`, { account: tunde, birth })).status).toBe(400);
-    expect(
-      (
-        await post(app, `/pots/${POT}/recovery/birth`, {
-          account: MAMA,
-          birth: { ...birth, creationLedger: 0 },
-        })
-      ).status,
-    ).toBe(400);
-    for (let i = 1; i < 5; i++)
-      expect(
-        (
-          await post(app, `/pots/${POT}/recovery/birth`, {
-            account: MAMA,
-            birth: { ...birth, creationLedger: i },
-          })
-        ).status,
-      ).toBe(200);
-    expect(
-      (
-        await post(app, `/pots/${POT}/recovery/birth`, {
-          account: MAMA,
-          birth: { ...birth, creationLedger: 99 },
-        })
-      ).status,
-    ).toBe(429);
+  /** The same family, with a Mama whose account is made on the test's network. */
+  const family = {
+    ...potInfo,
+    members: potInfo.members.map((m) => (m.name === "Mama" ? { ...m, addr: born.account } : m)),
+  };
+
+  it("reads where a member's account was made from Stellar, whatever a request claims", async () => {
+    const { app } = setup(undefined, family);
+    const tell = (account: string, creationTransactionHash: unknown) =>
+      post(app, `/pots/${POT}/recovery/birth`, { account, birth: { creationTransactionHash } });
+    const known = async () =>
+      (await app.request(`/pots/${POT}/recovery/birth/${born.account}`)).json() as Promise<unknown[]>;
+    // Made-up records are never kept, so no number of them can crowd out the right one.
+    for (let i = 10; i < 20; i++) expect((await tell(born.account, `${i}`.repeat(32))).status).toBe(400);
+    expect((await tell(born.account, "not a transaction")).status).toBe(400);
+    expect((await tell(member("Tunde"), born.tx)).status).toBe(400);
+    expect((await tell(MAMA, born.tx)).status).toBe(400);
+    expect(await known()).toEqual([]);
+    expect((await tell(born.account, born.tx)).status).toBe(200);
+    expect(await known()).toEqual([
+      expect.objectContaining({
+        birthWasmHash: relay.accountWasmHash,
+        creationTransactionHash: born.tx,
+        creationLedger: born.ledger,
+      }),
+    ]);
+    // Once it is known, a phone's own word isn't needed any more.
+    expect((await tell(born.account, undefined)).status).toBe(200);
+    expect((await app.request(`/pots/${POT}/recovery/birth/${MAMA}`)).status).toBe(404);
+  });
+
+  it("lets the new passkey open the account on any phone it syncs to", async () => {
+    const { app } = setup(undefined, family);
+    await post(app, `/pots/${POT}/recovery/birth`, {
+      account: born.account,
+      birth: { creationTransactionHash: born.tx },
+    });
+    const [a, r] = [add(born.account), remove(born.account)];
+    const opened = await post(
+      app,
+      `/pots/${POT}/recovery`,
+      body({ account: born.account, funcs: [a.func, r.func], entries: [a.entry, r.entry] }),
+    );
+    const { id } = await opened.json();
+    const link = `/passkeys/${Buffer.from("credential-id").toString("base64url")}`;
+    for (const helper of [tundeKey, bisiKey]) {
+      expect((await app.request(link)).status).toBe(404);
+      await post(app, `/pots/${POT}/recovery/${id}/help`, {
+        helper,
+        sigs: { 1: helperSigs(helper, born.account) },
+      });
+    }
+    expect(await (await app.request(link)).json()).toMatchObject({
+      account: born.account,
+      first: false,
+      birth: { creationTransactionHash: born.tx },
+    });
   });
 
   it("expires requests nobody finished, and limits open ones per account", async () => {

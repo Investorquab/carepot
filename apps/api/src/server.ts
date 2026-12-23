@@ -12,7 +12,20 @@ import { AnchorBoard, settle } from "./anchor.js";
 import { createApp } from "./app.js";
 import { BankDesk } from "./bank.js";
 import { Bell } from "./bell.js";
-import { EURC, EURC_SAC, retry, server, TESTNET, transfer, USDC, USDC_SAC, whyOf } from "./chain.js";
+import { Births } from "./births.js";
+import {
+  contractExists,
+  EURC,
+  EURC_SAC,
+  hostCall,
+  retry,
+  server,
+  TESTNET,
+  transfer,
+  USDC,
+  USDC_SAC,
+  whyOf,
+} from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type DemoInfo, signDemoCall } from "./demo.js";
 import { constructorArgs, DraftBoard } from "./drafts.js";
@@ -316,6 +329,7 @@ export async function start(cfg: Config) {
     verifiedBuilds: cfg.verifiedBuilds,
     relayLimiter: new Limiter(20, 2000),
     recovery: new RecoveryBoard(store.db),
+    births: new Births(store.db, { hostCall, exists: contractExists }, cfg.accountWasmHash),
     webauthnVerifier: cfg.webauthnVerifier,
     latestLedger: async () => (await server.getLatestLedger()).sequence,
     recoveryLimiter: new Limiter(6, 300),

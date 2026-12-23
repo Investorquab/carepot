@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { ringRequest } from "@carepot/core";
+import { xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { createApp, type Deps } from "../src/app.js";
 import { BankDesk } from "../src/bank.js";
 import { Bell } from "../src/bell.js";
+import { accountMadeBy, Births } from "../src/births.js";
 import { Store } from "../src/db.js";
 import { activityFromEvent } from "../src/decode.js";
 import { Limiter } from "../src/forwarder.js";
@@ -12,7 +14,7 @@ import type { ChainReader } from "../src/indexer.js";
 import { Receipts } from "../src/receipts.js";
 import { RecoveryBoard } from "../src/recovery.js";
 import type { Subscription } from "../src/webpush.js";
-import { member, potEvents, potInfo, relay } from "./helpers.js";
+import { born, member, net, potEvents, potInfo, relay } from "./helpers.js";
 import { pushService } from "./push-service.js";
 import { softPasskey } from "./soft-passkey.js";
 
@@ -45,6 +47,7 @@ function setup(over: Partial<Deps> = {}) {
     verifiedBuilds: { pot: "https://github.com/example/releases/tag/v0.1.0" },
     relayLimiter: new Limiter(100, 1000),
     recovery: new RecoveryBoard(store.db),
+    births: new Births(store.db, net(), relay.accountWasmHash),
     webauthnVerifier: VERIFIER,
     latestLedger: async () => 1000,
     recoveryLimiter: new Limiter(100, 1000),
@@ -159,6 +162,27 @@ describe("API", () => {
     expect(await res.json()).toMatchObject({ success: true, data: { hash: "f".repeat(64) } });
     expect(submitted).toHaveLength(1);
     expect(store.proof().sponsored).toBe(1);
+  });
+
+  it("remembers the accounts it made, for a phone that only has the passkey", async () => {
+    const { app, submitted } = setup({
+      submit: async (func, auth) => {
+        submitted.push({ func, auth });
+        return { hash: born.tx };
+      },
+    });
+    const passkey = "/passkeys/not-made-yet";
+    expect((await app.request(passkey)).status).toBe(404);
+    expect((await app.request(post("/relay", relay.relayed[0]))).status).toBe(200);
+    const id = accountMadeBy(xdr.HostFunction.fromXDR(relay.relayed[0]?.func ?? "", "base64"))?.passkey;
+    const res = await app.request(`/passkeys/${id}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      account: born.account,
+      first: true,
+      birth: { creationTransactionHash: born.tx, creationLedger: born.ledger },
+    });
+    expect((await app.request(passkey)).status).toBe(404);
   });
 
   it("never forwards a refused request", async () => {

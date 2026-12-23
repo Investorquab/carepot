@@ -91,6 +91,14 @@ await fresh.getByRole("button", { name: "Pay ₦1,000", exact: true }).click();
 const paid = await said(fresh, "Paid");
 check("Mama paid the pharmacy from her new phone", !!paid.tx, paid.tx);
 
+// Her passkeys sync to a tablet that never saw any of this.
+const tablet = await s.phone("Mama's tablet", { passkeys: fresh });
+await tablet.goto(`${app}/me`);
+await tablet.getByRole("button", { name: "Sign in with my passkey" }).click();
+await tablet.getByRole("link", { name: "Adeyemi family" }).click({ timeout: 60_000 });
+await tablet.getByText("Hello Mama. You can spend today:").waitFor({ timeout: 60_000 });
+check("the new passkey opens her account on another device too", tablet.url() === page, tablet.url());
+
 await m.goto(`${app}/me`);
 await m.getByRole("heading", { name: "Join your family's pot" }).waitFor({ timeout: 60_000 });
 await m.getByRole("button", { name: "Sign in with my passkey" }).click();

@@ -174,6 +174,7 @@ describe("the setup routes", () => {
       verifiedBuilds: {},
       relayLimiter: new Limiter(100, 1000),
       recovery: undefined as never,
+      births: undefined as never,
       webauthnVerifier: "",
       latestLedger: async () => 1,
       recoveryLimiter: new Limiter(100, 1000),

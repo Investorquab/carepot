@@ -7,7 +7,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BrowserContext, chromium, type LaunchOptions, type Page } from "playwright-core";
+import {
+  type BrowserContext,
+  type CDPSession,
+  chromium,
+  type LaunchOptions,
+  type Page,
+} from "playwright-core";
 import { build, preview } from "vite";
 import { type Config, readConfig, start } from "../../api/src/server.js";
 
@@ -86,8 +92,14 @@ export async function stage(
   const browser = await chromium.launch(browserOptions);
   log(`app ${app}, server ${process.env.CAREPOT_API}`);
 
-  /** A phone-sized browser of its own: its own storage, and its own passkeys when `passkeys` is set. */
-  async function phone(who: string, o: { passkeys?: boolean } = {}): Promise<Page> {
+  /** Where each phone keeps its passkeys: Chrome's test authenticator. */
+  const keys = new Map<Page, { cdp: CDPSession; authenticatorId: string }>();
+  /**
+   * A phone-sized browser of its own: its own storage and, with `passkeys`, a place
+   * to keep them. Given another phone, it starts with that one's passkeys, the way
+   * a second phone does when Google or Apple keeps them in step.
+   */
+  async function phone(who: string, o: { passkeys?: true | Page } = {}): Promise<Page> {
     const ctx: BrowserContext = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 2,
@@ -107,7 +119,7 @@ export async function stage(
     if (o.passkeys) {
       const cdp = await ctx.newCDPSession(page);
       await cdp.send("WebAuthn.enable");
-      await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
         options: {
           protocol: "ctap2",
           transport: "internal",
@@ -117,6 +129,14 @@ export async function stage(
           automaticPresenceSimulation: true,
         },
       });
+      keys.set(page, { cdp, authenticatorId });
+      const from = o.passkeys === true ? undefined : keys.get(o.passkeys);
+      if (from) {
+        const at = { authenticatorId: from.authenticatorId };
+        const { credentials } = await from.cdp.send("WebAuthn.getCredentials", at);
+        for (const credential of credentials)
+          await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
+      }
     }
     return page;
   }

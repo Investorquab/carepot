@@ -6,6 +6,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { type AnchorBoard, type AnchorDeps, anchorRoutes } from "./anchor.js";
 import { type BankDeps, bankRoutes } from "./bank.js";
 import { type Bell, LANGS } from "./bell.js";
+import type { Births } from "./births.js";
 import { USDC_SAC as USDC_SAC_ID, whyOf } from "./chain.js";
 import type { Store } from "./db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
@@ -18,9 +19,9 @@ import { signedBy } from "./passkey.js";
 import { MAX_RECEIPT_BYTES, type Receipts } from "./receipts.js";
 import {
   assemble,
-  checkBirth,
   checkHelp,
   checkNewRequest,
+  newPasskey,
   publicView,
   type RecoveryBoard,
   readyRule,
@@ -92,6 +93,8 @@ export interface Deps {
   /** Lost-phone recovery requests, and the WebAuthn verifier new passkeys must use. */
   recovery: RecoveryBoard;
   webauthnVerifier: string;
+  /** Which account a passkey opens. */
+  births: Births;
   latestLedger(): Promise<number>;
   recoveryLimiter: Limiter;
   relayLimiter: Limiter;
@@ -146,6 +149,9 @@ export interface Deps {
 
 const json = (v: unknown) =>
   JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)));
+
+/** For work that nobody waits for, or that may fail without spoiling the answer. */
+const logged = (what: string) => (e: unknown) => console.error(`[api] ${what}:`, whyOf(e));
 
 export function createApp(d: Deps): Hono {
   const app = new Hono();
@@ -498,28 +504,43 @@ export function createApp(d: Deps): Hono {
     return r.ok ? c.json(publicView(r.req), 201) : c.json({ error: r.error }, 429);
   });
 
-  // Where a member's passkey account was born, posted by their own phone when
-  // they set up helpers; a new phone needs it to sign in.
+  // The account a passkey opens, for a phone that has the passkey but not the
+  // account (see births.ts).
+  app.get("/passkeys/:passkey", async (c) => {
+    const passkey = c.req.param("passkey");
+    if (!d.births.opens(passkey)) await d.births.catchUp().catch(logged("new accounts"));
+    const opens = d.births.opens(passkey);
+    return opens ? c.json(opens) : c.json({ error: "no Carepot account has this passkey" }, 404);
+  });
+
+  // A member's phone names the transaction that made its account, before their
+  // family can help with a new phone. Accounts made through this server are known already.
   app.post("/pots/:id/recovery/birth", async (c) => {
     const id = c.req.param("id");
     if (!d.store.pot(id)) return c.json({ error: "unknown pot" }, 404);
     if (!d.recoveryLimiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
-    const body = (await c.req.json().catch(() => null)) as { account?: unknown; birth?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      account?: unknown;
+      birth?: { creationTransactionHash?: unknown };
+    } | null;
     const account = body?.account;
-    const birth = checkBirth(body?.birth);
+    const tx = body?.birth?.creationTransactionHash;
     if (typeof account !== "string" || !isMemberOf(id)(account) || !account.startsWith("C"))
       return c.json({ error: "not a member's passkey account" }, 400);
-    if (!birth) return c.json({ error: "bad birth record" }, 400);
-    return d.recovery.addBirth(account, birth, d.now())
+    if (d.births.birth(account)) return c.json({ ok: true });
+    if (typeof tx !== "string" || !/^[0-9a-f]{64}$/.test(tx))
+      return c.json({ error: "bad transaction" }, 400);
+    return (await d.births.read(tx)) === account
       ? c.json({ ok: true })
-      : c.json({ error: "too many records for this account" }, 429);
+      : c.json({ error: "that transaction didn't make this account" }, 400);
   });
 
   app.get("/pots/:id/recovery/birth/:account", (c) => {
     const id = c.req.param("id");
     const account = c.req.param("account");
     if (!isMemberOf(id)(account)) return c.json({ error: "not a member" }, 404);
-    return c.json(d.recovery.births(account));
+    const birth = d.births.birth(account);
+    return c.json(birth ? [birth] : []);
   });
 
   // Requests being sent right now, so two helpers signing at once send it once.
@@ -555,6 +576,8 @@ export function createApp(d: Deps): Hono {
           }
           req.status = "recovered";
           req.error = null;
+          const signer = newPasskey(req, d.webauthnVerifier);
+          if (signer) await d.births.alsoOpens(signer, req.account).catch(logged("passkey"));
         } catch (e) {
           // Keep it open: another pair of helpers may still finish it.
           d.store.logRelay("recovery", req.account, null, null, false);
@@ -607,6 +630,7 @@ export function createApp(d: Deps): Hono {
     try {
       const r = await d.submit(func, auth);
       d.store.logRelay(check.kind, check.target, check.fn, r.hash ?? null, true);
+      if (check.kind === "create-wallet") void d.births.catchUp().catch(logged("new accounts"));
       return c.json({
         success: true,
         data: { transactionId: r.transactionId, hash: r.hash, status: r.status },

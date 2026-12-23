@@ -58,7 +58,7 @@ const txs: Record<string, string> = { pot: pot.hash };
 // --- A plain transfer to Kemi's deposit address, from an account the family doesn't know
 const kemiW = wAddress(pot.pot, 3);
 txs.toKemiW = (await sendTo(exchange, kemiW, "15")).hash;
-type View = { members: { name: string; given: string; wAddress: string }[] };
+type View = { name: string; members: { name: string; given: string; wAddress: string }[] };
 let view = await s.api<View>(`/pots/${pot.pot}`);
 for (let i = 0; i < 30 && view.members[2]?.given === "0"; i++) {
   await new Promise((r) => setTimeout(r, 2000));
@@ -148,6 +148,14 @@ await shot(t, "ledger");
 await t.goto(home);
 await t.getByText("What happened").waitFor();
 await shot(t, "sibling-home-after");
+
+// --- Mama's other phone has her passkey, but has never seen the pot
+const other = await s.phone("Mama, on another phone", { passkeys: m });
+await other.goto(`${app}/me`);
+await other.getByRole("button", { name: "Sign in with my passkey" }).click();
+await other.getByRole("link", { name: view.name }).click({ timeout: 60_000 });
+await other.getByText("Hello Mama. You can spend today:").waitFor({ timeout: 60_000 });
+check("signing in on another phone takes Mama to her pot", other.url() === home, other.url());
 
 const mamaAccount = await server.getAccount(mama.addr).then(
   () => "has a classic account",

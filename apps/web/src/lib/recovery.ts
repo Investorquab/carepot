@@ -17,7 +17,7 @@ import { get, post } from "./api";
 import { config } from "./config";
 import { describeEntry, entryAccount, recoveryRuleName, signAsHelper } from "./recoveryAuth";
 import { type Helper, helperSlot, type RecoveryRequestView } from "./recoveryBoard";
-import { getKit, send, walletStorage } from "./stellar";
+import { addedTo, type Birth, getKit, send, walletStorage } from "./stellar";
 
 // ------------------------------------------------------------------ helpers
 
@@ -266,13 +266,6 @@ export async function askForHelp(pot: string, account: string, name: string): Pr
   return pending;
 }
 
-interface Birth {
-  birthWasmHash: string;
-  creationTransactionHash: string;
-  creationLedger: number;
-  birthConstructorArgsHash: string;
-}
-
 /**
  * Once the helpers have restored the account: sign in with the new passkey.
  * The kit only signs in to an account it can trace to its creation, so the
@@ -285,14 +278,7 @@ export async function finishRecovery(p: PendingRecovery): Promise<string> {
     throw new Error("This account's setup record is missing. Ask the family for help.");
   let last: unknown = null;
   for (const b of births) {
-    await walletStorage.update(p.credentialId, {
-      contractId: p.account,
-      isPrimary: false,
-      contextRuleId: 0,
-      associationVerified: true,
-      deploymentStatus: "deployed",
-      ...b,
-    });
+    await walletStorage.update(p.credentialId, addedTo(p.account, b));
     try {
       const r = await getKit().connectWallet({ credentialId: p.credentialId, contractId: p.account });
       if (r) {

@@ -29,6 +29,26 @@ describe("plainError", () => {
       expect(plainError(new TypeError(said))).toMatch(/Load this page again/);
   });
 
+  it("says what a sign-in that didn't work means", () => {
+    // The passkey kit's own words.
+    expect(
+      plainError(
+        new Error(
+          "Smart account contract not found on-chain for credential abc. The wallet may not have been deployed yet.",
+        ),
+      ),
+    ).toMatch(/doesn't open a Carepot account/);
+    for (const said of [
+      "The indexer did not return one complete schema-2 birth claim.",
+      "Birth verification failed: the creation transaction is unavailable from RPC and history",
+      "Indexer request failed: Failed to fetch",
+    ])
+      expect(plainError(new Error(said))).toMatch(/Try again in a minute/);
+    expect(
+      plainError(new Error("The passkey is not one exact live signer on the expected context rule")),
+    ).toMatch(/no longer on the account/);
+  });
+
   it("passes on what the server said itself, and says when it can't be reached", () => {
     expect(plainError(new Refused("this link has expired", 403))).toBe("This link has expired.");
     expect(plainError(new Offline())).toBe(new Offline().message);

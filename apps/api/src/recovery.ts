@@ -96,6 +96,12 @@ function webauthnSigner(v: xdr.ScVal | undefined, verifier: string): Buffer | nu
   return bytes.length > 65 && bytes.length <= 65 + 1024 && bytes[0] === 4 ? bytes : null;
 }
 
+/** The new passkey in a request that passed checkNewRequest: its key, then its id. */
+export function newPasskey(req: Pick<RecoveryRequest, "funcs">, verifier: string): Buffer | null {
+  const call = invoke(xdr.HostFunction.fromXDR(req.funcs[0] ?? "", "base64"));
+  return webauthnSigner(call?.args[1], verifier);
+}
+
 /** Six digits from the new passkey, to read out to a helper over the phone. */
 export const checkCode = (key: Buffer) => {
   const n = createHash("sha256").update(key).digest().readUInt32BE(0) % 1_000_000;
@@ -304,38 +310,6 @@ export function assemble(req: RecoveryRequest, rule: RecoveryRule): { func: stri
   return out;
 }
 
-/**
- * Where a passkey account was born: public facts a new phone needs so the
- * wallet kit can check the account against its creation transaction. The kit
- * verifies every field on chain, so a wrong record only fails to sign in.
- */
-export interface Birth {
-  birthWasmHash: string;
-  creationTransactionHash: string;
-  creationLedger: number;
-  birthConstructorArgsHash: string;
-}
-
-const HEX32 = /^[0-9a-f]{64}$/;
-export function checkBirth(v: unknown): Birth | null {
-  if (!v || typeof v !== "object") return null;
-  const b = v as Record<string, unknown>;
-  const { birthWasmHash, creationTransactionHash, creationLedger, birthConstructorArgsHash } = b;
-  if (
-    typeof birthWasmHash !== "string" ||
-    !HEX32.test(birthWasmHash) ||
-    typeof creationTransactionHash !== "string" ||
-    !HEX32.test(creationTransactionHash) ||
-    typeof birthConstructorArgsHash !== "string" ||
-    !HEX32.test(birthConstructorArgsHash) ||
-    typeof creationLedger !== "number" ||
-    !Number.isSafeInteger(creationLedger) ||
-    creationLedger < 1
-  )
-    return null;
-  return { birthWasmHash, creationTransactionHash, creationLedger, birthConstructorArgsHash };
-}
-
 /** Recovery requests kept in the API's database. */
 export class RecoveryBoard {
   constructor(private db: import("node:sqlite").DatabaseSync) {
@@ -346,33 +320,7 @@ export class RecoveryBoard {
       created_at INTEGER NOT NULL,
       body TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS recovery_pot ON recovery (pot, created_at);
-    CREATE TABLE IF NOT EXISTS births (
-      account TEXT NOT NULL,
-      body TEXT NOT NULL,
-      added_at INTEGER NOT NULL,
-      PRIMARY KEY (account, body)
-    );`);
-  }
-
-  /** Keeps up to five distinct birth records per account (a wrong one can't crowd out the right one). */
-  addBirth(account: string, birth: Birth, now: number): boolean {
-    const body = JSON.stringify(birth);
-    const n = (
-      this.db.prepare("SELECT COUNT(*) AS n FROM births WHERE account = ?").get(account) as { n: number }
-    ).n;
-    const exists = this.db.prepare("SELECT 1 FROM births WHERE account = ? AND body = ?").get(account, body);
-    if (exists) return true;
-    if (n >= 5) return false;
-    this.db.prepare("INSERT INTO births (account, body, added_at) VALUES (?, ?, ?)").run(account, body, now);
-    return true;
-  }
-
-  births(account: string): Birth[] {
-    const rows = this.db
-      .prepare("SELECT body FROM births WHERE account = ? ORDER BY added_at")
-      .all(account) as { body: string }[];
-    return rows.map((r) => JSON.parse(r.body) as Birth);
+    CREATE INDEX IF NOT EXISTS recovery_pot ON recovery (pot, created_at);`);
   }
 
   open(

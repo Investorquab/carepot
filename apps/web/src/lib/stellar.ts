@@ -9,8 +9,8 @@ import {
   scValToNative,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
-import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
-import { Offline, post, Refused } from "./api";
+import { IndexedDBStorage, SmartAccountKit, type StoredCredential } from "smart-account-kit";
+import { get, Offline, post, Refused } from "./api";
 import { fromBase64url, toBase64url } from "./bytes";
 import { config } from "./config";
 import { type DemoBody, demoActor, type Family, pause } from "./demo";
@@ -20,14 +20,58 @@ import { type DemoBody, demoActor, type Family, pause } from "./demo";
 
 const server = new rpc.Server(config.rpcUrl);
 
+/** The transaction that made an account: what the kit checks before it opens one. */
+export interface Birth {
+  birthWasmHash: string;
+  creationTransactionHash: string;
+  creationLedger: number;
+  birthConstructorArgsHash: string;
+}
+
+/** What the kit has to know about a passkey that was added to an account later. */
+export const addedTo = (account: string, birth: Birth): Partial<StoredCredential> => ({
+  contractId: account,
+  isPrimary: false,
+  contextRuleId: 0,
+  associationVerified: true,
+  deploymentStatus: "deployed",
+  ...birth,
+});
+
+/**
+ * Where the kit keeps this phone's passkeys. One that this phone has, but not
+ * the account it opens (synced from the person's other phone, or left over when
+ * the browser was cleared), is looked up at the Carepot server. The kit checks
+ * the answer against Stellar, so a wrong one only fails to sign in.
+ */
+class PasskeyStorage extends IndexedDBStorage {
+  override async get(id: string): Promise<StoredCredential | null> {
+    const kept = await super.get(id);
+    if (kept?.contractId) return kept;
+    const known = await get<{ account: string; key: string; first: boolean; birth: Birth }>(
+      `/passkeys/${id}`,
+    ).catch(() => null);
+    if (!known) return kept;
+    const { birthConstructorArgsHash: _, ...made } = known.birth;
+    return {
+      createdAt: Date.now(),
+      ...kept,
+      credentialId: id,
+      publicKey: fromBase64url(known.key),
+      // For the passkey an account was made with, the kit works out by itself what that
+      // account must be, unless it is handed the hash to compare with. So it isn't.
+      ...(known.first ? { contractId: known.account, ...made } : addedTo(known.account, known.birth)),
+    } as StoredCredential;
+  }
+}
+export const walletStorage = new PasskeyStorage();
+
 /**
  * Each family member signs with a passkey on their own phone (an OpenZeppelin
  * smart account). Fees are paid through the Carepot server's forwarder, so
  * nobody needs XLM.
  */
 let kit: SmartAccountKit | null = null;
-/** Where the kit keeps this phone's passkeys (also used to set up a recovered phone). */
-export const walletStorage = new IndexedDBStorage();
 
 export function getKit(): SmartAccountKit {
   kit ??= new SmartAccountKit({
