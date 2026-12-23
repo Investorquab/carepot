@@ -1,0 +1,30 @@
+# The README's steps in a real browser, on Stellar testnet, on a clean machine:
+# three visitors with a family each, a second phone, a bank pay-in, a payee with a
+# borrowed name, and a server that goes down. Started by hand from the Actions tab.
+name: Judge's path on testnet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @carepot/web exec playwright-core install --with-deps chromium
+      - run: pnpm --filter @carepot/web e2e:judge
+      - name: Keep the screenshots and transaction hashes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: judge-path
+          path: /tmp/carepot-e2e

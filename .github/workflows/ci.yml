@@ -1,0 +1,70 @@
+# On every push: what `pnpm check` does, on a clean machine, with the versions of
+# Rust and stellar-cli that build the released contract. The second job also shows
+# that the contract in this repository is the one that is live: it builds the
+# release again and compares the hash with contracts/releases/index.json.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Web app and server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  contract:
+    name: Pot contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: stellar/stellar-cli@v30.0.1
+
+      - name: Rust, from contracts/rust-toolchain.toml
+        working-directory: contracts
+        run: rustup toolchain install && rustc --version && stellar --version
+
+      - name: Format, lints, tests and build
+        run: node scripts/contracts.mjs
+
+      - name: This source builds the release that is live
+        working-directory: contracts
+        run: |
+          stellar contract build --optimize --package carepot-pot --out-dir "$RUNNER_TEMP/release" \
+            --meta "source_repo=github:Investorquab/carepot" --meta "home_domain=carepot.vercel.app"
+          built=$(sha256sum "$RUNNER_TEMP/release/carepot_pot.wasm" | cut -d ' ' -f 1)
+          listed=$(jq -r '.pot[0].wasm' releases/index.json)
+          kept=$(sha256sum "releases/$(jq -r '.pot[0].file' releases/index.json)" | cut -d ' ' -f 1)
+          echo "built  $built"
+          echo "listed $listed"
+          echo "kept   $kept"
+          [ "$built" = "$listed" ] && [ "$kept" = "$listed" ]
+
+      - name: The TypeScript client matches the contract
+        run: |
+          corepack enable
+          mkdir -p private
+          pnpm bindings
+          git diff --exit-code packages/pot-client
