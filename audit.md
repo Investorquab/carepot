@@ -8,15 +8,17 @@ We attacked our own code: the pot contract, the server and the web app. Each att
 | Code | commit `57b5a9c`, contract v0.2.0 | commit `a39521d`, contract v0.3.0, and everything built since |
 | Why | before the first release families could use | another review found a way round a fix from round one, so the contract was read again from the start |
 | Found | F-1 to F-7 | F-8 to F-15 |
-| Result | fixed, F-1 and F-2 in v0.3.0 | fixed, F-8 to F-12 in v0.4.0 (`5039a884…3fd8`), the version every new pot runs |
+| Result | fixed, F-1 and F-2 in v0.3.0 | fixed, F-8 to F-12 in v0.4.0 (`5039a884…3fd8`) |
 
 **15 findings: 2 High, 7 Medium, 6 Low. All 15 are fixed.** The worst: a smaller group than the family had agreed on could empty the pot (F-1, and F-8 after F-1 was fixed). Pots made before v0.4.0 keep the code they were made with, because nobody can change a pot's code. No pot has ever held real money.
+
+Every new pot runs v0.5.0 (`d82e52e4…ef6a`): v0.4.0 and monthly payments. Those were attacked the same way before the release, and [nothing got through](#what-we-tried-that-didnt-work).
 
 ## What the product promises
 
 1. Money leaves the pot only within a spender's limits, or when as many people agree as the family decided.
 2. Nobody can change the rules or take money without the family's vote. That includes the server and the organiser.
-3. Only members act for a pot, and each signs for themselves.
+3. Only members act for a pot, and each signs for themselves. A monthly payment takes what its giver signed for, never more and never sooner.
 4. Only people with the invite link can join a setup, and only each person can agree for themselves.
 5. Someone who loses their phone can get their account back with two siblings' help.
 6. The server's fee budget pays for Carepot family actions and nothing else.
@@ -54,9 +56,11 @@ Attackers we assumed: a stranger, a stranger with an invite link, one dishonest 
 
 **The contract.** Paying nothing or less, or the pot itself. Paying a member without the others. Approving your own bill, a bill that pays you, twice, or as a parent. Voting twice, late, or as a parent. Counting the yes of someone since removed. Sending an unanswered emergency early, as an outsider, to someone untrusted, or beyond the reserve. Disguising the pot or a member behind an address with an id in it. Trusting one bank account and paying another at the same anchor. Swapping the code: the call that does it isn't in the wasm, which `pnpm verify` checks on the network's own copy.
 
+**Monthly payments.** Taking one early, twice in a month, after the last one, after it was stopped, or from someone who has left. Catching up on months nobody collected. Changing the amount to be charged for the same month again. Setting, changing or stopping somebody else's. More than was signed for, which the token refuses as well. A thousand random moves by the whole family at once never took a month twice, or more than anybody signed for (`whatever_happens_nobody_pays_twice_in_a_month`).
+
 **A group too small to approve a bill.** Random families, each with a gang one person too small, play forty moves with nobody stopping them: pay, call emergencies, approve, vote, wait for next month. In 6,000 games they never got more than the reserve in any month. Against v0.3.0, the same games took more than the reserve in 14 of 200. With one more person in the gang the same moves do empty the pot, as they should: that many can approve a bill. 200 games run with every `pnpm check`.
 
-**The tests themselves.** We changed the contract in 441 small ways and ran the tests against each. 38 didn't compile, 399 were caught, and 4 weren't; those four are in the functions that read lists page by page, and none could change an answer.
+**The tests themselves.** We changed the contract in 441 small ways and ran the tests against each. 38 didn't compile, 399 were caught, and 4 weren't; those four are in the functions that read lists page by page, and none could change an answer. The parts that v0.5.0 added got 48 more: 6 didn't compile and 42 were caught.
 
 **The server.** Calls to other contracts or functions, permissions signed with the sponsor's account, permissions that don't match the call, more than 4 of them, and a visitor address made up in a header: a direct call gets no new allowance that way, because only a request with the site's signed token may name its visitor. Setup steps without the right key, agreeing to old rules, creating a pot before everyone agreed. Phone addresses that aren't at a browser's own push service. Pointing somebody else's passkey at your account. HTML in bank pages. Receipts that aren't JPEGs, and too many of them.
 

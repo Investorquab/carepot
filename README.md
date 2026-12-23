@@ -25,7 +25,7 @@ That opens the app from your checkout at http://localhost:5173, talking to our h
 | Command | What it does |
 | --- | --- |
 | `pnpm verify` | The demo without a browser: it asks the server for a family, acts in it, and checks every result on Stellar's public RPC |
-| `pnpm check` | Lint, types, 338 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
+| `pnpm check` | Lint, types, 364 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
 
 Every setting is optional and explained in [`apps/api/.env.example`](apps/api/.env.example). To host it yourself, see [docs/deploy.md](docs/deploy.md).
 
@@ -40,7 +40,7 @@ Every visitor gets a new family pot on testnet, so this goes the same way each t
 5. As Mama, raise an emergency of ₦27,000 for the **Ring Road Clinic**. As **Bisi**, say yes.
 6. Open the ledger and follow any "see on Stellar" link.
 
-Rather just look? [This family](https://carepot.vercel.app/pot/CAC4HMF5EXMN3QM5P5ZOLFWER2Q6NKNSN35IQHHIEHAGY6N4UWIUKYCW) has done all of it, and nobody can act in it any more ([its contract](https://stellar.expert/explorer/testnet/contract/CAC4HMF5EXMN3QM5P5ZOLFWER2Q6NKNSN35IQHHIEHAGY6N4UWIUKYCW)).
+Rather just look? [This family](https://carepot.vercel.app/pot/CASTJ5X6O23A5MEO4MWSQR4B2N2TCYIINLD4S52KURMZYFK2BGA63M75) has done all of it, and nobody can act in it any more: only Kemi's monthly payment still goes in by itself ([its contract](https://stellar.expert/explorer/testnet/contract/CASTJ5X6O23A5MEO4MWSQR4B2N2TCYIINLD4S52KURMZYFK2BGA63M75)).
 
 ## The problem
 
@@ -48,7 +48,8 @@ Three children in London, Houston and Toronto pay for their mother's care in Iba
 
 ## What it does
 
-- **One contract, an address for each sibling.** Every sibling has their own deposit address into the same pot (a W address, new in Protocol 30), so [a plain transfer](https://stellar.expert/explorer/testnet/tx/bcb297146ac22ad3b5db734ab2b589578111e0f2f2f4961d95efd19836046bcf) counts as theirs. A meter shows what each agreed to give and what they gave.
+- **One contract, an address for each sibling.** Every sibling has their own deposit address into the same pot (a W address, new in Protocol 30), so [a plain transfer](https://stellar.expert/explorer/testnet/tx/2216395f02cc8060e3b4f1363b5f2a57f8cda656688ee9670dbd0933b82be89a) counts as theirs. A meter shows what each agreed to give and what they gave.
+- **A share that goes in by itself.** A sibling signs once and the pot takes their amount every month: never more, never sooner, and [without having to trust our server](docs/faq.md#can-a-sibling-give-every-month-without-remembering). They can stop it any day.
 - **The parent pays bank accounts, not wallets.** The pharmacy needs no app. Its bank account gets an address of its own at the anchor (an M address), so the family can trust that one account and nobody else the anchor pays. A shop can [print it as a code](https://carepot.vercel.app/shop) for the counter; a code stuck over it can't take the money.
 - **A fingerprint, not a wallet.** No seed phrase and no XLM, in English, Pidgin or Yoruba, with big text and amounts in naira.
 - **Limits, and phones that ring.** Each parent and carer has a daily and a monthly limit. Over it, the bill waits, the family's phones ring, and someone else has to say yes.
@@ -85,9 +86,10 @@ sequenceDiagram
 
 | Stellar part | Used for |
 | --- | --- |
-| Soroban | The pot: limits, approvals, votes, emergencies ([source](contracts/pot/src), [v0.4.0](contracts/releases)) |
+| Soroban | The pot: limits, approvals, votes, emergencies ([source](contracts/pot/src), [v0.5.0](contracts/releases)) |
 | W addresses (Protocol 30) | Each sibling's own deposit address into one contract |
 | M addresses | Each bank account an anchor pays, as a payee of its own |
+| Token allowances | A sibling's monthly payment, capped by the token itself |
 | Passkey smart accounts, OpenZeppelin Channels | Signing with a fingerprint, and fees the family never sees |
 | Circle USDC and EURC | The pot's money |
 | Reflector | Exchange rates, refused when stale or when sources disagree |

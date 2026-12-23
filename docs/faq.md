@@ -3,6 +3,7 @@
 The questions a family, or a judge, asks first. The [README](../README.md) is the short version, and [evidence.md](evidence.md) shows where each claim can be checked.
 
 **Setting up and rules**: [How does a family start a pot?](#how-does-a-family-start-a-pot) · [Who sets the limits, and who can change them?](#who-sets-the-limits-and-who-can-change-them) · [Can Papa have access too?](#why-only-mama-can-papa-have-access-too)
+**Paying in**: [Every month, without remembering](#can-a-sibling-give-every-month-without-remembering) · [From an exchange?](#can-siblings-send-from-an-exchange)
 **Paying**: [How does the pharmacy get paid?](#how-does-the-pharmacy-get-paid) · [An emergency when nobody answers?](#what-if-mama-has-an-emergency-and-nobody-answers) · [Paying a hospital beyond her limit](#how-can-mama-pay-a-hospital-beyond-her-own-limit) · [What does it cost?](#what-does-it-cost-and-who-pays)
 **Trust**: [Who holds the money?](#who-holds-the-money-and-how-safe-is-it) · [Can families trust your server?](#can-families-trust-your-server) · [Trade-offs](#what-are-the-trust-trade-offs) · [A lost phone](#what-if-someone-loses-their-phone)
 **For builders**: [What is different here?](#what-is-different-here) · [Security details](#security-details) · [Architecture](#architecture)
@@ -38,6 +39,19 @@ The second line matters. A waiting bill takes one person to ask and others to ap
 
 Yes. A pot can have several parents, each with their own phone and their own limits. A carer, someone helping at home, can also spend within limits of their own and log their hours. Parents spend but don't approve bills or vote; brothers, sisters and carers do.
 
+## Can a sibling give every month without remembering?
+
+Yes. On **Add money** they choose "Every month" and sign once. The first month goes in at once and five more follow, 30 days apart. The app suggests their agreed share of what the month may cost.
+
+What they signed is an allowance on the token (USDC) itself, for this pot alone and for exactly that much. So:
+
+- **The pot can't take more, or sooner.** Both the token and the pot count. A month that was missed isn't taken twice later, and changing the amount doesn't charge the same month again.
+- **It doesn't need our server.** Anyone may send the call that takes a payment that is due, because it can do nothing else. Our server looks for them a few times a minute, and holds no key for it.
+- **It stops when they say so.** Stopping ends the pot's plan and the token's permission in one transaction. Leaving the family ends it too.
+- **An empty account is no drama.** Their phone says that this month's money couldn't go in. Once the account has enough, it goes in by itself.
+
+It takes from the sibling's Carepot account, not from their bank, so they still have to keep money there. After six months they are asked again, because Stellar keeps such a permission for about 180 days at most. `e2e:monthly` goes through all of it with months of 100 seconds.
+
 ## How does the pharmacy get paid?
 
 Into its bank account. It needs no app and no wallet.
@@ -72,6 +86,8 @@ The family pays no network fees; the server does. Measured on testnet, with the 
 | A bill that waits | 0.03 XLM | 0.03 XLM |
 | A yes that pays it | 0.03 XLM | 0.004 XLM |
 | Adding money in the app | 0.04 XLM |  |
+| Starting a monthly payment, with its first month | 0.11 XLM | 0.06 XLM |
+| Taking a later month, which nobody signs | 0.01 XLM | 0.01 XLM |
 | A vote |  | 0.004 XLM |
 | Making the family's pot |  | 0.12 XLM |
 
@@ -95,6 +111,7 @@ Not with their money, because it never has it. What the server **can** do:
 - Pass on requests that members signed, and pay the fees. It only pays for passkey accounts, family actions on pots it knows, and accounts managing their own keys.
 - Read events into a database, ring phones, and keep names, receipt photos and setup drafts.
 - Create a pot from the draft everyone agreed to.
+- Send the call that takes a monthly payment when it is due, as anyone may.
 - Refuse, or go offline.
 
 What it **cannot** do: move money out of a pot, change a rule, or sign for a member. The contract accepts none of its keys.
