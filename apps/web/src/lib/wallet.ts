@@ -14,6 +14,7 @@ export const createAccount = later("createAccount");
 export const signIn = later("signIn");
 export const signOut = later("signOut");
 export const signMessage = later("signMessage");
+export const signSignIn = later("signSignIn");
 export const send = later("send");
 export const allowance = later("allowance");
 export const emergencyLeft = later("emergencyLeft");

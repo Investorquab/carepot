@@ -14,6 +14,7 @@ import { get, Offline, post, Refused } from "./api";
 import { fromBase64url, toBase64url } from "./bytes";
 import { config } from "./config";
 import { type DemoBody, demoActor, type Family, pause } from "./demo";
+import { type Door, readSignIn, writeList } from "./sep45";
 
 // Everything that needs the Stellar SDK or the passkey kit. Pages reach it
 // through wallet.ts, which loads it in the background.
@@ -28,11 +29,14 @@ export interface Birth {
   birthConstructorArgsHash: string;
 }
 
+/** The account's rule for whoever it belongs to: their passkeys, on every phone of theirs, for everything. */
+const OWN_RULE = 0;
+
 /** What the kit has to know about a passkey that was added to an account later. */
 export const addedTo = (account: string, birth: Birth): Partial<StoredCredential> => ({
   contractId: account,
   isPrimary: false,
-  contextRuleId: 0,
+  contextRuleId: OWN_RULE,
   associationVerified: true,
   deploymentStatus: "deployed",
   ...birth,
@@ -192,6 +196,15 @@ export async function signMessage(message: string) {
     clientDataJSON: toBase64url(clientDataJSON),
     signature: toBase64url(signature),
   };
+}
+
+/** Signs an anchor's sign-in with this person's passkey (SEP-45), once it is clear that it is one. */
+export async function signSignIn(challenge: string, account: string, door: Door): Promise<string> {
+  const { entries, mine } = readSignIn(challenge, account, door, config.passphrase);
+  const signed = await getKit().signAuthEntry(entries[mine] as (typeof entries)[number], {
+    contextRuleIds: [OWN_RULE],
+  });
+  return writeList(entries.map((e, i) => (i === mine ? signed : e)));
 }
 
 /**
