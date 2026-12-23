@@ -1,133 +1,134 @@
 # Carepot
 
-**A shared care pot for families split across countries: siblings abroad fill it, their parent at home spends from it with a phone passkey, and a Soroban contract enforces the limits the family agreed on.**
+**One pot for a parent's care. The children abroad fill it, the parent spends from it with a fingerprint, and a Soroban contract keeps the rules the family agreed on.**
 
-Built for Stellar Hacks: Full Orbit (December 2026). Runs on Stellar testnet.
+[![CI](https://github.com/Investorquab/carepot/actions/workflows/ci.yml/badge.svg)](https://github.com/Investorquab/carepot/actions/workflows/ci.yml) Built for Stellar Hacks: Full Orbit, December 2026. Runs on Stellar testnet.
 
-**[carepot.vercel.app](https://carepot.vercel.app)** · [Try the demo family](https://carepot.vercel.app/demo) (no sign-in) · [Start your own pot](https://carepot.vercel.app/start) · [Questions and answers](docs/faq.md) · [Features and evidence](docs/evidence.md) · [Internal audit](audit.md)
+**[carepot.vercel.app](https://carepot.vercel.app)** · [Try the demo](https://carepot.vercel.app/demo) (no sign-in) · [Start your own pot](https://carepot.vercel.app/start) · [Questions and answers](docs/faq.md) · [Evidence](docs/evidence.md) · [Internal audit](audit.md)
 
 ![Carepot landing page](docs/screenshots/landing.png)
 
-|                 |                                                                                                                                                                                                                                                                                                                        |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Demo family pot | [`CAX44PAQ…UCHHBG`](https://stellar.expert/explorer/testnet/contract/CAX44PAQHAWSQY2CZKZERFJLVI6KVHJTBPTW2UG2LEHLWM6U36UCHHBG) (37 seeded testnet transactions)                                                                                                                                                        |
-| Contract        | Rust, soroban-sdk 30, no admin key, no upgrade function. Releases are built reproducibly with GitHub build attestation: [v0.3.0](https://github.com/Investorquab/carepot/releases/tag/v0.3.0) is the latest (audit fixes), and the demo pot runs [v0.2.0](https://github.com/Investorquab/carepot/releases/tag/v0.2.0) |
-| Tests           | 151 unit tests (`pnpm check`) and 7 end-to-end runs against testnet with real passkeys                                                                                                                                                                                                                                 |
+## How to run
 
-## The problem
-
-Three children in London, Houston and Toronto pay for their mother's care in Ibadan. The money goes through one sibling's bank account. Nobody sees the whole month: who paid what, whether the clinic bill was really paid. The answers live in screenshots in a WhatsApp group, and trust wears thin. A study of siblings who disagree about a parent's care recommends _"predefined decision-making limits"_ ([Samarth Care](https://care.samarth.community/?p=131462)).
-
-## Try it in one minute
-
-1. Open [the demo](https://carepot.vercel.app/demo) and choose **Mama**. Every tap is a real testnet transaction.
-2. Pay **Oja Pharmacy** a small amount. It pays at once, within her daily limit.
-3. Pay **Ring Road Clinic** more than she has left today. The bill is held for the family.
-4. Switch to **Tunde** in the yellow banner and approve it. It pays.
-5. Open **Ledger** and follow "see on Stellar" to the transaction.
-
-## What it does
-
-- **One pot, everyone's share counted.** Each sibling has their own deposit address into the pot (a W address, new in Protocol 30), or adds money in the app. A fair-share meter shows what each sibling agreed to give and what they have given.
-- **The parent spends with a passkey.** No wallet, no seed phrase, no XLM: fees are sponsored. Amounts appear in naira, in English, Pidgin or Yoruba, with a large-text option.
-- **Limits the contract enforces.** Each parent and carer has a daily and a monthly limit. Anything over the limit waits until enough siblings approve it.
-- **Emergencies.** An emergency to a trusted hospital needs only one yes and may use a reserve kept for emergencies; to anyone else, one yes pays only up to that reserve. If nobody answers within the time the family chose, the emergency can still be sent, but only to a hospital the family already trusts.
-- **Trusted payees.** The family can give a clinic its own monthly limit, so the parent can pay it beyond her own limit.
-- **Rules nobody changes alone.** Everyone agrees to the rules before the pot is created. After that, only a majority vote of the siblings and carers can change them.
-- **One ledger for everyone.** It covers deposits, payments, approvals, votes, receipt photos (each checked against its hash on chain) and care given in hours, in each person's own currency.
-- **Also:** lost-phone recovery by two siblings, a WhatsApp summary, a year in review, EURC pots, an oracle price guard, a badge for verified builds, and naira cash-out through a SEP-24 anchor (the anchor is a mock).
-
-22 of the 23 planned features are built, plus 3 more; deposits from other chains (CCTP) are not built. [Every feature with its evidence](docs/evidence.md).
-
-|                                                                          |                                                                                     |                                                                 |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| ![Mama's home: what she can spend today](docs/screenshots/mama-home.png) | ![A bill over her limit, sent to the family](docs/screenshots/mama-held.png)        | ![Tunde sees bills waiting](docs/screenshots/sibling-bills.png) |
-| Mama sees what she can spend today.                                      | Over her limit, the bill waits.                                                     | Tunde, in pounds, approves it.                                  |
-| ![The rules everyone agrees to](docs/screenshots/setup-rules.png)        | ![An emergency paid after nobody answered](docs/screenshots/emergency-released.png) | ![The ledger](docs/screenshots/ledger.png)                      |
-| Everyone agrees to the rules first.                                      | Nobody answered, so it was sent.                                                    | One ledger for the whole family.                                |
-
-## How it works
-
-```mermaid
-sequenceDiagram
-    participant M as Mama (passkey)
-    participant S as Carepot server
-    participant P as Pot contract
-    participant K as Kemi (passkey)
-    M->>S: Pay the clinic ₦48,000 (signed on her phone)
-    S->>P: Forward; OpenZeppelin Channels pays the fee
-    P-->>P: Over Mama's daily limit, so the bill is held
-    K->>S: Approve (signed on her phone)
-    S->>P: Forward
-    P->>P: Enough approvals: pay the clinic
-```
-
-**Who holds the money:** the family's pot contract. Each person signs their own actions. The server forwards those signed requests, pays their fees and indexes the ledger. It holds no key that can move a family's money or change its rules. [What the server can and can't do](docs/faq.md#can-families-trust-your-server).
-
-## Why Stellar
-
-| Stellar part                                     | Used for                                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Soroban                                          | The pot contract: limits, approvals, emergencies, votes                         |
-| W addresses (Protocol 30)                        | Each sibling's personal deposit address into one shared pot                     |
-| Passkey smart accounts and OpenZeppelin Channels | A parent signs with a fingerprint and holds no XLM                              |
-| Circle USDC and EURC                             | The pot's money                                                                 |
-| Reflector oracle                                 | Pounds, euros and Canadian dollars; naira uses the Central Bank of Nigeria rate |
-| SEP-1 and SEP-24                                 | Cash-out to a Nigerian bank through an anchor                                   |
-
-Family payments are small and frequent. Low fees and fast settlement make a ₦3,000 pharmacy payment practical.
-
-## What's real, what's mocked
-
-Real, on testnet: the contract, payments, approvals, votes, passkeys, sponsored fees and oracle rates. Mocked or limited:
-
-- **Test money only.** There is no third-party audit, only our own [internal audit](audit.md), whose seven findings are all fixed. Don't use it with real money.
-- **The naira cash-out anchor is our own mock.** The Stellar steps are real, but no bank is paid, and it skips SEP-10 sign-in.
-- **The demo family's keys are on the server,** so anyone can try the demo without signing in.
-- **W addresses** can't receive classic payments, which is what most exchanges send. Siblings can add money in the app instead.
-- **Trust trade-offs:** a majority of the voters can change the rules, and any two siblings can recover an account. [Details](docs/faq.md#what-are-the-trust-trade-offs).
-- **Not yet reviewed:** the Pidgin and Yoruba translations need a native speaker. The live EURC test hasn't run, because the Circle faucet hasn't sent testnet EURC yet.
-
-## Run it locally
-
-Needs Node 22.12+, pnpm 10, Rust with `wasm32v1-none`, and stellar-cli 30.
+You need Node 22.12 or newer and pnpm 10. No keys, no wallet, no settings.
 
 ```bash
 pnpm install
 ```
 
 ```bash
-pnpm check
+pnpm demo
 ```
 
-To run against testnet: copy `apps/api/.env.example` to `apps/api/.env`, then add a free [OpenZeppelin Channels testnet key](https://channels.openzeppelin.com/testnet/gen) and the pot wasm hash. Then:
+That opens the app from your checkout at http://localhost:5173, talking to our hosted server. To run the server on your machine as well, use `pnpm demo:local`. It makes its own testnet accounts, so the first start takes about a minute.
 
-```bash
-pnpm --filter @carepot/api seed:demo
+| Command | What it does |
+| --- | --- |
+| `pnpm verify` | The demo without a browser: it asks the server for a family, acts in it, and checks every result on Stellar's public RPC |
+| `pnpm check` | Lint, types, 338 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
+
+Every setting is optional and explained in [`apps/api/.env.example`](apps/api/.env.example). To host it yourself, see [docs/deploy.md](docs/deploy.md).
+
+## Try it in two minutes
+
+Every visitor gets a new family pot on testnet, so this goes the same way each time. A bar at the top leads you through it.
+
+1. Open [the demo](https://carepot.vercel.app/demo) and choose **Mama**. She sees naira.
+2. Pay **Oja Pharmacy** ₦7,000 (about $5). It is inside her limits, so it is paid at once.
+3. Ask for ₦35,000 for the **Estate power vendor**. She may spend $20 a day, so the pot holds the bill.
+4. Switch to **Tunde**, in London, and approve it. Then, under Rules, vote yes on Mama's new daily limit. His is the third yes, and the contract changes its own rule.
+5. As Mama, raise an emergency of ₦27,000 for the **Ring Road Clinic**. As **Bisi**, say yes.
+6. Open the ledger and follow any "see on Stellar" link.
+
+Rather just look? [This family](https://carepot.vercel.app/pot/CAC4HMF5EXMN3QM5P5ZOLFWER2Q6NKNSN35IQHHIEHAGY6N4UWIUKYCW) has done all of it, and nobody can act in it any more ([its contract](https://stellar.expert/explorer/testnet/contract/CAC4HMF5EXMN3QM5P5ZOLFWER2Q6NKNSN35IQHHIEHAGY6N4UWIUKYCW)).
+
+## The problem
+
+Three children in London, Houston and Toronto pay for their mother's care in Ibadan. The money goes through one sibling's bank account. Nobody sees the whole month: who paid what, and whether the clinic was really paid. The answers live in screenshots in a WhatsApp group, and trust wears thin. A guide for siblings who disagree about a parent's care recommends _"predefined decision-making limits"_ ([Samarth Care](https://care.samarth.community/?p=131462)). Carepot makes those limits real.
+
+## What it does
+
+- **One contract, an address for each sibling.** Every sibling has their own deposit address into the same pot (a W address, new in Protocol 30), so [a plain transfer](https://stellar.expert/explorer/testnet/tx/bcb297146ac22ad3b5db734ab2b589578111e0f2f2f4961d95efd19836046bcf) counts as theirs. A meter shows what each agreed to give and what they gave.
+- **The parent pays bank accounts, not wallets.** The pharmacy needs no app. Its bank account gets an address of its own at the anchor (an M address), so the family can trust that one account and nobody else the anchor pays. A shop can [print it as a code](https://carepot.vercel.app/shop) for the counter; a code stuck over it can't take the money.
+- **A fingerprint, not a wallet.** No seed phrase and no XLM, in English, Pidgin or Yoruba, with big text and amounts in naira.
+- **Limits, and phones that ring.** Each parent and carer has a daily and a monthly limit. Over it, the bill waits, the family's phones ring, and someone else has to say yes.
+- **Emergencies.** One yes is enough for what is left of the family's emergency reserve, or of the hospital's own limit. If nobody answers in the time the family chose, the money can still go out, but only from the reserve and only to a hospital they already trust.
+- **Rules nobody changes alone.** Everyone agrees to them before the pot exists. After that it takes a vote, and letting more money out never takes fewer people than paying a bill does.
+- **A lost phone isn't lost money.** Two siblings together can put a new phone on someone's account. The app asks the family to set this up before it happens.
+- **One ledger** for deposits, bills, votes, receipts and hours of care, each person in their own currency, with a spreadsheet to download.
+
+|  |  |  |
+| --- | --- | --- |
+| ![Mama's home: what she can spend today](docs/screenshots/mama-home.png) | ![A bill over her limit, sent to the family](docs/screenshots/mama-held.png) | ![Tunde sees bills waiting](docs/screenshots/sibling-bills.png) |
+| Mama sees what she can spend today. | Over her limit, the bill waits. | Tunde, in pounds, says yes. |
+| ![The rules everyone agrees to](docs/screenshots/setup-rules.png) | ![An emergency paid after nobody answered](docs/screenshots/emergency-released.png) | ![The ledger](docs/screenshots/ledger.png) |
+| Everyone agrees to the rules first. | Nobody answered, so it was sent. | One ledger for the whole family. |
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant M as Mama's phone
+    participant S as Carepot server
+    participant P as The family's pot (contract)
+    participant K as Kemi's phone
+    M->>S: Pay the power vendor ₦35,000, signed by her passkey
+    S->>P: Passes it on and pays the network fee
+    P-->>P: Over her daily limit: held
+    S-->>K: Rings
+    K->>S: Yes, signed by her passkey
+    S->>P: Passes it on
+    P->>P: Enough approvals: pays the vendor's bank account
 ```
 
-```bash
-pnpm --filter @carepot/api dev
+**The contract holds the money.** There is one per family, with no owner, no admin key and no way to swap its code. The server passes on what the family's phones have signed, pays the fees and keeps the ledger quick to read. It holds no key that can move a family's money. [What the server can and can't do](docs/faq.md#can-families-trust-your-server).
+
+| Stellar part | Used for |
+| --- | --- |
+| Soroban | The pot: limits, approvals, votes, emergencies ([source](contracts/pot/src), [v0.4.0](contracts/releases)) |
+| W addresses (Protocol 30) | Each sibling's own deposit address into one contract |
+| M addresses | Each bank account an anchor pays, as a payee of its own |
+| Passkey smart accounts, OpenZeppelin Channels | Signing with a fingerprint, and fees the family never sees |
+| Circle USDC and EURC | The pot's money |
+| Reflector | Exchange rates, refused when stale or when sources disagree |
+| SEP-1, SEP-6, SEP-24 | Bank transfers in, bank accounts and cash out |
+
+**What it costs.** Measured on testnet in December 2026, a payment by passkey costs about 0.07 XLM and a yes 0.03, under one US cent each. The server pays it. Nearly all of it is rent for keeping the bill on the ledger.
+
+## What's real and what isn't
+
+Real, on testnet: the contract, every payment, approval and vote, passkey signatures, sponsored fees, exchange rates, and notifications. Not real, or not finished:
+
+- **The money.** Test USDC only. We attacked it ourselves and wrote down [what we found](audit.md), but nobody outside has audited it. Don't use real money.
+- **The bank.** The anchor is our own test one. The USDC really moves on Stellar; the naira doesn't exist. A real anchor would have to offer lasting addresses for bank accounts.
+- **The demo family's keys** are on the server, so you can try it without signing in. Real pots have no keys there.
+- **W addresses** can't receive classic payments, which most exchanges send. Siblings can use a bank transfer or add money in the app.
+- **Not tested on real phones by strangers yet.** The passkeys in our automated runs come from Chrome's test authenticator. The Pidgin and Yoruba texts need a native speaker.
+- **Not built:** deposits from other chains (CCTP). Written but never run live: euro pots, because the EURC faucet hasn't paid out.
+
+The trade-offs we chose are in [the questions and answers](docs/faq.md#what-are-the-trust-trade-offs).
+
+## Where things are
+
+```
+contracts/pot/        the pot contract and its tests
+contracts/releases/   every released version, with its hash
+packages/core/        money, currencies, fair shares, reading events
+packages/pot-client/  the generated contract client
+apps/api/             the server: passes on signed calls, reads the ledger, rates, demo, test bank
+apps/web/             the app, and the end-to-end runs in e2e/
 ```
 
-```bash
-pnpm --filter @carepot/web dev
-```
-
-To deploy, see [docs/deploy.md](docs/deploy.md).
-
-```
-contracts/pot/        Soroban pot contract and tests
-packages/core/        money, currencies, fair share, event decoding
-packages/pot-client/  generated contract bindings
-apps/api/             forwarder, indexer, rates, setup drafts, recovery, anchor, demo
-apps/web/             web app, and live testnet tests in e2e/
-```
+The code behind a pot is built by GitHub from a tag and attested, and the app shows a badge when a pot runs exactly that code.
 
 ## Prior work
 
-[HatiHatid](https://github.com/jashuleyn/HatiHatid) pools siblings' money and pays the parent once a monthly target is met. The parent needs Freighter. [FamilyVault](https://github.com/quan2003/FamilyVault) is a fund with one main contributor and its rules on a server. Carepot lets the parent spend day to day with a passkey, credits several contributors separately, and keeps the rules in the contract.
+What Carepot adds is several people filling one pot, each credited for their own part, and what happens between them: who approves, who votes, and what an emergency may do when nobody answers.
+
+- [HatiHatid](https://github.com/jashuleyn/HatiHatid) pools siblings' money and pays it out once a month, when the target is met. In Carepot the parent spends day to day.
+- [FamilyVault](https://github.com/quan2003/FamilyVault) is a family fund with 2-of-3 approvals in a contract. Its server holds the members' keys; in Carepot each phone holds its own.
+- In this hackathon, [HouseRules](https://github.com/Anekenonso/HouseRules) is the closest: one payer sets a cap and a list of sellers for one spender. In Carepot several people pay in, and no single one of them sets the rules.
 
 ## Licence
 
-[MIT](LICENSE). Built by quabnation, using OpenZeppelin's Smart Account Kit and Channels, Reflector, the Stellar SDK and soroban-sdk.
+[MIT](LICENSE). Built by quabnation, with OpenZeppelin's Smart Account Kit and Channels, Reflector, the Stellar SDK and soroban-sdk.
