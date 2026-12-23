@@ -11,6 +11,7 @@ import { once, open, ownKeys, topUp } from "./accounts.js";
 import { AnchorBoard, settle } from "./anchor.js";
 import { createApp } from "./app.js";
 import { BankDesk } from "./bank.js";
+import { Bell } from "./bell.js";
 import { EURC, EURC_SAC, retry, server, TESTNET, transfer, USDC, USDC_SAC, whyOf } from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type DemoInfo, signDemoCall } from "./demo.js";
@@ -19,6 +20,7 @@ import { CAST, type Cast, Families, GIFTS, makeFamily, SHOPS, type Shop, TAXI, W
 import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, REFLECTOR_CEX_TESTNET, reflectorReader } from "./fx.js";
 import { registerPot, rpcChain, Watcher } from "./indexer.js";
+import { passkeysOf } from "./passkey.js";
 import { Payers } from "./payers.js";
 import { createPot, putCode, readBills, readProposals, shared } from "./pots.js";
 import { Receipts } from "./receipts.js";
@@ -85,11 +87,14 @@ export function readConfig(from: Record<string, string | undefined> = process.en
     /** How many demo families to keep ready, and the most to make in a day. */
     demoReady: Number(env.DEMO_READY ?? 3),
     demoPerDay: Number(env.DEMO_PER_DAY ?? 300),
+    /** Push services to accept besides the browsers' own. Only the end-to-end runs add one. */
+    pushServices: [] as string[],
   };
 }
 
 export type Config = ReturnType<typeof readConfig>;
 
+const REPO = "https://github.com/Investorquab/carepot";
 const MARKET_RECEIPT = fileURLToPath(new URL("../demo-receipts/market.jpg", import.meta.url));
 
 export async function start(cfg: Config) {
@@ -98,7 +103,13 @@ export async function start(cfg: Config) {
   const store = new Store(cfg.dbPath);
   const receipts = new Receipts(dataDir && join(dataDir, "receipts"));
   const chain = rpcChain(server, TESTNET.rpcUrl, TESTNET.passphrase);
-  const watcher = new Watcher(store, chain, cfg.pollMs);
+  const bell = new Bell(store.db, {
+    site: cfg.publicUrl ? new URL(cfg.publicUrl).origin : REPO,
+    bills: (pot) => retry(() => readBills(pot, null, 50), 3, 500),
+    perUsd: async () =>
+      Object.fromEntries(Object.entries(await rates.get()).map(([code, r]) => [code, r.perUsd])),
+  });
+  const watcher = new Watcher(store, chain, cfg.pollMs, Date.now, bell);
 
   // ------------------------------------------------ whose request is it
   const caller = (c: Context) => {
@@ -147,13 +158,13 @@ export async function start(cfg: Config) {
 
   // ------------------------------------------------ the test anchor and its bank
   const rates = new Rates(
-    reflectorReader(server, TESTNET.passphrase),
+    reflectorReader(),
     cfg.ngnPerUsd,
     5 * 60_000,
     Date.now,
     cfg.cbnRates ? cbnReader() : null,
     12 * 3600_000,
-    reflectorReader(server, TESTNET.passphrase, REFLECTOR_CEX_TESTNET),
+    reflectorReader(REFLECTOR_CEX_TESTNET),
     (m) => console.log(`[fx] ${m}`),
   );
   const ngnPer = async (asset: "USDC" | "EURC") => {
@@ -316,6 +327,12 @@ export async function start(cfg: Config) {
     ipOf,
     viaSite: async (c) => (await visitor(c)) !== null,
     now: Date.now,
+    phones: {
+      bell,
+      limiter: new Limiter(20, 5000, Date.now, 200),
+      passkeys: passkeysOf,
+      services: cfg.pushServices,
+    },
     example: cfg.example.split(":")[0] || null,
     ...(families
       ? {

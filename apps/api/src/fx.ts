@@ -1,4 +1,5 @@
-import { Account, Contract, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { xdr } from "@stellar/stellar-sdk";
+import { ask } from "./chain.js";
 
 /**
  * Display rates: how many units of a currency one US dollar buys.
@@ -66,7 +67,6 @@ export const REFLECTOR_FX_TESTNET = "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJB
 /** Reflector's exchange-price oracle on testnet: has EURC and USDC in US dollars. */
 export const REFLECTOR_CEX_TESTNET = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const ORACLE_CURRENCIES = ["GBP", "EUR", "CAD"] as const;
-const SIM_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const DECIMALS = 14;
 /** Oldest price the guard accepts: three oracle rounds of five minutes. */
 export const MAX_AGE_S = 15 * 60;
@@ -83,24 +83,15 @@ export interface Quote {
 /** An oracle's recent prices for a symbol, newest first (null if it has none). */
 export type PriceReader = (code: string) => Promise<Quote[] | null>;
 
-export function reflectorReader(
-  server: rpc.Server,
-  passphrase: string,
-  oracle = REFLECTOR_FX_TESTNET,
-): PriceReader {
-  const contract = new Contract(oracle);
+export function reflectorReader(oracle = REFLECTOR_FX_TESTNET): PriceReader {
   return async (code) => {
     const asset = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol(code)]);
-    const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
-      fee: "100",
-      networkPassphrase: passphrase,
-    })
-      .addOperation(contract.call("prices", asset, xdr.ScVal.scvU32(HISTORY)))
-      .setTimeout(30)
-      .build();
-    const sim = await server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim) || !sim.result) return null;
-    const v = scValToNative(sim.result.retval) as { price: bigint; timestamp: bigint }[] | null;
+    const v = await ask<{ price: bigint; timestamp: bigint }[]>(
+      oracle,
+      "prices",
+      asset,
+      xdr.ScVal.scvU32(HISTORY),
+    );
     return v?.length ? v.map((q) => ({ price: BigInt(q.price), timestamp: Number(q.timestamp) })) : null;
   };
 }

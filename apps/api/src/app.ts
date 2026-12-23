@@ -1,10 +1,11 @@
-import { fairShare, isContractId, wAddress } from "@carepot/core";
+import { fairShare, isContractId, ringRequest, wAddress } from "@carepot/core";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { type AnchorBoard, type AnchorDeps, anchorRoutes } from "./anchor.js";
 import { type BankDeps, bankRoutes } from "./bank.js";
+import { type Bell, LANGS } from "./bell.js";
 import { USDC_SAC as USDC_SAC_ID, whyOf } from "./chain.js";
 import type { Store } from "./db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
@@ -13,6 +14,7 @@ import type { Families } from "./families.js";
 import { checkRelay, type Limiter } from "./forwarder.js";
 import type { Rates } from "./fx.js";
 import { type ChainReader, registerPot } from "./indexer.js";
+import { signedBy } from "./passkey.js";
 import { MAX_RECEIPT_BYTES, type Receipts } from "./receipts.js";
 import {
   assemble,
@@ -23,6 +25,7 @@ import {
   type RecoveryBoard,
   readyRule,
 } from "./recovery.js";
+import { readSubscription } from "./webpush.js";
 
 export interface SubmitResult {
   hash?: string;
@@ -119,6 +122,15 @@ export interface Deps {
   anchor?: AnchorDeps & { board: AnchorBoard; limiter: Limiter };
   /** The bank side of that anchor: standing addresses for bank accounts, and money in by bank. */
   bank?: BankDeps;
+  /** Rings the family's phones (see bell.ts). */
+  phones?: {
+    bell: Pick<Bell, "keys" | "on" | "knows" | "turnOn" | "turnOff">;
+    limiter: Limiter;
+    /** The passkeys on a member's account (see passkey.ts). */
+    passkeys(account: string): Promise<Buffer[]>;
+    /** Push services to accept besides the browsers' own (for tests). */
+    services?: string[];
+  };
   /** A finished family pot to show as an example. Nobody acts in it. */
   example?: string | null;
   /** The demo: a family pot of their own for every visitor. */
@@ -322,6 +334,8 @@ export function createApp(d: Deps): Hono {
         shares,
         // Bank accounts at the test anchor among the people this pot pays.
         banks: d.bank?.desk.labels([...(pot.payees ?? []).map((p) => p.addr), ...d.store.paidTo(id)]),
+        // Whose phone rings, so whoever raises an emergency knows whom to call instead.
+        rings: d.phones?.bell.on(id) ?? [],
         period: {
           index,
           start: periodStart,
@@ -332,6 +346,43 @@ export function createApp(d: Deps): Hono {
         },
       }),
     );
+  });
+
+  // ------------------------------------------------------- phones that ring
+
+  app.get("/phones/key", (c) =>
+    d.phones
+      ? c.json({ key: d.phones.bell.keys.public })
+      : c.json({ error: "this server rings no phones" }, 404),
+  );
+
+  // A member's passkey signs which phone rings for them. What a ring says is public anyway, but if naming a
+  // member were enough, a stranger's phones could crowd out theirs, and the family would believe that an
+  // emergency had reached them. In a demo family it takes the visitor's own key, as every action there does.
+  app.post("/pots/:id/phones", async (c) => {
+    const pot = d.store.pot(c.req.param("id"));
+    if (!d.phones || !pot) return c.json({ error: "unknown pot" }, 404);
+    const { bell, limiter, passkeys, services } = d.phones;
+    if (!limiter.take(await d.ipOf(c))) return c.json({ error: "too many requests" }, 429);
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const who = pot.members.find((m) => m.addr === b?.member);
+    if (!who) return c.json({ error: "only the family's phones can ring" }, 400);
+    const demo = d.store.isDemo(pot.id);
+    if (demo && !d.demo?.families.holds(pot.id, b?.token))
+      return c.json({ error: "start a demo family first" }, 403);
+    if (b?.off === true && typeof b.endpoint === "string") {
+      bell.turnOff(pot.id, who.addr, b.endpoint);
+      return c.json({ on: false });
+    }
+    const phone = readSubscription(b?.phone, services);
+    if (!phone) return c.json({ error: "this browser's push service isn't one we know" }, 400);
+    if (!demo && !bell.knows(pot.id, who.addr, phone)) {
+      const keys = await passkeys(who.addr);
+      if (!signedBy(keys, ringRequest(pot.id, who.addr, phone.endpoint), b?.proof))
+        return c.json({ error: "confirm with your passkey that this phone is yours" }, 403);
+    }
+    await bell.turnOn(pot, who, phone, { lang: LANGS.find((l) => l === b?.lang), demo });
+    return c.json({ on: true }, 201);
   });
 
   app.get("/pots/:id/year/:year", (c) => {

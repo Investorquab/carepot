@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { ringRequest } from "@carepot/core";
 import { describe, expect, it } from "vitest";
 import { createApp, type Deps } from "../src/app.js";
 import { BankDesk } from "../src/bank.js";
+import { Bell } from "../src/bell.js";
 import { Store } from "../src/db.js";
 import { activityFromEvent } from "../src/decode.js";
 import { Limiter } from "../src/forwarder.js";
@@ -9,7 +11,10 @@ import { Rates } from "../src/fx.js";
 import type { ChainReader } from "../src/indexer.js";
 import { Receipts } from "../src/receipts.js";
 import { RecoveryBoard } from "../src/recovery.js";
+import type { Subscription } from "../src/webpush.js";
 import { member, potEvents, potInfo, relay } from "./helpers.js";
+import { pushService } from "./push-service.js";
+import { softPasskey } from "./soft-passkey.js";
 
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 
@@ -274,5 +279,113 @@ describe("year in review", () => {
     const y = await (await app.request(`/pots/${potInfo.id}/year/2025`)).json();
     expect(y).toMatchObject({ in: "0", out: "0", counts: { payments: 0 } });
     expect((await app.request(`/pots/${potInfo.id}/year/abc`)).status).toBe(400);
+  });
+});
+
+describe("phones that ring", () => {
+  const FAMILY = { pot: relay.pot, token: "the-visitors-own-key" };
+  const tundes = softPasskey();
+  /** Tunde's passkey says that this phone rings for him. */
+  const signed = (phone: Subscription, by = tundes) =>
+    by.sign(ringRequest(potInfo.id, member("Tunde"), phone.endpoint));
+  async function ringing() {
+    const service = await pushService();
+    const store = new Store();
+    store.addPot(potInfo, 6264111);
+    store.addPot({ ...potInfo, id: FAMILY.pot }, 1, true);
+    const bell = new Bell(store.db, {
+      site: "https://carepot.example",
+      bills: async () => [],
+      perUsd: async () => ({}),
+    });
+    const { app } = setup({
+      store,
+      phones: {
+        bell,
+        limiter: new Limiter(20, 1000),
+        passkeys: async (account) => (account === member("Tunde") ? [tundes.key] : []),
+        services: [service.origin],
+      },
+      demo: {
+        info: { members: [], payees: [] },
+        families: {
+          ready: () => 0,
+          take: () => null,
+          full: () => false,
+          taken: () => 0,
+          holds: (pot, token) => pot === FAMILY.pot && token === FAMILY.token,
+        },
+        act: async () => ({}),
+        limiter: new Limiter(1, 1),
+        startLimiter: new Limiter(1, 1),
+      },
+    });
+    const turn = (pot: string, body: Record<string, unknown>) =>
+      app.request(post(`/pots/${pot}/phones`, { member: member("Tunde"), ...body }));
+    const rings = async (pot = potInfo.id) => (await (await app.request(`/pots/${pot}`)).json()).rings;
+    return { app, bell, service, turn, rings };
+  }
+
+  it("turns a member's phone on, shows that it's on, and turns it off again", async () => {
+    const { app, bell, service, turn, rings } = await ringing();
+    expect(await (await app.request("/phones/key")).json()).toEqual({ key: bell.keys.public });
+    expect(await rings()).toEqual([]);
+    const phone = service.phone("tunde");
+    expect((await turn(potInfo.id, { phone, lang: "yo", proof: signed(phone) })).status).toBe(201);
+    expect(service.got.map((g) => g.message.title)).toEqual(["Fóònù yìí yóò máa dún fún Tunde"]);
+    expect(await rings()).toEqual([member("Tunde")]);
+    expect(await (await turn(potInfo.id, { off: true, endpoint: phone.endpoint })).json()).toEqual({
+      on: false,
+    });
+    expect(await rings()).toEqual([]);
+    service.close();
+  });
+
+  it("takes only the family's own phones, at push services browsers use", async () => {
+    const { service, turn, rings } = await ringing();
+    const phone = service.phone("x");
+    expect((await turn("CUNKNOWN", { phone })).status).toBe(404);
+    expect((await turn(potInfo.id, { phone, member: "GSTRANGER" })).status).toBe(400);
+    const elsewhere = { ...phone, endpoint: "http://169.254.169.254/latest" };
+    for (const bad of [undefined, {}, elsewhere])
+      expect((await turn(potInfo.id, { phone: bad })).status).toBe(400);
+    expect(await rings()).toEqual([]);
+    service.close();
+  });
+
+  it("rings only a phone that the member's own passkey signed for", async () => {
+    const { service, turn, rings } = await ringing();
+    const [mine, theirs] = [service.phone("mine"), service.phone("a stranger's")];
+    const said = async (body: Record<string, unknown>) => (await turn(potInfo.id, body)).status;
+    expect(await said({ phone: theirs })).toBe(403);
+    expect(await said({ phone: theirs, proof: signed(theirs, softPasskey()) })).toBe(403);
+    // A signature for his phone is no use for another one, nor for another member.
+    expect(await said({ phone: theirs, proof: signed(mine) })).toBe(403);
+    expect(await said({ phone: mine, member: member("Mama"), proof: signed(mine) })).toBe(403);
+    expect(await rings()).toEqual([]);
+
+    expect(await said({ phone: mine, proof: signed(mine) })).toBe(201);
+    // From then on the app can say "still here" without asking for the passkey again.
+    expect(await said({ phone: mine })).toBe(201);
+    expect(await said({ phone: { ...mine, keys: theirs.keys } })).toBe(403);
+    expect(await rings()).toEqual([member("Tunde")]);
+    expect(service.got.map((g) => g.to)).toEqual(["mine"]);
+    service.close();
+  });
+
+  it("wants the visitor's key for a demo family", async () => {
+    const { service, turn, rings } = await ringing();
+    const phone = service.phone("x");
+    expect((await turn(FAMILY.pot, { phone })).status).toBe(403);
+    expect((await turn(FAMILY.pot, { phone, token: "a guess" })).status).toBe(403);
+    expect((await turn(FAMILY.pot, { phone, token: FAMILY.token })).status).toBe(201);
+    expect(await rings(FAMILY.pot)).toEqual([member("Tunde")]);
+    service.close();
+  });
+
+  it("answers plainly on a server that rings no phones", async () => {
+    const { app } = setup();
+    expect((await app.request("/phones/key")).status).toBe(404);
+    expect((await app.request(post(`/pots/${potInfo.id}/phones`, {}))).status).toBe(404);
   });
 });

@@ -1,5 +1,6 @@
 import { toUnits } from "@carepot/core";
 import {
+  Account,
   Asset,
   BASE_FEE,
   Horizon,
@@ -8,7 +9,9 @@ import {
   nativeToScVal,
   Operation,
   rpc,
+  scValToNative,
   TransactionBuilder,
+  type xdr,
 } from "@stellar/stellar-sdk";
 
 export const TESTNET = {
@@ -78,6 +81,22 @@ export const transfer = (token: string, from: string, to: string, amount: string
       nativeToScVal(toUnits(amount), { type: "i128" }),
     ],
   });
+
+/** Nobody has the key of this account: questions need a sender, but not a real one. */
+const NOBODY = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+/** Asks a contract something without sending a transaction. Null when it gives no answer. */
+export async function ask<T>(contract: string, fn: string, ...args: xdr.ScVal[]): Promise<T | null> {
+  const tx = new TransactionBuilder(new Account(NOBODY, "0"), {
+    fee: BASE_FEE,
+    networkPassphrase: TESTNET.passphrase,
+  })
+    .addOperation(Operation.invokeContractFunction({ contract, function: fn, args }))
+    .setTimeout(30)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  return rpc.Api.isSimulationError(sim) || !sim.result ? null : (scValToNative(sim.result.retval) as T);
+}
 
 /** Submits classic operations from `kp` through Horizon and waits. Returns the tx hash. */
 export async function classic(kp: Keypair, ops: ReturnType<typeof Operation.payment>[]): Promise<string> {
