@@ -48,6 +48,7 @@ describe("the pretend naira anchor (SEP-24)", () => {
   it("is found through stellar.toml and lists what it takes", async () => {
     const { app } = setup();
     const toml = await (await app.request("http://anchor.test/.well-known/stellar.toml")).text();
+    expect(toml).toContain('TRANSFER_SERVER="http://anchor.test/sep6"');
     expect(toml).toContain('TRANSFER_SERVER_SEP0024="http://anchor.test/sep24"');
     expect(toml).toContain(ANCHOR);
     const info = (await (await app.request("/sep24/info")).json()) as { withdraw: Record<string, unknown> };

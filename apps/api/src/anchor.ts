@@ -252,6 +252,7 @@ export function anchorRoutes(
     return c.body(
       [
         'NETWORK_PASSPHRASE="Test SDF Network ; September 2015"',
+        `TRANSFER_SERVER="${originOf(c)}/sep6"`,
         `TRANSFER_SERVER_SEP0024="${originOf(c)}/sep24"`,
         `ACCOUNTS=["${d.account}"]`,
         "",
