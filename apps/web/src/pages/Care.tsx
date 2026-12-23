@@ -72,7 +72,7 @@ export function Care({ id }: { id: string }) {
         {canLog && (
           <form className="card stack" onSubmit={submit} aria-labelledby="log-h">
             <h2 id="log-h">Log what you did</h2>
-            <fieldset className="chips" style={{ border: 0, padding: 0, margin: 0 }}>
+            <fieldset className="chips">
               <legend className="visually-hidden">Kind of care</legend>
               {CARE_KINDS.map((c) => (
                 <button

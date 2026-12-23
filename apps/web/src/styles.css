@@ -71,8 +71,38 @@ h3 {
   font-size: 19px;
   font-weight: 700;
 }
-p {
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+blockquote,
+fieldset {
   margin: 0;
+}
+ul,
+ol,
+legend,
+fieldset {
+  padding: 0;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+details {
+  border-bottom: 1px solid var(--line);
+  padding: var(--s3) 0;
+  max-width: 76ch;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 17px;
+}
+details p {
+  margin-top: var(--s2);
 }
 a {
   color: inherit;
@@ -93,6 +123,7 @@ h1.num,
 h1 .num,
 .big.num,
 .available.num,
+.stat .num,
 .amount-input input {
   font-variant-numeric: normal;
 }
@@ -215,6 +246,9 @@ h1 .num,
 .stack-lg > * + * {
   margin-top: var(--s6);
 }
+.stack-sm > * + * {
+  margin-top: var(--s2);
+}
 .row {
   display: flex;
   align-items: center;
@@ -329,12 +363,6 @@ h1 .num,
   padding-left: var(--s2);
   font-variant-numeric: tabular-nums;
 }
-fieldset.chips {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -391,8 +419,6 @@ fieldset.chips {
 }
 .legend {
   list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .legend li {
   display: grid;
@@ -402,7 +428,7 @@ fieldset.chips {
   padding: var(--s2) 0;
   border-bottom: 1px solid var(--line);
 }
-.legend li:last-child {
+.legend li:where(:last-child) {
   border-bottom: 0;
 }
 .swatch {
@@ -411,10 +437,10 @@ fieldset.chips {
   border-radius: 4px;
   transform: translateY(2px);
 }
-.legend .who b {
+.who b {
   font-family: var(--font-head);
 }
-.legend .who span {
+.who span {
   display: block;
   font-size: 14px;
   color: var(--muted);
@@ -423,7 +449,7 @@ fieldset.chips {
   text-align: right;
   font-weight: 700;
 }
-.legend .amt span {
+.amt span {
   display: block;
   font-size: 14px;
   font-weight: 400;
@@ -477,6 +503,10 @@ fieldset.chips {
   border-color: var(--held);
   background: var(--held-soft);
 }
+.lead {
+  font-size: 18px;
+  max-width: 68ch;
+}
 .bill .lead {
   font-size: 19px;
   font-weight: 700;
@@ -488,8 +518,6 @@ fieldset.chips {
 }
 .trusted {
   list-style: none;
-  padding: 0;
-  margin: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
@@ -527,8 +555,6 @@ fieldset.chips {
 /* ---------- Feed ---------- */
 .feed {
   list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .feed li {
   display: grid;
@@ -538,7 +564,7 @@ fieldset.chips {
   padding: var(--s3) 0;
   border-bottom: 1px solid var(--line);
 }
-.feed li:last-child {
+.feed li:where(:last-child) {
   border-bottom: 0;
 }
 .feed .dot {
@@ -552,7 +578,7 @@ fieldset.chips {
   color: #fff;
   font-size: 15px;
 }
-.feed .what b {
+.what b {
   font-family: var(--font-head);
 }
 .feed .when {
@@ -609,6 +635,13 @@ fieldset.chips {
   font-size: 15px;
   color: var(--muted);
 }
+.payee[aria-pressed="true"] {
+  background: var(--indigo);
+  color: var(--base);
+}
+.payee:where([aria-pressed="true"]) span {
+  color: inherit;
+}
 
 /* ---------- Ledger ---------- */
 .table {
@@ -635,8 +668,6 @@ fieldset.chips {
 }
 .bars {
   list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .bars li {
   display: grid;
@@ -675,20 +706,23 @@ fieldset.chips {
 }
 
 /* ---------- Status sheet ---------- */
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(28, 37, 69, 0.45);
-  display: grid;
-  align-items: end;
-  justify-items: center;
-  z-index: 50;
-}
 .sheet {
   width: min(560px, 100%);
+  max-width: none;
+  max-height: 92dvh;
+  margin: auto auto 0;
+  border: 0;
   background: var(--surface);
+  color: inherit;
   border-radius: var(--r-card) var(--r-card) 0 0;
   padding: var(--s6) var(--s5) var(--s6);
+  overscroll-behavior: contain;
+}
+/* Both lines keep a swipe over the dark part from scrolling the page behind. */
+.sheet::backdrop {
+  background: rgba(28, 37, 69, 0.45);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 .spinner {
   width: 28px;
@@ -772,7 +806,6 @@ fieldset.chips {
   font-size: 15px;
 }
 .demo-banner p {
-  margin: 0;
   flex: 1 1 220px;
 }
 .demo-as {
@@ -792,17 +825,77 @@ fieldset.chips {
 .demo-leave {
   font: inherit;
   min-height: 40px;
-  padding: 0 var(--s3);
+  padding: 0 var(--s2);
   border: 0;
   background: transparent;
   color: var(--indigo);
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* The guided path, under the banner: the next step, and the rest behind a click. */
+.guide {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.guide-step {
+  max-width: 68ch;
+}
+.guide .btn {
+  min-height: 44px;
+}
+.guide-more {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s4);
+  font-size: 15px;
+}
+.guide-more details {
+  border: 0;
+  padding: 0;
+}
+.guide-more details[open] {
+  flex-basis: 100%;
+}
+.guide summary {
+  cursor: pointer;
+  padding: var(--s1) 0;
+  text-decoration: underline;
+}
+.guide ol {
+  margin-top: var(--s2);
+  list-style: none;
+  display: grid;
+  gap: var(--s2);
+}
+.guide li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+}
+.guide li.done {
+  color: var(--muted);
+}
+.guide-mark {
+  font-family: var(--font-head);
+  font-weight: 700;
+}
+.guide li.done .guide-mark {
+  color: var(--ok);
+}
+@media (max-width: 560px) {
+  .guide {
+    grid-template-columns: 1fr;
+  }
+}
 .demo-people {
   list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--s4);
@@ -845,10 +938,6 @@ fieldset.chips {
 .landing h2 {
   font-size: 30px;
 }
-.lead {
-  font-size: 18px;
-  max-width: 68ch;
-}
 .hero {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
@@ -877,8 +966,7 @@ fieldset.chips {
 }
 .hero-legend {
   list-style: none;
-  margin: var(--s3) 0 0;
-  padding: 0;
+  margin-top: var(--s3);
   font-size: 14px;
   display: grid;
   gap: var(--s1);
@@ -905,8 +993,6 @@ fieldset.chips {
 }
 .proof-items {
   list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: var(--s4);
@@ -931,7 +1017,6 @@ fieldset.chips {
   gap: var(--s4);
 }
 .quote {
-  margin: 0;
   padding: var(--s5);
   border-left: 6px solid var(--clay);
   background: var(--surface);
@@ -940,7 +1025,6 @@ fieldset.chips {
   gap: var(--s3);
 }
 .quote blockquote {
-  margin: 0;
   font-family: var(--font-head);
   font-size: 21px;
   font-weight: 600;
@@ -952,8 +1036,6 @@ fieldset.chips {
 }
 .steps {
   list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: var(--s5);
@@ -984,7 +1066,6 @@ fieldset.chips {
   font-weight: 700;
 }
 .ticks {
-  margin: 0;
   padding-left: 1.2em;
   display: grid;
   gap: var(--s2);
@@ -1005,7 +1086,6 @@ fieldset.chips {
   color: #ffd791;
 }
 .path {
-  margin: 0;
   padding-left: 1.4em;
   display: grid;
   gap: var(--s2);
@@ -1015,38 +1095,23 @@ fieldset.chips {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: var(--s2) var(--s4);
-  margin: var(--s3) 0 0;
+  margin-top: var(--s3);
   font-size: 14px;
 }
 .ids dt {
   font-weight: 700;
 }
 .ids dd {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 .mono {
   font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 .built {
-  margin: 0;
   padding-left: 1.2em;
   display: grid;
   gap: var(--s3);
   max-width: 76ch;
-}
-details {
-  border-bottom: 1px solid var(--line);
-  padding: var(--s3) 0;
-  max-width: 76ch;
-}
-summary {
-  cursor: pointer;
-  font-weight: 700;
-  font-size: 17px;
-}
-details p {
-  margin-top: var(--s2);
 }
 .final {
   display: grid;
@@ -1105,9 +1170,6 @@ details p {
   padding: 0 var(--s4);
 }
 
-.receipt {
-  margin: 0;
-}
 .receipt img {
   display: block;
   max-width: 100%;
@@ -1153,8 +1215,6 @@ details p {
 }
 .counts {
   list-style: none;
-  padding: 0;
-  margin: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s3) var(--s4);
@@ -1166,8 +1226,6 @@ details p {
 }
 .months {
   list-style: none;
-  padding: 0;
-  margin: 0;
   display: grid;
   grid-template-columns: repeat(12, 1fr);
   gap: 4px;
@@ -1242,4 +1300,39 @@ html.big-text form.parent {
 }
 .code-badge.verified b {
   color: var(--ok);
+}
+
+/* One payee in the rules editor. */
+.payee-rule {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+
+/* Two fields side by side; one above the other on a phone. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3);
+  align-items: end;
+}
+@media (max-width: 420px) {
+  .pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Bank details to copy into a bank's own app. */
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-control);
+  background: var(--base);
+}
+.details dt {
+  color: var(--muted);
+}
+.details dd {
+  font-weight: 700;
 }

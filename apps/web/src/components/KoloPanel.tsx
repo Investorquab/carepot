@@ -20,7 +20,7 @@ export function KoloPanel({
 }) {
   const sibs = siblings(pot);
   const target = pot.members.filter((m) => m.role !== 0).reduce((a, m) => a + BigInt(m.periodLimit), 0n);
-  const bands = sibs.map((m, i) => ({
+  const bands = sibs.map((m) => ({
     key: m.addr,
     value: BigInt(pot.period.given[m.addr] ?? "0"),
     color: memberColor(pot.members, m.addr),
@@ -44,7 +44,7 @@ export function KoloPanel({
             <b>{show(target, currency, rates)}</b> <span className="muted">the month needs</span>
           </p>
           <ul className="legend">
-            {sibs.map((m, i) => {
+            {sibs.map((m) => {
               const s = shares.get(m.addr);
               const diff = BigInt(s?.diff ?? "0");
               const tenth = BigInt(s?.fair ?? "0") / 10n || 1n;

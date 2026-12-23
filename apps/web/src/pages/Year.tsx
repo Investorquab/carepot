@@ -90,7 +90,7 @@ function YearBody({
           {since && new Date(y.firstActivity ?? 0).getUTCFullYear() === y.year && (
             <p className="muted">
               This pot started on {since}
-              {activeMonths <= 1 ? ", so this year is one month long so far." : "."}
+              {activeMonths <= 1 ? ", so this is its first month." : "."}
             </p>
           )}
         </div>
