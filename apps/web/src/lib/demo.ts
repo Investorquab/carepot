@@ -79,6 +79,19 @@ export function savedDemo(): { family: Family | null; as: string | null } {
   return { family: familyOf(read<Family>(localStorage, FAMILY)), as: null };
 }
 
+/**
+ * A ring opens the page of a demo family as the person it was for
+ * (/pot/C…/bill/7?as=G…), because one browser can be several people there.
+ */
+export function whoWasRung(): string | null {
+  const q = new URLSearchParams(location.search);
+  const as = q.get("as");
+  if (as === null) return null;
+  q.delete("as");
+  history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+  return as;
+}
+
 export function saveDemo(family: Family | null, as: string | null) {
   if (!family) {
     sessionStorage.removeItem(ACTING);

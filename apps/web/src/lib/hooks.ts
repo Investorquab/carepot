@@ -61,6 +61,17 @@ export const siblings = (pot: PotView) => pot.members.filter((m) => m.role === R
 /** Who can approve what `asker` asks for: every brother, sister and carer, but not the asker or whoever it pays. */
 export const deciders = (pot: PotView, asker: string | undefined, payee?: string) =>
   pot.members.filter((m) => m.role !== ROLE.Parent && m.addr !== asker && m.addr !== payee);
+/** Of the people who can answer: whose phone rings by itself, and who has to be told. */
+export function reach(pot: PotView, asker: string, payee: string) {
+  const people = deciders(pot, asker, payee);
+  const rings = (m: MemberView) => !!pot.rings?.includes(m.addr);
+  const names = (list: MemberView[]) =>
+    orList(
+      list.map((m) => m.name),
+      "and",
+    );
+  return { rung: names(people.filter(rings)), silent: names(people.filter((m) => !rings(m))) };
+}
 /** "Tunde, Bisi or Kemi". */
 export function orList(names: string[], or = "or"): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} ${or} ${names.at(-1)}`;

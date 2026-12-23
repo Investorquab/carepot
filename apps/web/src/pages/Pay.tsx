@@ -10,7 +10,7 @@ import { Problem, Shell, Waiting } from "../components/Shell";
 import { BILL, type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { plainError } from "../lib/errors";
-import { CATEGORIES, deciders, orList, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
+import { CATEGORIES, deciders, orList, reach, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
 import { type Key, useI18n } from "../lib/i18n";
 import {
   displayAmount,
@@ -137,13 +137,15 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           hash: res.hash,
         };
       const n = p.config.approvalsNeeded;
+      const { rung } = reach(p, me.addr, target);
+      const detail = t(n === 1 ? "sent_family_detail" : "sent_family_detail_n", {
+        why: why(o.reason),
+        names: orList(askable, t("or")),
+        n: String(n),
+      });
       return {
         title: t("sent_family"),
-        detail: t(n === 1 ? "sent_family_detail" : "sent_family_detail_n", {
-          why: why(o.reason),
-          names: orList(askable, t("or")),
-          n: String(n),
-        }),
+        detail: rung ? `${detail} ${t("ringing_now", { names: rung })}` : detail,
         hash: res.hash,
         tone: "held",
         link: {

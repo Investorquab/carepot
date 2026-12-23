@@ -543,6 +543,27 @@ h1 .num,
   color: var(--indigo);
   border-left: 4px solid var(--ochre);
 }
+/* The offer to ring this phone: words, then buttons beside them where there's room. */
+.ring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3) var(--s5);
+}
+.ring > .stack-sm {
+  flex: 1 1 320px;
+}
+/* A button that reads as part of a sentence. */
+.linklike {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .bill-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

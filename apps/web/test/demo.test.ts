@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { familyFromLink, familyLink, unitsToDecimal } from "../src/lib/demo";
+import { familyFromLink, familyLink, unitsToDecimal, whoWasRung } from "../src/lib/demo";
 
 const family = { pot: `C${"A".repeat(55)}`, token: "k3y-of_this-family" };
 afterEach(() => vi.unstubAllGlobals());
@@ -22,6 +22,19 @@ describe("a demo family on a second phone", () => {
       `#X${family.pot}.${family.token}`,
     ])
       expect(familyFromLink(h), h).toBeNull();
+  });
+});
+
+describe("a page opened from a notification", () => {
+  it("says once who it was for, and takes that out of the address", () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("history", { replaceState });
+    vi.stubGlobal("location", { pathname: "/pot/C1/bill/7", search: "?x=1&as=GTUNDE", hash: "" });
+    expect(whoWasRung()).toBe("GTUNDE");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/pot/C1/bill/7?x=1");
+    vi.stubGlobal("location", { pathname: "/pot/C1", search: "", hash: "" });
+    expect(whoWasRung()).toBeNull();
+    expect(replaceState).toHaveBeenCalledTimes(1);
   });
 });
 

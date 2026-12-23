@@ -7,6 +7,7 @@ import { Contribute } from "./pages/Contribute";
 import { Demo } from "./pages/Demo";
 import { Draft } from "./pages/Draft";
 import { Emergency } from "./pages/Emergency";
+import { Home } from "./pages/Home";
 import { Landing } from "./pages/Landing";
 import { Ledger } from "./pages/Ledger";
 import { Me } from "./pages/Me";
@@ -21,6 +22,7 @@ export function App() {
   return (
     <Switch>
       <Route path="/" component={Landing} />
+      <Route path="/app" component={Home} />
       <Route path="/me" component={Me} />
       <Route path="/demo" component={Demo} />
       <Route path="/start" component={Start} />

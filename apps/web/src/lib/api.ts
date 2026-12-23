@@ -60,6 +60,8 @@ export interface PotView {
   payees?: { addr: string; name: string; limit?: string }[];
   /** Which of the addresses this pot pays are bank accounts at the test bank, as "GTBank ••4821". */
   banks?: Record<string, string>;
+  /** Who has a phone that rings when the family needs them (see ring.ts). */
+  rings?: string[];
   startedAt: number;
   totals: {
     in: string;

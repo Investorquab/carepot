@@ -1,5 +1,14 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { type DemoInfo, type Family, fetchDemo, payeeBook, saveDemo, savedDemo, startFamily } from "./demo";
+import {
+  type DemoInfo,
+  type Family,
+  fetchDemo,
+  payeeBook,
+  saveDemo,
+  savedDemo,
+  startFamily,
+  whoWasRung,
+} from "./demo";
 import { createAccount, restore, setDemoActor, signIn, signOut } from "./wallet";
 
 /** The demo as one visitor sees it: `pot` is their own family's, once they have one. */
@@ -52,8 +61,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setInfo(d);
       for (const p of d?.payees ?? []) payeeBook.set(p.addr, p.name);
       const saved = savedDemo();
-      const known = saved.as && d?.members.some((m) => m.addr === saved.as) ? saved.as : null;
-      play(d ? saved.family : null, known);
+      const as = whoWasRung() ?? saved.as;
+      play(d ? saved.family : null, d?.members.some((m) => m.addr === as) ? as : null);
     } catch {
       setOffline(true);
     } finally {

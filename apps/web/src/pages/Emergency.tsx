@@ -8,7 +8,7 @@ import { PayeeTiles } from "../components/PayeeTiles";
 import { Problem, Shell, Waiting } from "../components/Shell";
 import { type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
-import { deciders, orList, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
+import { deciders, orList, reach, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
 import { displayAmount, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
 import { payeeChoices, payeeOf } from "../lib/payees";
 import { waitText } from "../lib/rules";
@@ -103,6 +103,10 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
       : n === 1
         ? `One yes from ${orList(others)} pays it at once.`
         : `It needs ${n} approvals from ${orList(others)}, because it's more than one yes may send this month.`;
+  const { rung, silent } = reach(p, me.addr, target);
+  const told = !rung
+    ? "Nobody's phone rings for this pot yet, so call them now."
+    : `Ringing now: ${rung}.${silent ? ` No phone rings for ${silent}, so call them.` : ""}`;
   const unanswered = selfPays
     ? `If nobody answers within ${waitText(wait)}, anyone in the family can send it from the reserve. Until then, anyone can still say no.`
     : wait > 0 && !payee.trusted
@@ -125,7 +129,7 @@ function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | un
       );
       return {
         title: "It's on the family's screens",
-        detail: `${answer} ${unanswered} Carepot can't ring their phones, so tell them now.`.trim(),
+        detail: `${answer} ${unanswered} ${told}`.trim(),
         hash: res.hash,
         tone: "held",
         link: {

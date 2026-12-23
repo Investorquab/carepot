@@ -2,6 +2,7 @@ import { type Change, Client, type PayOutcome } from "@carepot/pot-client";
 import type { contract } from "@stellar/stellar-sdk";
 import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
 import { Refused } from "./api";
+import { fromBase64url, toBase64url } from "./bytes";
 import { config } from "./config";
 import { type DemoBody, demoAct, type Family } from "./demo";
 
@@ -96,6 +97,27 @@ export async function send<T>(
   const r = await getKit().signAndSubmit(tx);
   if (!r.success) throw r.error ?? new Error("not submitted");
   return { hash: r.hash, result: tx.result };
+}
+
+/** Has this person's passkey sign a message for the Carepot server. It moves nothing on Stellar. */
+export async function signMessage(message: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(message));
+  const id = getKit().credentialId;
+  const got = (await navigator.credentials.get({
+    publicKey: {
+      challenge: digest,
+      rpId: window.location.hostname,
+      userVerification: "required",
+      allowCredentials: id ? [{ type: "public-key", id: fromBase64url(id) }] : [],
+    },
+  })) as PublicKeyCredential | null;
+  if (!got) throw new Error("NotAllowedError");
+  const { authenticatorData, clientDataJSON, signature } = got.response as AuthenticatorAssertionResponse;
+  return {
+    authenticatorData: toBase64url(authenticatorData),
+    clientDataJSON: toBase64url(clientDataJSON),
+    signature: toBase64url(signature),
+  };
 }
 
 /**

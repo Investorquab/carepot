@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { DemoBanner } from "../components/DemoBanner";
 import { DisplayPrefs } from "../components/DisplayPrefs";
 import { Wordmark } from "../components/Kolo";
+import { Ring } from "../components/Ring";
 import { BILL, type MemberView, type PotView } from "../lib/api";
 import { ago, categoryLabel, deciders, orList, usePot } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
@@ -91,6 +92,8 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
             ))}
           </section>
         )}
+
+        <Ring pot={pot} me={me} />
 
         {known.length > 0 && (
           <section className="stack" aria-labelledby="payees-h">

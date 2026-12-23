@@ -8,8 +8,8 @@ export function SecondPhone({ family, onClose }: { family: Family; onClose: () =
     <Sheet title="second-h" onClose={onClose}>
       <h2 id="second-h">Open this family on a second phone</h2>
       <p>
-        Point the other phone's camera at the code. Be Mama on one and Tunde on the other: a bill she asks for
-        shows up on his screen within seconds.
+        Point the other phone's camera at the code. Be Tunde there, tap <b>Ring this phone</b> and put it
+        away. Then ask for something big as Mama here: his phone rings, and one tap opens her bill.
       </p>
       <AddressBox address={familyLink(family)} label="this demo family" what="link" />
       <p className="small muted">

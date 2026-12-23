@@ -7,6 +7,7 @@ import { CareCard } from "../components/CareCard";
 import { CodeBadge } from "../components/CodeBadge";
 import { Feed } from "../components/Feed";
 import { KoloPanel } from "../components/KoloPanel";
+import { Ring } from "../components/Ring";
 import { Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
@@ -21,7 +22,7 @@ export function PotHome({ id }: { id: string }) {
   const { pot, ledger, bills, rates } = usePot(id);
   const proposals = useProposals(id);
   const me = useMember(pot.data);
-  const { me: wallet, ready } = useSession();
+  const { me: wallet, ready, demoAs } = useSession();
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
   const recovery = useQuery({
@@ -35,8 +36,8 @@ export function PotHome({ id }: { id: string }) {
       ? (recovery.data?.requests ?? []).filter((r) => r.status === "open" && r.account !== me.addr)
       : [];
   useEffect(() => {
-    if (pot.data && me) rememberPot(id, pot.data.name);
-  }, [pot.data, me, id]);
+    if (pot.data && me && !demoAs) rememberPot(id, pot.data.name);
+  }, [pot.data, me, demoAs, id]);
 
   if (!pot.data || !ready) return <Waiting id={id} on={pot} />;
   const p = pot.data;
@@ -146,6 +147,8 @@ export function PotHome({ id }: { id: string }) {
             ))}
           </section>
         )}
+
+        {me && <Ring pot={p} me={me} />}
 
         <div className="grid-2">
           <div className="stack">
