@@ -737,6 +737,58 @@ h1 .num,
   border-radius: var(--r-control);
 }
 
+/* ---------- A shop's code ---------- */
+.shop-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+.shop-empty {
+  min-height: 220px;
+  place-content: center;
+  text-align: center;
+  border-style: dashed;
+}
+.poster {
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  padding: var(--s6) var(--s5);
+  text-align: center;
+  background: #fff;
+  border: 2px solid var(--indigo);
+  border-radius: var(--r-card);
+}
+.poster .qr {
+  width: min(280px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+@media (max-width: 820px) {
+  .shop-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* On paper there is only the code, as large as the page allows. */
+@media print {
+  .shell-header,
+  .demo-banner,
+  .no-print {
+    display: none;
+  }
+  .shop-grid {
+    display: block;
+  }
+  .poster {
+    border: 0;
+    font-size: 24px;
+  }
+  .poster .qr {
+    width: 12cm;
+  }
+}
+
 /* ---------- Status sheet ---------- */
 .sheet {
   width: min(560px, 100%);

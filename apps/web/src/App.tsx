@@ -25,6 +25,8 @@ const Me = page((all) => all.Me);
 const Pay = page((all) => all.Pay);
 const PotHome = page((all) => all.PotHome);
 const Rules = page((all) => all.Rules);
+const Scanned = page((all) => all.Scanned);
+const Shop = page((all) => all.Shop);
 const Start = page((all) => all.Start);
 const Year = page((all) => all.Year);
 const Recovery = lazy(async () => ({ default: (await import("./pages/Recovery")).Recovery }));
@@ -68,6 +70,8 @@ export function App() {
           <Route path="/app" component={Home} />
           <Route path="/me" component={Me} />
           <Route path="/demo" component={Demo} />
+          <Route path="/pay" component={Scanned} />
+          <Route path="/shop" component={Shop} />
           <Route path="/start" component={Start} />
           <Route path="/draft/:id">{(p) => <Draft id={p.id} />}</Route>
           <Route path="/pot/:id">{(p) => <PotHome id={p.id} />}</Route>

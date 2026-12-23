@@ -63,6 +63,9 @@ async function open(page: Page, who: string, url: string, ready: string | RegExp
   await look(page, `${url.replace(app, "").replace(/C[A-Z2-7]{55}/, "…") || "/"} as ${who}`);
 }
 
+/** A code with the pharmacy's name and somebody else's account. */
+const SWAPPED = { name: "Oja Pharmacy", bank: "Opay", number: "8012345678" };
+
 // ------------------------------------------------------------- without the demo
 async function visitor() {
   const page = await s.phone("a visitor");
@@ -72,6 +75,10 @@ async function visitor() {
   await open(page, "a visitor", `${app}/start`, "First make your passkey");
   await open(page, "a visitor", `${app}/nowhere`, "Page not found");
   await open(page, "a visitor", `${app}/demo`, "Mama");
+  await open(page, "a visitor", `${app}/shop`, "Your shop's name");
+  const code = await s.shopCode(page, SWAPPED);
+  await look(page, "/shop with a code");
+  await open(page, "a visitor", code, "Try it in a demo family");
 }
 
 async function organiser() {
@@ -145,6 +152,8 @@ async function family() {
       await page.getByRole("button", { name: "Pay someone else" }).click();
       await look(page, "/pay to someone new");
       await open(page, "Mama", at("/cashout"), "Cash out to naira");
+      const swapped = await s.shopCode(page, SWAPPED);
+      await open(page, "Mama", swapped, "this is not the Oja Pharmacy your family trusts");
     })(),
     (async () => {
       const page = await join("Tunde");

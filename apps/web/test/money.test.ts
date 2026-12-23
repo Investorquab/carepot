@@ -39,6 +39,14 @@ describe("money", () => {
     expect(toPotUnits(10, "CAD", rates)).toBe(0n);
   });
 
+  it("shows a shop's bill in naira as the payer would type it", () => {
+    expect(displayAmount("8000", "NGN", rates, "NGN")).toBe("8000");
+    expect(displayAmount("8000", "GBP", rates, "NGN")).toBe("4.47");
+    expect(displayAmount("8000", "USD", rates, "NGN")).toBe("5.73");
+    // Without a rate there is nothing safe to fill in.
+    expect(displayAmount("8000", "USD", {}, "NGN")).toBe("");
+  });
+
   it("names the source of the naira rate", () => {
     expect(nairaSource(rates)).toContain(
       "Central Bank of Nigeria's official rate, ₦1,397.03 per dollar (14 Dec 2026)",

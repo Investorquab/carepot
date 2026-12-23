@@ -13,5 +13,7 @@ export { Me } from "./Me";
 export { Pay } from "./Pay";
 export { PotHome } from "./PotHome";
 export { Rules } from "./Rules";
+export { Scanned } from "./Scanned";
+export { Shop } from "./Shop";
 export { Start } from "./Start";
 export { Year } from "./Year";

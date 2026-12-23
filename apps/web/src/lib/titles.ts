@@ -14,6 +14,8 @@ const POT: Record<string, string> = {
 const TOP: Record<string, string> = {
   demo: "Try it with a demo family",
   me: "Your passkey account",
+  pay: "Pay a shop",
+  shop: "A code for your shop",
   start: "Start your family's pot",
   draft: "Agree on the rules",
 };

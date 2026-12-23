@@ -3,10 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
+import { CodeCard } from "../components/CodeCard";
 import { DisplayPrefs } from "../components/DisplayPrefs";
 import { NewPayeeFields, NOBODY } from "../components/NewPayee";
 import { PayeeTiles } from "../components/PayeeTiles";
 import { Problem, Shell, Waiting } from "../components/Shell";
+import { bankLabel } from "../lib/anchor";
 import { BILL, type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
 import { plainError } from "../lib/errors";
@@ -25,6 +27,7 @@ import { payeeChoices, payeeOf } from "../lib/payees";
 import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
 import { billRequest, whatsappLink } from "../lib/share";
+import { readShopCode } from "../lib/shopCode";
 import { allowance, previewPayment, send } from "../lib/wallet";
 
 export function Pay({ id }: { id: string }) {
@@ -61,13 +64,18 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
   const refresh = useRefresh(id);
   const { t, lang } = useI18n();
   const currency = usableCurrency(me.city, r);
-  const params = new URLSearchParams(useSearch());
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const code = readShopCode(search);
   const [to, setTo] = useState(params.get("to") ?? "");
-  const [adding, setAdding] = useState(false);
+  /** Who to pay comes from a shop's code, from the people this pot knows, or from the form for someone new. */
+  const [from, setFrom] = useState<"code" | "known" | "new">(code ? "code" : "known");
   const [fresh, setFresh] = useState(NOBODY);
-  const [amount, setAmount] = useState(() => displayAmount(params.get("usdc"), currency, r));
-  const [category, setCategory] = useState(params.get("for") ?? "medicine");
-  const [what, setWhat] = useState(params.get("note") ?? "");
+  const [amount, setAmount] = useState(() =>
+    code?.ngn ? displayAmount(code.ngn, currency, r, "NGN") : displayAmount(params.get("usdc"), currency, r),
+  );
+  const [category, setCategory] = useState(code?.category ?? params.get("for") ?? "medicine");
+  const [what, setWhat] = useState(code?.note ?? params.get("note") ?? "");
   const [done, setDone] = useState(false);
   const [photo, setPhoto] = useState<PreparedReceipt | null>(null);
   const [photoError, setPhotoError] = useState("");
@@ -77,15 +85,27 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
   }, t);
   const left = useQuery({ queryKey: ["allowance", id, me.addr], queryFn: () => allowance(id, me.addr) });
 
+  // The code says whose it is; the bank account behind it comes from the bank.
+  const bank = useQuery({
+    queryKey: ["bank-label", code?.to],
+    queryFn: () => bankLabel(code?.to ?? ""),
+    enabled: !!code,
+    staleTime: Infinity,
+  });
+
   const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 12);
-  const asking = adding || choices.length === 0;
+  const asking = from === "new" || (from === "known" && choices.length === 0);
+  const scanned = from === "code" && code ? { name: code.name, bank: bank.data ?? null } : undefined;
+  const chosen = !asking && to ? payeeOf(p, bills.data, to, scanned) : null;
+  /** An address with an id that the bank never gave out: money sent there reaches nobody. */
+  const nobodys = !!scanned && !chosen?.trusted && to.startsWith("M") && bank.data === null;
   const target = asking ? fresh.addr : to;
-  const payee = asking ? fresh.name.trim() : to ? payeeOf(p, bills.data, to).name : "";
+  const payee = asking ? fresh.name.trim() : (chosen?.name ?? "");
   const units =
     currency === potCurrency()
       ? safeUnits(amount)
       : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
-  const ready = !!target && units > 0n && payee.length > 0 && !busy;
+  const ready = !!target && units > 0n && payee.length > 0 && !busy && !nobodys;
   const note = [payee, what.trim()].filter(Boolean).join(", ").slice(0, 140);
   const askable = deciders(p, me.addr, target).map((m) => m.name);
 
@@ -184,7 +204,19 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           <legend>
             <h2>{t("who")}</h2>
           </legend>
-          {!asking && (
+          {scanned && chosen && (
+            <CodeCard
+              payee={chosen}
+              unknown={nobodys}
+              t={t}
+              onUsual={(addr) => {
+                setFrom("known");
+                setTo(addr);
+              }}
+              usual={p.payees?.find((x) => x.name === chosen.lookalike)?.addr}
+            />
+          )}
+          {!asking && !scanned && (
             <PayeeTiles
               pot={p}
               bills={bills.data}
@@ -196,12 +228,20 @@ function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefine
           {asking && (
             <>
               <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} t={t} />
+              <p className="small muted">{t("np_scan")}</p>
               <p className="small muted">{t("new_payee_waits")}</p>
             </>
           )}
           {choices.length > 0 && (
-            <button type="button" className="btn quiet" onClick={() => setAdding(!adding)}>
-              {asking ? t("choose_known") : t("someone_else")}
+            <button
+              type="button"
+              className="btn quiet"
+              onClick={() => {
+                if (scanned) setTo("");
+                setFrom(asking || scanned ? "known" : "new");
+              }}
+            >
+              {asking || scanned ? t("choose_known") : t("someone_else")}
             </button>
           )}
         </fieldset>

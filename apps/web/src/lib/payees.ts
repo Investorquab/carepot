@@ -4,8 +4,9 @@ import { payeeBook } from "./demo";
 
 /**
  * Who an address is, and how far to believe it. A name the family voted for is
- * on the pot; a name on a bill was typed by whoever asked for the money, so it
- * is shown as their word, and a name that copies a trusted payee's is flagged.
+ * on the pot; a name on a bill was typed by whoever asked for the money, and one
+ * on a shop's code by whoever printed it, so those are shown as their word, and a
+ * name that copies a trusted payee's is flagged.
  */
 export interface Payee {
   addr: string;
@@ -14,7 +15,7 @@ export interface Payee {
   trusted: boolean;
   /** "GTBank ••4821", when the address is a bank account. */
   bank: string | null;
-  /** Nobody but the person asking says this is the name. */
+  /** Nobody but the person asking, or a shop's code, says this is the name. */
   claimed: boolean;
   /** The trusted payee this one could be mistaken for: same name, another address. */
   lookalike: string | null;
@@ -22,8 +23,14 @@ export interface Payee {
 
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
-export function payeeOf(pot: PotView | undefined, bills: BillView[] | undefined, addr: string): Payee {
-  const bank = pot?.banks?.[addr] ?? null;
+/** `code`: what a shop's code says about this address, and the bank account the server knows it by. */
+export function payeeOf(
+  pot: PotView | undefined,
+  bills: BillView[] | undefined,
+  addr: string,
+  code?: { name: string; bank: string | null },
+): Payee {
+  const bank = pot?.banks?.[addr] ?? code?.bank ?? null;
   const base = { addr, bank, trusted: false, claimed: false, lookalike: null };
   const member = pot?.members.find((m) => m.addr === addr);
   if (member) return { ...base, name: member.name };
@@ -32,8 +39,8 @@ export function payeeOf(pot: PotView | undefined, bills: BillView[] | undefined,
   const known = payeeBook.get(addr);
   if (known) return { ...base, name: known };
   const last = [...(bills ?? [])].reverse().find((b) => b.to === addr && b.note);
-  if (!last) return { ...base, name: bank ?? short(addr) };
-  const said = nameInNote(last.note);
+  const said = last ? nameInNote(last.note) : code?.name;
+  if (!said) return { ...base, name: bank ?? short(addr) };
   const lookalike = pot?.payees?.find((p) => copiesName(said, p.name))?.name ?? null;
   return { ...base, name: said, claimed: true, lookalike };
 }

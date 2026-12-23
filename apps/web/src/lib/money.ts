@@ -49,14 +49,23 @@ export function toPotUnits(amount: number, currency: Currency, rates: Rates | un
   return BigInt(Math.round(inPot * 1e7));
 }
 
-/** An amount of dollars or euros from a link ("5"), as someone who thinks in `currency` would type it. */
-export function displayAmount(text: string | null, currency: Currency, rates: Rates | undefined): string {
+/**
+ * An amount from a link ("5"), as someone who thinks in `currency` would type it.
+ * It is in the pot's money, or in naira from a shop's bill.
+ */
+export function displayAmount(
+  text: string | null,
+  currency: Currency,
+  rates: Rates | undefined,
+  from: Currency = potToken.base,
+): string {
   const n = Number(text);
   if (!text || !Number.isFinite(n) || n <= 0) return "";
-  if (currency === potToken.base) return String(n);
-  const perPot = Number(toPotUnits(1, currency, rates)) / 1e7;
-  if (!perPot) return "";
-  return (n / perPot).toFixed(currency === "NGN" ? 0 : 2);
+  if (currency === from) return String(n);
+  const one = Number(toPotUnits(1, currency, rates));
+  const all = Number(toPotUnits(n, from, rates));
+  if (!one || !all) return "";
+  return (all / one).toFixed(currency === "NGN" ? 0 : 2);
 }
 
 /** The member's own currency when a rate for it is known, else US dollars. */

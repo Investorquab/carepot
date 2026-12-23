@@ -14,6 +14,7 @@
     "e2e:demo": "tsx e2e/demo.ts",
     "e2e:rings": "tsx e2e/rings.ts",
     "e2e:access": "tsx e2e/access.ts",
+    "e2e:shop": "tsx e2e/shop.ts",
     "e2e:setup": "tsx e2e/setup.ts",
     "e2e:recovery": "tsx e2e/recovery.ts",
     "e2e:recovery-rules": "tsx e2e/recovery-rules.ts",

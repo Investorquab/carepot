@@ -244,10 +244,43 @@ export const WORDS = {
     "{where} don get im own address for Stellar, so the family fit trust am by name. Na test bank be this: the pot go really pay am for testnet, but no naira go enter any account.",
     "{where} ti ní àdírẹ́sì tirẹ̀ lórí Stellar, kí ẹbí lè gbẹ́kẹ̀ lé e. Báńkì ìdánwò ni èyí: owó náà yóò lọ lórí testnet, ṣùgbọ́n náírà kankan kò ní wọ àkáǹtì kankan.",
   ],
+  np_scan: [
+    "If the shop has a Carepot code, point your phone's camera at it instead. It fills this in for you.",
+    "If the shop get Carepot code, just point your phone camera for am. E go fill this one for you.",
+    "Tí ṣọ́ọ̀bù náà bá ní kóòdù Carepot, ẹ kọ kámẹ́rà fóònù yín sí i. Yóò kọ èyí fún yín.",
+  ],
   np_bad_address: [
     "That doesn't look like a Stellar address.",
     "That one no resemble Stellar address.",
     "Èyí kò jọ àdírẹ́sì Stellar.",
+  ],
+
+  // A shop's code
+  code_from: ["From the shop's code", "From the shop code", "Láti orí kóòdù ṣọ́ọ̀bù náà"],
+  code_trusted: [
+    "Your family trusts this account.",
+    "Your family trust this account.",
+    "Ẹbí yín gbẹ́kẹ̀ lé àkáǹtì yìí.",
+  ],
+  code_new: [
+    "That is the name on the code. Your family doesn't know this account yet, so they are asked first.",
+    "Na the name wey dey the code be that. Your family never sabi this account, so we go ask dem first.",
+    "Orúkọ tó wà lórí kóòdù nìyẹn. Ẹbí yín kò tíì mọ àkáǹtì yìí, nítorí náà a ó kọ́kọ́ bi wọ́n léèrè.",
+  ],
+  code_lookalike: [
+    "Careful: this is not the {name} your family trusts. The name is alike, but the bank account is another one. Ask the shop before you pay.",
+    "Shine your eye: this no be the {name} wey your family trust. The name resemble, but na another bank account. Ask the shop before you pay.",
+    "Ẹ ṣọ́ra: èyí kì í ṣe {name} tí ẹbí yín gbẹ́kẹ̀ lé. Orúkọ náà jọra, ṣùgbọ́n àkáǹtì báńkì mìíràn ni. Ẹ bi ṣọ́ọ̀bù náà kí ẹ tó sanwó.",
+  ],
+  code_usual: [
+    "Pay the {name} your family trusts",
+    "Pay the {name} wey your family trust",
+    "San án fún {name} tí ẹbí yín gbẹ́kẹ̀ lé",
+  ],
+  code_unknown: [
+    "The bank doesn't know this account. Ask the shop for a new code.",
+    "Bank no sabi this account. Tell the shop make dem give you new code.",
+    "Báńkì kò mọ àkáǹtì yìí. Ẹ bèèrè kóòdù tuntun lọ́wọ́ ṣọ́ọ̀bù náà.",
   ],
 
   cat_medicine: ["Medicine", "Medicine", "Oògùn"],

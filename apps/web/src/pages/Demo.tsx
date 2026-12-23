@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { SecondPhone } from "../components/SecondPhone";
 import { Loading, OutOfReach, Problem, Shell } from "../components/Shell";
+import { useStartFamily } from "../components/StartFamily";
 import { ROLE } from "../lib/api";
 import { familyFromLink } from "../lib/demo";
-import { plainError } from "../lib/errors";
 import { useSession } from "../lib/session";
 
 const WHAT: Record<number, string> = {
@@ -24,29 +24,11 @@ const CITY: Record<string, string> = {
 
 /** Get a family pot of your own, pick a member, and use Carepot as them, with no wallet. */
 export function Demo() {
-  const { demo, family, ready, startDemo, actAs, offline, retry } = useSession();
+  const { demo, family, ready, actAs, offline, retry } = useSession();
+  const { start, busy, status } = useStartFamily();
   const [, go] = useLocation();
-  /** Nothing, asking for a family, or waiting while one is made. */
-  const [step, setStep] = useState<"idle" | "asking" | "making">("idle");
   const [joined, setJoined] = useState(false);
   const [linking, setLinking] = useState(false);
-  const [error, setError] = useState("");
-
-  const start = useCallback(
-    async (o: Parameters<typeof startDemo>[0]) => {
-      setError("");
-      setStep("asking");
-      try {
-        return await startDemo({ ...o, onWait: () => setStep("making") });
-      } catch (e) {
-        setError(plainError(e));
-        return null;
-      } finally {
-        setStep("idle");
-      }
-    },
-    [startDemo],
-  );
   // Opened from another phone's code: the same family, a person of your own.
   const link = useRef(familyFromLink(location.hash));
   useEffect(() => {
@@ -79,7 +61,6 @@ export function Demo() {
   const order = [...demo.members].sort((a, b) =>
     a.role === ROLE.Parent ? -1 : b.role === ROLE.Parent ? 1 : 0,
   );
-  const busy = step !== "idle";
   return (
     <Shell>
       <div className="stack-lg">
@@ -96,18 +77,7 @@ export function Demo() {
           </p>
         </div>
 
-        <div aria-live="polite">
-          {step === "making" && (
-            <div className="note row" data-testid="making">
-              <div className="spinner" />
-              <p>
-                Making your family on Stellar testnet: its pot, its first payments and its first votes. This
-                takes about half a minute.
-              </p>
-            </div>
-          )}
-          {error && <Problem>{error}</Problem>}
-        </div>
+        {status}
 
         <ul className="demo-people">
           {order.map((m) => (

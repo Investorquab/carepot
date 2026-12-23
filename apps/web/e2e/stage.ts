@@ -165,6 +165,22 @@ export async function stage(
     await you.selectOption(await option.getAttribute("value"));
   }
 
+  /** Makes a shop's code the way the shop does. Returns the link it holds. */
+  async function shopCode(
+    page: Page,
+    shop: { name: string; bank: string; number: string; ngn?: string; note?: string },
+  ) {
+    await page.goto(`${app}/shop`);
+    await page.getByLabel("Your shop's name").fill(shop.name);
+    await page.getByRole("combobox", { name: /^Bank/ }).selectOption(shop.bank);
+    await page.getByLabel("Account number").fill(shop.number);
+    if (shop.ngn) await page.getByLabel("Amount (₦)").fill(shop.ngn);
+    if (shop.note) await page.getByLabel("What it is for").fill(shop.note);
+    await page.getByTestId("poster").locator("img.qr").waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Copy link" }).click();
+    return page.evaluate(() => navigator.clipboard.readText());
+  }
+
   /** Tells the server about a pot made outside the app. */
   const register = (pot: { pot: string; fromLedger: number }) =>
     fetch(`${app}/api/pots`, {
@@ -208,6 +224,7 @@ export async function stage(
     signUp,
     demoFamily,
     become,
+    shopCode,
     register,
     api,
     said,

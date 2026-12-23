@@ -33,6 +33,24 @@ describe("who an address is", () => {
     expect(payeeOf(pot, [bill("M_STRANGER", "Ojay Motors")], "M_STRANGER").lookalike).toBeNull();
   });
 
+  it("takes a shop's code at its word for the name only, and flags a copied one", () => {
+    const says = (name: string) => ({ name, bank: "Opay ••6789" });
+    // A code for the clinic's own account: the family's name for it wins.
+    expect(payeeOf(pot, [], clinic, says("Anything"))).toMatchObject({
+      name: "Ring Road Clinic",
+      trusted: true,
+      bank: "First Bank ••7730",
+    });
+    // The clinic's name on somebody else's account.
+    expect(payeeOf(pot, [], "M_NEW", says("Ring Road Clinic"))).toMatchObject({
+      bank: "Opay ••6789",
+      trusted: false,
+      claimed: true,
+      lookalike: "Ring Road Clinic",
+    });
+    expect(payeeOf(pot, [], "M_NEW", says("Mama Put"))).toMatchObject({ name: "Mama Put", lookalike: null });
+  });
+
   it("falls back to the bank, then to the address", () => {
     expect(payeeOf(pot, [], "M_STRANGER").name).toBe("Opay ••6789");
     expect(payeeOf(pot, [], "GABCDEFGHIJKLMNOP").name).toBe("GABC…MNOP");

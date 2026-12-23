@@ -1,5 +1,5 @@
 import type { Currency } from "@carepot/core";
-import { get, post } from "./api";
+import { get, NotFound, post } from "./api";
 import { config } from "./config";
 
 /**
@@ -51,6 +51,18 @@ export const bankAccount = async (bank: string, number: string): Promise<BankAcc
     dest: number,
     dest_extra: bank,
   });
+
+/** The bank account behind an address ("GTBank ••4821"), or null when the bank doesn't know it. */
+export async function bankLabel(address: string): Promise<string | null> {
+  const at = `${await sep6()}/bank_account?address=${encodeURIComponent(address)}`;
+  return get<{ label: string }>(at).then(
+    (r) => r.label,
+    (e) => {
+      if (e instanceof NotFound) return null;
+      throw e;
+    },
+  );
+}
 
 export interface PayIn {
   id: string;

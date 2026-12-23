@@ -310,6 +310,11 @@ export function Landing() {
             </li>
             <li>Open the ledger and follow any “see on Stellar” link to its transaction.</li>
           </ol>
+          <p>
+            One minute more: <Link href="/shop">make a shop's code</Link> for “Oja Pharmacy” with any other
+            account number, open it as a customer would, and see why a code stuck over the pharmacy's own
+            can't take the money.
+          </p>
           <dl className="ids">
             {demo?.example && (
               <>
@@ -362,7 +367,8 @@ export function Landing() {
             <li>
               <b>M addresses for bank accounts</b>: an anchor pays many shops from one account. Each shop's
               bank account gets its own number inside the address, so the family can trust the pharmacy
-              without trusting everybody else the anchor pays.
+              without trusting everybody else the anchor pays. A shop can print that address as{" "}
+              <Link href="/shop">a code for its counter</Link>.
             </li>
             <li>
               <b>Passkey smart accounts</b> from OpenZeppelin's Smart Account Kit: Mama signs with her phone's

@@ -24,12 +24,15 @@ export function NewPayeeFields({
   value,
   onChange,
   bankOnly = false,
+  mine = false,
   t = english,
 }: {
   value: NewPayee;
   onChange: (v: NewPayee) => void;
   /** The demo pays only its own payees and the test bank. */
   bankOnly?: boolean;
+  /** A shop filling in its own name and account. */
+  mine?: boolean;
   /** The parent's screens say it in the parent's language. */
   t?: Say;
 }) {
@@ -49,6 +52,13 @@ export function NewPayeeFields({
   const addr =
     how === "stellar" ? (isPayee(address) ? address : "") : complete ? (account.data?.address ?? "") : "";
   const where = !addr ? "" : how === "bank" ? (account.data?.label ?? "") : short(addr);
+  const about = mine
+    ? addr
+      ? `${where} is in your code now. The full number isn't, and isn't kept.`
+      : "Only the bank and the last four digits are kept. The full number isn't in the code."
+    : addr
+      ? t("np_ready", { where })
+      : t("np_hint");
   useEffect(() => {
     if (addr !== value.addr) onChange({ ...value, addr, where });
   }, [addr, where, value, onChange]);
@@ -56,7 +66,7 @@ export function NewPayeeFields({
   return (
     <div className="stack">
       <label className="field">
-        <span>{t("np_name")}</span>
+        <span>{mine ? "Your shop's name" : t("np_name")}</span>
         <input
           className="input"
           value={value.name}
@@ -113,11 +123,7 @@ export function NewPayeeFields({
             </label>
           </div>
           <p id={`${id}-bank`} className="small muted" aria-live="polite">
-            {account.error || list.error
-              ? plainError(account.error ?? list.error)
-              : addr
-                ? t("np_ready", { where })
-                : t("np_hint")}
+            {account.error || list.error ? plainError(account.error ?? list.error) : about}
           </p>
         </>
       ) : (
