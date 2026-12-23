@@ -40,6 +40,12 @@ export const SHOPS = {
 export const TAXI = "Ade's taxi";
 export type Shop = keyof typeof SHOPS;
 
+/** Where each shop is paid, given how a bank account becomes an address at the test anchor. */
+export const shopsAt = (addressFor: (bank: string, number: string) => string) =>
+  Object.fromEntries(
+    Object.entries(SHOPS).map(([s, { bank, account }]) => [s, addressFor(bank, account)]),
+  ) as Record<Shop, string>;
+
 export interface Cast {
   people: Record<Who, Keypair>;
   /** Where each shop is paid: an address at the test anchor with the shop's own id. */

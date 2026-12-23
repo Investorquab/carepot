@@ -29,7 +29,18 @@ import {
 import { Store } from "./db.js";
 import { type DemoCall, type DemoInfo, signDemoCall } from "./demo.js";
 import { constructorArgs, DraftBoard } from "./drafts.js";
-import { CAST, type Cast, Families, GIFTS, makeFamily, SHOPS, type Shop, TAXI, WHO } from "./families.js";
+import {
+  CAST,
+  type Cast,
+  Families,
+  GIFTS,
+  makeFamily,
+  SHOPS,
+  type Shop,
+  shopsAt,
+  TAXI,
+  WHO,
+} from "./families.js";
 import { checkRelay, Limiter } from "./forwarder.js";
 import { cbnReader, Rates, REFLECTOR_CEX_TESTNET, reflectorReader } from "./fx.js";
 import { registerPot, rpcChain, Watcher } from "./indexer.js";
@@ -208,9 +219,7 @@ export async function start(cfg: Config) {
   // ------------------------------------------------ the demo families
   const cast: Cast = {
     people: keys.people,
-    shops: Object.fromEntries(
-      (Object.keys(SHOPS) as Shop[]).map((s) => [s, desk.addressFor(SHOPS[s].bank, SHOPS[s].account)]),
-    ) as Record<Shop, string>,
+    shops: shopsAt((bank, number) => desk.addressFor(bank, number)),
     taxi: keys.taxi.publicKey(),
   };
   const demoInfo: DemoInfo = {
@@ -361,12 +370,14 @@ export async function start(cfg: Config) {
       : {}),
   });
 
-  // Pots to follow from the start: the example family and any in SEED_POTS.
+  // Pots to follow from the start: the example family (ours, like the demo's) and any in SEED_POTS.
+  const [example] = cfg.example.split(":");
+  if (example) receipts.put(example, readFileSync(MARKET_RECEIPT));
   for (const entry of [cfg.example, ...cfg.seedPots]) {
     const [id, from] = entry.split(":");
     if (!id || store.pot(id)) continue;
     try {
-      await registerPot(store, chain, id, cfg.potWasmHashes, from ? Number(from) : undefined);
+      await registerPot(store, chain, id, cfg.potWasmHashes, from ? Number(from) : undefined, id === example);
       console.log(`[api] following pot ${id}`);
     } catch (e) {
       console.error(`[api] could not add pot ${id}:`, (e as Error).message);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AnchorBoard } from "../src/anchor.js";
 import { createApp } from "../src/app.js";
 import { Store } from "../src/db.js";
+import type { Activity } from "../src/decode.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "../src/demo.js";
 import { Families } from "../src/families.js";
 import { Limiter } from "../src/forwarder.js";
@@ -291,10 +292,34 @@ describe("demo routes", () => {
     const res = await setup().app.request("/demo");
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(JSON.parse(body)).toEqual({ ...demo, example: "CEXAMPLE" });
+    expect(JSON.parse(body)).toEqual({ ...demo, example: null });
     expect(body).not.toMatch(/"S[A-Z2-7]{55}"/);
     expect((await setup(false).app.request("/demo")).status).toBe(404);
     expect((await setup(false).app.request(post("/demo/start", {}))).status).toBe(404);
+  });
+
+  it("shows the example family only where its story could still be read", async () => {
+    const { app, store } = setup();
+    const example = async () => (await (await app.request("/demo")).json()).example;
+    expect(await example()).toBeNull();
+    const paid: Activity = {
+      eventId: "1",
+      pot: "CEXAMPLE",
+      ledger: 1,
+      at: "2026-12-23T07:00:00Z",
+      tx: "t",
+      kind: "paid",
+      actor: `${tunde}`,
+      muxId: null,
+      to: null,
+      amount: null,
+      billId: 1n,
+      category: null,
+      detail: null,
+      note: null,
+    };
+    store.insert([paid]);
+    expect(await example()).toBe("CEXAMPLE");
   });
 
   it("gives each visitor a family of their own, and the same one when they come back", async () => {

@@ -21,5 +21,8 @@
       "page": "https://github.com/Investorquab/carepot/releases/tag/v0.1.0"
     }
   ],
-  "example": null
+  "example": {
+    "pot": "CAC4HMF5EXMN3QM5P5ZOLFWER2Q6NKNSN35IQHHIEHAGY6N4UWIUKYCW",
+    "fromLedger": 6397070
+  }
 }

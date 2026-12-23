@@ -642,7 +642,10 @@ export function createApp(d: Deps): Hono {
   // ------------------------------------------------------------ the demo
 
   app.get("/demo", (c) =>
-    d.demo ? c.json({ ...d.demo.info, example: d.example ?? null }) : c.json({ error: "no demo here" }, 404),
+    d.demo
+      ? // A server first started a week after the example family's story can no longer read it.
+        c.json({ ...d.demo.info, example: d.example && d.store.hasSeen(d.example) ? d.example : null })
+      : c.json({ error: "no demo here" }, 404),
   );
 
   // Gives a visitor a family of their own, or the one they already have.

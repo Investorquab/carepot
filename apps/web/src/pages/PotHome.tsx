@@ -5,6 +5,7 @@ import { useAction } from "../components/Action";
 import { BillCard } from "../components/BillCard";
 import { CareCard } from "../components/CareCard";
 import { CodeBadge } from "../components/CodeBadge";
+import { ExampleStory } from "../components/ExampleStory";
 import { Feed } from "../components/Feed";
 import { KoloPanel } from "../components/KoloPanel";
 import { Ring } from "../components/Ring";
@@ -22,7 +23,7 @@ export function PotHome({ id }: { id: string }) {
   const { pot, ledger, bills, rates } = usePot(id);
   const proposals = useProposals(id);
   const me = useMember(pot.data);
-  const { me: wallet, ready, demoAs } = useSession();
+  const { me: wallet, ready, demo, demoAs } = useSession();
   const refresh = useRefresh(id);
   const { run, sheet, busy } = useAction(refresh);
   const recovery = useQuery({
@@ -49,6 +50,7 @@ export function PotHome({ id }: { id: string }) {
   const held = (bills.data ?? []).filter((b) => b.status === BILL.Held);
   const share = p.shares.find((s) => s.addr === me?.addr);
   const isCarer = me?.role === ROLE.Carer;
+  const isExample = demo?.example === id;
   const nowS = Date.now() / 1000;
   const myVotes = (proposals.data ?? []).filter(
     (x) =>
@@ -101,7 +103,9 @@ export function PotHome({ id }: { id: string }) {
           </div>
         </section>
 
-        {!me && (
+        {isExample && <ExampleStory id={id} />}
+
+        {!me && !isExample && (
           <div className="note">
             {wallet
               ? "You're signed in, but not as a member of this pot. You can look; only members can add or approve."

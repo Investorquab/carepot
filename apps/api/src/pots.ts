@@ -8,9 +8,9 @@ import {
   type MemberInput,
   type Payee,
 } from "@carepot/pot-client";
-import { Address, type Keypair, Operation, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, type Keypair, nativeToScVal, Operation, scValToNative, xdr } from "@stellar/stellar-sdk";
 import type { BillView, ProposalView } from "./app.js";
-import { retry, server, TESTNET } from "./chain.js";
+import { retry, server, TESTNET, waitFor } from "./chain.js";
 import type { Done, Payers } from "./payers.js";
 
 /** Reads straight from a pot contract, by simulation. */
@@ -79,6 +79,36 @@ export function callPot(
     Operation.invokeContractFunction({ contract: pot, function: fn, args: spec.funcArgsToScVals(fn, args) }),
     [member],
   );
+}
+
+/**
+ * Keeps all a pot has on the network for as long as the network allows, about 180
+ * days, without anybody using it. `txs` are its transactions: what they touched is
+ * what there is to keep. It costs rent and needs no member's signature. Returns
+ * the ledger until which everything is there.
+ */
+export async function keepPot(payers: Payers, pot: string, token: string, txs: string[]): Promise<number> {
+  const keys = new Map<string, xdr.LedgerKey>();
+  const itsBalance = nativeToScVal(["Balance", pot], { type: ["symbol", "address"] }).toXDR("base64");
+  for (const hash of txs) {
+    const { envelopeXdr } = await waitFor(hash);
+    const ext = envelopeXdr.type === "envelopeTypeTx" ? envelopeXdr.v1.tx.ext : null;
+    if (ext?.type !== "sorobanData") continue;
+    const { readOnly, readWrite } = ext.sorobanData.resources.footprint;
+    for (const key of [...readOnly, ...readWrite]) {
+      if (key.type === "contractData") {
+        const at = Address.fromScAddress(key.contractData.contract).toString();
+        const money = at === token && key.contractData.key.toXDR("base64") === itsBalance;
+        if ((at !== pot && !money) || key.contractData.durability.name !== "persistent") continue;
+      } else if (key.type !== "contractCode") continue;
+      keys.set(key.toXDR("base64"), key);
+    }
+  }
+  // Calls also look for things that aren't there, such as a limit nobody set.
+  const read = (ks: xdr.LedgerKey[]) => retry(() => server.getLedgerEntries(...ks));
+  const there = (await read([...keys.values()])).entries.map((e) => e.key);
+  await payers.send(Operation.extendFootprintTtl({ extendTo: MAX_TTL }), [], there);
+  return Math.min(...(await read(there)).entries.map((e) => e.liveUntilLedgerSeq ?? 0));
 }
 
 /** The parts of the pot client these reads use. */

@@ -132,6 +132,11 @@ export class Store {
       .run(p.id, p.token, JSON.stringify(p), fromLedger, new Date().toISOString(), demo ? 1 : 0);
   }
 
+  /** Whether this server has seen anything happen in a pot. */
+  hasSeen(pot: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM activity WHERE pot = ? LIMIT 1").get(pot);
+  }
+
   /** How many family pots this server follows, demo families left out. */
   familyCount(): number {
     return Number(

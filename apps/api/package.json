@@ -8,6 +8,7 @@
     "test": "vitest run",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "example": "tsx scripts/example.ts",
     "record:pot": "tsx scripts/record-pot-events.ts",
     "release:upload": "tsx scripts/upload-release.ts",
     "verify": "tsx scripts/verify.ts"
