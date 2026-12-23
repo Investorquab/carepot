@@ -1,9 +1,9 @@
 import type { RawEvent } from "@carepot/core";
 import { Client } from "@carepot/pot-client";
 import { Address, nativeToScVal, type rpc } from "@stellar/stellar-sdk";
-import { POT_TOKENS } from "./chain.js";
+import { POT_TOKENS, whyOf } from "./chain.js";
 import type { PotRecord, Store } from "./db.js";
-import { activityFromEvent } from "./decode.js";
+import { type Activity, activityFromEvent } from "./decode.js";
 
 export interface ChainReader {
   /** Reads the pot's own info (members, limits, token) through simulation. */
@@ -77,17 +77,16 @@ export function filtersFor(pot: { id: string; token: string }): rpc.Server.GetEv
 }
 
 /**
- * Pulls a pot's new events into the store. Each pot keeps the next ledger to
- * read from; a page that comes back full is followed by the next. Returns the
- * number of new rows.
+ * Pulls a pot's new events into the store and returns them. Each pot keeps the
+ * next ledger to read from; a page that comes back full is followed by the next.
  */
 export async function pollPot(
   store: Store,
   chain: ChainReader,
   pot: { id: string; token: string; nextLedger: number },
   pageSize = 100,
-): Promise<number> {
-  let added = 0;
+): Promise<Activity[]> {
+  const news: Activity[] = [];
   let req: rpc.Server.GetEventsRequest = {
     startLedger: pot.nextLedger,
     filters: filtersFor(pot),
@@ -112,7 +111,7 @@ export async function pollPot(
       const a = activityFromEvent(e, pot.id, pot.token);
       return a ? [a] : [];
     });
-    added += store.insert(rows);
+    news.push(...store.insert(rows));
     // A passed vote changes the pot's rules (limits, payees, members): read them again.
     if (rows.some((r) => r.kind === "decided" && r.detail === true)) {
       store.addPot(await chain.potInfo(pot.id), pot.nextLedger);
@@ -125,14 +124,7 @@ export async function pollPot(
     }
     req = { filters: filtersFor(pot), cursor: res.cursor, limit: pageSize };
   }
-  return added;
-}
-
-/** Reads every pot once. */
-export async function pollOnce(store: Store, chain: ChainReader, pageSize = 100): Promise<number> {
-  let added = 0;
-  for (const pot of store.pots()) added += await pollPot(store, chain, pot, pageSize);
-  return added;
+  return news;
 }
 
 /** A pot counts as watched for this long after somebody last looked at it. */
@@ -142,10 +134,17 @@ const IDLE_MS = 3 * 3_600_000;
 /** The longest a page waits for fresh events before it gets what is stored. */
 const PATIENCE_MS = 4_000;
 
+/** Who wants to hear about new events, and which pots they can't miss (see bell.ts). */
+export interface Listener {
+  on(pot: string): { length: number };
+  heard(pot: PotRecord, news: Activity[]): Promise<void>;
+}
+
 /**
  * Keeps pots up to date in proportion to who is looking: the pots people have
- * open every few seconds, the others a few times a day. A pot that has been
- * quiet is read again before its next visitor gets an answer.
+ * open, and those with a phone that rings, every few seconds; the others a few
+ * times a day. A pot that has been quiet is read again before its next visitor
+ * gets an answer.
  */
 export class Watcher {
   private lookedAt = new Map<string, number>();
@@ -157,15 +156,18 @@ export class Watcher {
     private chain: ChainReader,
     private everyMs: number,
     private now: () => number = Date.now,
+    private listener?: Listener,
   ) {}
 
   private read(pot: { id: string; token: string; nextLedger: number }): Promise<number> {
     const going = this.reading.get(pot.id);
     if (going) return going;
     const p = pollPot(this.store, this.chain, pot)
-      .then((n) => {
+      .then((news) => {
         this.readAt.set(pot.id, this.now());
-        return n;
+        const now = news.length ? this.store.pot(pot.id) : null;
+        if (now) this.listener?.heard(now, news).catch((e) => console.error("[bell]", whyOf(e)));
+        return news.length;
       })
       .finally(() => this.reading.delete(pot.id));
     this.reading.set(pot.id, p);
@@ -192,7 +194,7 @@ export class Watcher {
   async round(): Promise<number> {
     const t = this.now();
     const due = this.store.pots().filter((p) => {
-      const watched = t - (this.lookedAt.get(p.id) ?? 0) < WATCHED_MS;
+      const watched = t - (this.lookedAt.get(p.id) ?? 0) < WATCHED_MS || !!this.listener?.on(p.id).length;
       return t - (this.readAt.get(p.id) ?? 0) >= (watched ? 0 : IDLE_MS);
     });
     let added = 0;

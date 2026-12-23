@@ -22,7 +22,7 @@ function loaded() {
 describe("Store", () => {
   it("stores each event once, however often it is seen", () => {
     const s = loaded();
-    expect(s.insert(rows)).toBe(0);
+    expect(s.insert(rows)).toEqual([]);
     expect(s.ledger(potInfo.id)).toHaveLength(7);
   });
 

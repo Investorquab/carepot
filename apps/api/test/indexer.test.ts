@@ -2,7 +2,7 @@ import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { EURC_SAC, XLM_SAC } from "../src/chain.js";
 import { Store } from "../src/db.js";
-import { type ChainReader, pollOnce, registerPot, Watcher } from "../src/indexer.js";
+import { type ChainReader, pollPot, registerPot, Watcher } from "../src/indexer.js";
 import { potEvents, potInfo } from "./helpers.js";
 
 function fakeChain(pageSize: number): ChainReader & { requests: unknown[] } {
@@ -24,6 +24,13 @@ function fakeChain(pageSize: number): ChainReader & { requests: unknown[] } {
       };
     },
   };
+}
+
+/** Reads every pot once, and says how many rows were new. */
+async function pollOnce(s: Store, chain: ChainReader, pageSize?: number) {
+  let n = 0;
+  for (const pot of s.pots()) n += (await pollPot(s, chain, pot, pageSize)).length;
+  return n;
 }
 
 describe("indexer", () => {
@@ -110,9 +117,13 @@ describe("reading pots in proportion to who is looking", () => {
     };
     s.addPot(potInfo, 1);
     s.addPot({ ...potInfo, id: TWO }, 1);
-    const w = new Watcher(s, chain, 5000, () => t);
+    const ringing = new Set<string>();
+    const w = new Watcher(s, chain, 5000, () => t, {
+      on: (id) => (ringing.has(id) ? [id] : []),
+      heard: async () => {},
+    });
     const count = () => reads.splice(0).length;
-    return { w, count, reads, pass: (ms: number) => (t += ms) };
+    return { w, count, reads, ringing, pass: (ms: number) => (t += ms) };
   }
 
   it("reads an open pot every round and the others every three hours", async () => {
@@ -132,6 +143,33 @@ describe("reading pots in proportion to who is looking", () => {
     pass(3 * HOUR);
     await w.round();
     expect(count()).toBe(2);
+  });
+
+  it("never misses a round for a pot with a phone that rings", async () => {
+    const { w, count, reads, ringing, pass } = watching();
+    await w.round();
+    count();
+    ringing.add(TWO);
+    for (let i = 0; i < 3; i++) {
+      pass(5000);
+      await w.round();
+    }
+    expect(reads).toEqual([TWO, TWO, TWO]);
+  });
+
+  it("passes on what is new, once", async () => {
+    const s = new Store();
+    const heard: string[][] = [];
+    s.addPot(potInfo, 6264111);
+    const w = new Watcher(s, fakeChain(100), 5000, Date.now, {
+      on: () => [],
+      heard: async (pot, news) => void heard.push([pot.id, ...news.map((a) => a.kind)]),
+    });
+    await w.look(ONE);
+    await w.round();
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toHaveLength(10);
+    expect(heard[0]?.[0]).toBe(ONE);
   });
 
   it("reads a quiet pot before its next visitor gets an answer, and once for all who ask", async () => {

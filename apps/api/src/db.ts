@@ -146,6 +146,11 @@ export class Store {
     return r ? (JSON.parse(r.info) as PotRecord) : null;
   }
 
+  /** A visitor's demo family? */
+  isDemo(id: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM pots WHERE id = ? AND demo = 1").get(id);
+  }
+
   /** Is `addr` a member of any pot this server indexes? */
   isMemberAnywhere(addr: string): boolean {
     return this.pots().some((p) => p.members.some((m) => m.addr === addr));
@@ -179,14 +184,14 @@ export class Store {
     this.db.prepare("UPDATE pots SET next_ledger = ? WHERE id = ?").run(ledger, id);
   }
 
-  /** Stores decoded events; repeats (same event id) are ignored. Returns rows added. */
-  insert(rows: Activity[]): number {
+  /** Stores decoded events; repeats (same event id) are ignored. Returns the ones that were new. */
+  insert(rows: Activity[]): Activity[] {
     const st = this.db.prepare(
       `INSERT OR IGNORE INTO activity
        (event_id, pot, ledger, at, tx, kind, actor, mux_id, to_addr, amount, bill_id, category, detail, note)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    let added = 0;
+    const added: Activity[] = [];
     this.db.exec("BEGIN");
     try {
       for (const a of rows) {
@@ -206,7 +211,7 @@ export class Store {
           a.detail === null ? null : JSON.stringify(a.detail),
           a.note ?? null,
         );
-        added += Number(r.changes);
+        if (r.changes) added.push(a);
       }
       this.db.exec("COMMIT");
     } catch (e) {
