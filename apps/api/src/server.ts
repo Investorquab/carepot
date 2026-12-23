@@ -1,17 +1,17 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { type RawEvent, toUnits } from "@carepot/core";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { RawEvent } from "@carepot/core";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
-import { Address, nativeToScVal, Operation, type rpc } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, type rpc } from "@stellar/stellar-sdk";
 import type { Context } from "hono";
 import { once, open, ownKeys, topUp } from "./accounts.js";
 import { AnchorBoard, settle } from "./anchor.js";
 import { createApp } from "./app.js";
 import { BankDesk } from "./bank.js";
-import { EURC, EURC_SAC, server, TESTNET, USDC, USDC_SAC } from "./chain.js";
+import { EURC, EURC_SAC, retry, server, TESTNET, transfer, USDC, USDC_SAC, whyOf } from "./chain.js";
 import { Store } from "./db.js";
 import { type DemoCall, type DemoInfo, signDemoCall } from "./demo.js";
 import { constructorArgs, DraftBoard } from "./drafts.js";
@@ -92,18 +92,6 @@ export type Config = ReturnType<typeof readConfig>;
 
 const MARKET_RECEIPT = fileURLToPath(new URL("../demo-receipts/market.jpg", import.meta.url));
 
-/** Sends USDC between accounts; it needs the sender's signature. */
-const transfer = (from: string, to: string, usdc: string) =>
-  Operation.invokeContractFunction({
-    contract: USDC_SAC,
-    function: "transfer",
-    args: [
-      nativeToScVal(from, { type: "address" }),
-      nativeToScVal(to, { type: "address" }),
-      nativeToScVal(toUnits(usdc), { type: "i128" }),
-    ],
-  });
-
 export async function start(cfg: Config) {
   const dataDir = cfg.dbPath === ":memory:" ? null : dirname(cfg.dbPath);
   if (dataDir) mkdirSync(dataDir, { recursive: true });
@@ -135,8 +123,11 @@ export async function start(cfg: Config) {
     ? new ChannelsClient({ baseUrl: cfg.channelsUrl, apiKey: cfg.channelsKey })
     : null;
   if (!channels) console.log("[api] no CHANNELS_API_KEY: paying network fees from our own testnet accounts");
-  const bills = shared(readBills, 1500);
-  const proposals = shared(readProposals, 1500);
+  const bills = shared(
+    (pot: string, from: bigint | null, limit: number) => retry(() => readBills(pot, from, limit), 3, 500),
+    1500,
+  );
+  const proposals = shared((pot: string) => retry(() => readProposals(pot), 3, 500), 1500);
   const pay = submitter(channels, payers);
   const submit = async (func: string, auth: string[]) => {
     try {
@@ -185,7 +176,7 @@ export async function start(cfg: Config) {
   /** Test USDC from the anchor's account, which tops itself up on the testnet DEX. */
   const sendUsdc = async (to: string, usdc: string) => {
     await anchorReady();
-    const { hash } = await payers.send(transfer(anchor, to, usdc), [keys.anchor]);
+    const { hash } = await payers.send(transfer(USDC_SAC, anchor, to, usdc), [keys.anchor]);
     void topUp(anchor, 300, "3000").catch((e) => console.error("[anchor]", (e as Error).message));
     return { hash };
   };
@@ -356,7 +347,7 @@ export async function start(cfg: Config) {
   const every = (name: string, ms: number, round: () => Promise<unknown>) => {
     void (async () => {
       while (!stopped) {
-        await round().catch((e) => console.error(`[${name}]`, (e as Error).message.slice(0, 300)));
+        await round().catch((e) => console.error(`[${name}]`, whyOf(e).slice(0, 300)));
         await new Promise((r) => setTimeout(r, ms));
       }
     })();
@@ -425,6 +416,6 @@ export async function start(cfg: Config) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   await start(readConfig());
 }

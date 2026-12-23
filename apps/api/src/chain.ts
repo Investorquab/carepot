@@ -1,9 +1,11 @@
+import { toUnits } from "@carepot/core";
 import {
   Asset,
   BASE_FEE,
   Horizon,
   Keypair,
   Networks,
+  nativeToScVal,
   Operation,
   rpc,
   TransactionBuilder,
@@ -32,13 +34,24 @@ export const horizon = new Horizon.Server(TESTNET.horizonUrl);
 const PASSING =
   /queue full|retry later|try again|timeout|timed out|fetch failed|ECONNRESET|ETIMEDOUT|50[234]|429/i;
 
+/** What went wrong, also for errors whose own message is empty (Node's AggregateError keeps it in `code`). */
+export function whyOf(e: unknown): string {
+  const x = e as {
+    message?: string;
+    code?: string;
+    name?: string;
+    cause?: { message?: string; code?: string };
+  };
+  return [x?.message || x?.name, x?.code, x?.cause?.message, x?.cause?.code].filter(Boolean).join(" ");
+}
+
 /** Runs `fn` again, waiting longer each time, when testnet has one of its passing hiccups. */
 export async function retry<T>(fn: () => Promise<T>, tries = 4, waitMs = 1500): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await fn();
     } catch (e) {
-      const msg = (e as Error).message;
+      const msg = whyOf(e);
       if (i >= tries || !PASSING.test(msg)) throw e;
       console.error(`[stellar] ${msg.slice(0, 200)}; trying again`);
       await new Promise((r) => setTimeout(r, waitMs * i));
@@ -54,6 +67,18 @@ export async function friendbot(publicKey: string): Promise<void> {
   });
 }
 
+/** Moves a token between addresses (`to` may be a deposit address). It needs the sender's signature. */
+export const transfer = (token: string, from: string, to: string, amount: string) =>
+  Operation.invokeContractFunction({
+    contract: token,
+    function: "transfer",
+    args: [
+      nativeToScVal(from, { type: "address" }),
+      nativeToScVal(to, { type: "address" }),
+      nativeToScVal(toUnits(amount), { type: "i128" }),
+    ],
+  });
+
 /** Submits classic operations from `kp` through Horizon and waits. Returns the tx hash. */
 export async function classic(kp: Keypair, ops: ReturnType<typeof Operation.payment>[]): Promise<string> {
   const account = await horizon.loadAccount(kp.publicKey());
@@ -63,20 +88,6 @@ export async function classic(kp: Keypair, ops: ReturnType<typeof Operation.paym
   tx.sign(kp);
   const res = await horizon.submitTransaction(tx);
   return res.hash;
-}
-
-/** Trustline for USDC, then buy `usdc` USDC with XLM on the testnet DEX. */
-export async function getUsdc(kp: Keypair, usdc: string): Promise<string> {
-  await classic(kp, [Operation.changeTrust({ asset: USDC })]);
-  return classic(kp, [
-    Operation.pathPaymentStrictReceive({
-      sendAsset: Asset.native(),
-      sendMax: "5000",
-      destination: kp.publicKey(),
-      destAsset: USDC,
-      destAmount: usdc,
-    }),
-  ]);
 }
 
 /**
@@ -95,10 +106,6 @@ export async function buyUsdcFor(to: string, usdc: string): Promise<string> {
       destAmount: usdc,
     }),
   ]);
-}
-
-export async function trustUsdc(kp: Keypair): Promise<string> {
-  return classic(kp, [Operation.changeTrust({ asset: USDC })]);
 }
 
 export async function waitFor(hash: string): Promise<rpc.Api.GetSuccessfulTransactionResponse> {

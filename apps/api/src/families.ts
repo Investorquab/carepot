@@ -2,8 +2,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { toUnits, wAddress } from "@carepot/core";
 import { type Change, Role } from "@carepot/pot-client";
-import { type Keypair, nativeToScVal, Operation } from "@stellar/stellar-sdk";
-import { USDC_SAC } from "./chain.js";
+import type { Keypair } from "@stellar/stellar-sdk";
+import { transfer, USDC_SAC } from "./chain.js";
 import type { Payers } from "./payers.js";
 import { callPot, createPot } from "./pots.js";
 
@@ -112,18 +112,9 @@ export async function makeFamily(d: {
   const toOwnAddress = (who: Who, amount: string) =>
     did(
       `${CAST[who].name} sends ${amount} USDC to their own deposit address`,
-      payers.send(
-        Operation.invokeContractFunction({
-          contract: USDC_SAC,
-          function: "transfer",
-          args: [
-            nativeToScVal(addr[who], { type: "address" }),
-            nativeToScVal(wAddress(pot, WHO.indexOf(who) + 1), { type: "address" }),
-            nativeToScVal(U(amount), { type: "i128" }),
-          ],
-        }),
-        [cast.people[who]],
-      ),
+      payers.send(transfer(USDC_SAC, addr[who], wAddress(pot, WHO.indexOf(who) + 1), amount), [
+        cast.people[who],
+      ]),
     );
   const ask = (what: string, who: Who, change: Change) =>
     act(what, who, "propose", { by: addr[who], change });

@@ -5,7 +5,7 @@ import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { type AnchorBoard, type AnchorDeps, anchorRoutes } from "./anchor.js";
 import { type BankDeps, bankRoutes } from "./bank.js";
-import { USDC_SAC as USDC_SAC_ID } from "./chain.js";
+import { USDC_SAC as USDC_SAC_ID, whyOf } from "./chain.js";
 import type { Store } from "./db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "./demo.js";
 import { checkNew, type Draft, type DraftBoard, problems } from "./drafts.js";
@@ -164,7 +164,7 @@ export function createApp(d: Deps): Hono {
     );
   });
   app.onError((err, c) => {
-    console.error("[api]", err.message);
+    console.error(`[api] ${c.req.method} ${c.req.path}:`, whyOf(err));
     return c.json({ error: "something went wrong" }, 500);
   });
 
