@@ -10,6 +10,7 @@ import { Limiter } from "../src/forwarder.js";
 import { Rates } from "../src/fx.js";
 import { Receipts } from "../src/receipts.js";
 import { RecoveryBoard } from "../src/recovery.js";
+import { AnchorTrouble } from "../src/testanchor.js";
 
 const [tunde, bisi, mama, dayo, pharmacy, stranger] = Array.from({ length: 6 }, () =>
   Keypair.random().publicKey(),
@@ -272,6 +273,10 @@ function setup(withDemo = true, made: string[] = [POT, "CSECOND"]) {
             acted.push({ pot, call });
             return { hash: "a".repeat(64), status: "confirmed" };
           },
+          signInAtTestAnchor: async (pot, who) => {
+            if (who === bisi) throw new AnchorTrouble("Stellar's test anchor didn't answer");
+            return `pass for ${who} of ${pot}`;
+          },
         }
       : undefined,
   });
@@ -380,5 +385,24 @@ describe("demo routes", () => {
     expect((await to(ANCHOR)).status).toBe(200);
     expect(acted[0]?.call).toMatchObject({ method: "pay", to: ANCHOR, amount: 100_000_000n });
     expect((await to(stranger)).status).toBe(400);
+  });
+
+  it("signs a sibling of the visitor's own family in at Stellar's test anchor", async () => {
+    const { app, stock } = setup();
+    await stock(1);
+    const family = await (await app.request(post("/demo/start", {}))).json();
+    const ask = (body: object) => app.request(post("/demo/anchor", { ...family, ...body }));
+    expect((await ask({ token: "guessed", as: tunde })).status).toBe(403);
+    expect((await ask({ as: mama })).status).toBe(400);
+    expect((await ask({ as: stranger })).status).toBe(400);
+    const pass = await ask({ as: tunde });
+    expect([pass.status, await pass.json()]).toEqual([200, { token: `pass for ${tunde} of ${family.pot}` }]);
+    const failed = await ask({ as: bisi });
+    expect([failed.status, await failed.json()]).toEqual([
+      502,
+      { error: "Stellar's test anchor didn't answer" },
+    ]);
+    expect((await ask({ as: tunde })).status).toBe(429);
+    expect((await setup(false).app.request(post("/demo/anchor", { as: tunde }))).status).toBe(404);
   });
 });

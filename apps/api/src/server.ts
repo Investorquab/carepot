@@ -54,6 +54,7 @@ import { RecoveryBoard } from "./recovery.js";
 import { readReleases, wasmPath } from "./releases.js";
 import { siteProof, siteVisitor } from "./site.js";
 import { submitter } from "./submit.js";
+import { customerOf, signInAtTestAnchor } from "./testanchor.js";
 
 /** Settings, all from the environment. Secrets (the Channels key) are never logged. */
 export function readConfig(from: Record<string, string | undefined> = process.env) {
@@ -268,10 +269,14 @@ export async function start(cfg: Config) {
           { ready: cfg.demoReady, perDay: cfg.demoPerDay },
         )
       : null;
+  const keyOf = (member: string) => {
+    const kp = WHO.map((w) => keys.people[w]).find((k) => k.publicKey() === member);
+    if (!kp) throw new Error("not a demo member");
+    return kp;
+  };
   /** Signs a visitor's action as the member they chose, then gives it the checks a wallet's request gets. */
   const act = async (pot: string, call: DemoCall) => {
-    const kp = WHO.map((w) => keys.people[w]).find((k) => k.publicKey() === call.signer);
-    if (!kp) throw new Error("not a demo member");
+    const kp = keyOf(call.signer);
     const signed = await signDemoCall(pot, call, kp, {
       rpcUrl: TESTNET.rpcUrl,
       passphrase: TESTNET.passphrase,
@@ -365,6 +370,8 @@ export async function start(cfg: Config) {
             info: demoInfo,
             families,
             act,
+            signInAtTestAnchor: async (pot: string, who: string) =>
+              signInAtTestAnchor(keyOf(who), customerOf(pot)),
             limiter: new Limiter(20, 5000, Date.now, 500),
             startLimiter: new Limiter(4, cfg.demoPerDay, Date.now, 25),
           },

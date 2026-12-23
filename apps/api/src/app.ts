@@ -26,6 +26,7 @@ import {
   type RecoveryBoard,
   readyRule,
 } from "./recovery.js";
+import { AnchorTrouble } from "./testanchor.js";
 import { readSubscription } from "./webpush.js";
 
 export interface SubmitResult {
@@ -141,6 +142,8 @@ export interface Deps {
     info: DemoInfo;
     families: Pick<Families, "ready" | "take" | "holds" | "full">;
     act(pot: string, call: DemoCall): Promise<SubmitResult>;
+    /** Signs one of this family's people in at Stellar's own test anchor; answers with its pass. */
+    signInAtTestAnchor(pot: string, who: string): Promise<string>;
     limiter: Limiter;
     /** How many new families one visitor may take. */
     startLimiter: Limiter;
@@ -691,6 +694,26 @@ export function createApp(d: Deps): Hono {
     } catch (e) {
       d.store.logRelay("demo-call", pot, check.call.method, null, false);
       return c.json({ success: false, error: String((e as Error).message).slice(0, 300) }, 502);
+    }
+  });
+
+  // A passkey account signs itself in at Stellar's test anchor. The demo's people can't: their keys are here.
+  app.post("/demo/anchor", async (c) => {
+    const demo = d.demo;
+    if (!demo) return c.json({ error: "no demo here" }, 404);
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!b || !demo.families.holds(b.pot, b.token))
+      return c.json({ error: "start a demo family first" }, 403);
+    const who = demo.info.members.find((m) => m.addr === b.as && m.role === 0);
+    if (!who) return c.json({ error: "only siblings add money in the demo" }, 400);
+    if (!demo.limiter.take(await d.ipOf(c)))
+      return c.json({ error: "too many demo actions, try again in a minute" }, 429);
+    try {
+      return c.json({ token: await demo.signInAtTestAnchor(b.pot as string, who.addr) });
+    } catch (e) {
+      logged("signing in at Stellar's test anchor")(e);
+      const error = e instanceof AnchorTrouble ? e.message : "couldn't sign in at Stellar's test anchor";
+      return c.json({ error }, 502);
     }
   });
 

@@ -346,6 +346,7 @@ describe("phones that ring", () => {
           holds: (pot, token) => pot === FAMILY.pot && token === FAMILY.token,
         },
         act: async () => ({}),
+        signInAtTestAnchor: async () => "",
         limiter: new Limiter(1, 1),
         startLimiter: new Limiter(1, 1),
       },
