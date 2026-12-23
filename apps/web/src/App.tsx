@@ -1,7 +1,8 @@
-import { type ComponentType, lazy, Suspense, useEffect } from "react";
+import { type ComponentType, lazy, Suspense, useEffect, useRef } from "react";
 import { Route, Switch, useLocation } from "wouter";
 import { Broken } from "./components/Broken";
 import { Shell } from "./components/Shell";
+import { titleOf } from "./lib/titles";
 import { loadStellar } from "./lib/wallet";
 import { Landing } from "./pages/Landing";
 
@@ -28,8 +29,31 @@ const Start = page((all) => all.Start);
 const Year = page((all) => all.Year);
 const Recovery = lazy(async () => ({ default: (await import("./pages/Recovery")).Recovery }));
 
+/** A new page starts at its top, under its own name. Going back keeps the place. */
+function usePageChange(loc: string) {
+  const back = useRef(false);
+  const last = useRef(loc);
+  useEffect(() => {
+    const on = () => {
+      back.current = true;
+    };
+    addEventListener("popstate", on);
+    return () => removeEventListener("popstate", on);
+  }, []);
+  useEffect(() => {
+    document.title = titleOf(loc);
+    if (last.current === loc) return;
+    last.current = loc;
+    if (!back.current) scrollTo({ top: 0, behavior: "instant" });
+    back.current = false;
+    // Screen readers and the Tab key carry on from the new page, not from a link that is gone.
+    document.querySelector("main")?.focus({ preventScroll: true });
+  }, [loc]);
+}
+
 export function App() {
   const [loc] = useLocation();
+  usePageChange(loc);
   // Fetched while the visitor reads, so that the next tap doesn't wait for it.
   const next = loc === "/" ? loadPages : loadStellar;
   useEffect(() => {

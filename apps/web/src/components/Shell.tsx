@@ -48,7 +48,7 @@ export function Shell({
           </nav>
         </div>
       </header>
-      <main className="shell-main">
+      <main className="shell-main" tabIndex={-1}>
         {lostTouch && (
           <p className="note" role="status">
             Can't reach the Carepot server right now. This is how the pot looked a moment ago.
