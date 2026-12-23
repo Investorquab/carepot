@@ -75,7 +75,7 @@ function HeroLoop() {
         <p className="small">
           Mama → Ring Road Clinic, hospital.
           <br />
-          Over her daily limit, so a sibling decides.
+          Over her daily limit, so the family decides.
         </p>
       </div>
     </div>
@@ -135,7 +135,7 @@ const STEPS = [
     img: "/screens/held.webp",
     alt: "Tunde's home screen: a held clinic bill with Approve and Decline buttons.",
     title: "Over the limit, the family is asked",
-    text: "A bill over her daily or monthly limit waits in the pot. One sibling approves and it pays. Nobody can take money out alone.",
+    text: "A bill over her daily or monthly limit waits in the pot. Someone else in the family approves and it pays. Nobody can approve their own.",
   },
   {
     img: "/screens/ledger.webp",
@@ -154,9 +154,9 @@ export function Landing() {
           <div className="stack">
             <h1 className="hero-title">One pot for Mama. Her children abroad fill it.</h1>
             <p className="hero-sub">
-              Each sibling pays their share from wherever they live. Mama pays the pharmacy from her phone.
-              Anything over her limit waits until a sibling approves. Everyone sees the same ledger, on
-              Stellar.
+              Each sibling pays their share from wherever they live. Mama pays the pharmacy from her phone,
+              straight into its bank account. Anything over her limit waits until someone else in the family
+              says yes. Everyone sees the same ledger, on Stellar.
             </p>
             <div className="row hero-cta">
               <Link href="/demo" className="btn clay big">
@@ -234,7 +234,10 @@ export function Landing() {
               <h3>The contract enforces</h3>
               <ul className="ticks">
                 <li>Mama's and the carer's daily and monthly spending limits.</li>
-                <li>Anything over a limit waits until enough siblings approve. The family sets how many.</li>
+                <li>
+                  Anything over a limit waits until enough brothers, sisters and carers approve. The family
+                  sets how many.
+                </li>
                 <li>
                   Nobody approves their own bill. A payment to a family member always waits for the others.
                 </li>
@@ -244,12 +247,13 @@ export function Landing() {
                 <li>Money added in the app is recorded against the sibling who added it.</li>
                 <li>The first payment to someone new waits for the family, until a vote trusts them.</li>
                 <li>
-                  A reserve stays in the pot for emergencies. An emergency to a trusted hospital pays on one
-                  yes; to anyone else, one yes pays only up to the reserve.
+                  A reserve stays in the pot for emergencies. One yes can send at most what is left of it each
+                  month, or what the family lets that hospital receive. More needs the usual approvals.
                 </li>
                 <li>
-                  Limits, trusted payees and the reserve change only by a family vote: a majority of the
-                  siblings and carers, open for a week.
+                  Limits, trusted payees and the reserve change only by a family vote. Letting more money out
+                  never takes fewer people than paying a bill does, so a small group can't vote its way past
+                  the approvals.
                 </li>
                 <li>
                   Hours of care are logged by the person who gave them, on the same ledger as the money.
@@ -267,7 +271,10 @@ export function Landing() {
                 <li>
                   Deposits to W addresses, credited to each sibling by our indexer from the address they used.
                 </li>
-                <li>Payee names, taken from the note on each bill.</li>
+                <li>
+                  Names of people the family hasn't voted on yet. They are shown as the word of whoever asks,
+                  with a warning when one copies a trusted name.
+                </li>
               </ul>
             </div>
           </div>
@@ -342,6 +349,11 @@ export function Landing() {
             <li>
               <b>W deposit addresses</b> (Protocol 30): each sibling gets their own address into the pot, so a
               transfer from any wallet is credited to them.
+            </li>
+            <li>
+              <b>M addresses for bank accounts</b>: an anchor pays many shops from one account. Each shop's
+              bank account gets its own number inside the address, so the family can trust the pharmacy
+              without trusting everybody else the anchor pays.
             </li>
             <li>
               <b>Passkey smart accounts</b> from OpenZeppelin's Smart Account Kit: Mama signs with her phone's

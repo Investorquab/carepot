@@ -63,7 +63,7 @@ export function Recovery({ id }: { id: string }) {
             <p>
               The demo family's keys are held by the Carepot server so you can try every role, so there is no
               phone to lose here. Recovery works on a real family pot, where everyone signs with their own
-              passkey. It is tested end to end on testnet with real passkeys.
+              passkey. It is tested end to end on testnet, with the test passkeys built into Chrome.
             </p>
           </section>
         ) : (
