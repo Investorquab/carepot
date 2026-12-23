@@ -9,13 +9,14 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "e2e": "NODE_USE_ENV_PROXY=1 tsx e2e/live.ts",
-    "e2e:demo": "NODE_USE_ENV_PROXY=1 tsx e2e/demo.ts",
-    "e2e:recovery": "NODE_USE_ENV_PROXY=1 tsx e2e/recovery.ts",
-    "e2e:eurc": "NODE_USE_ENV_PROXY=1 tsx e2e/eurc.ts",
-    "e2e:setup": "NODE_USE_ENV_PROXY=1 tsx e2e/setup.ts",
-    "e2e:cashout": "NODE_USE_ENV_PROXY=1 tsx e2e/cashout.ts",
-    "recovery:proof": "NODE_USE_ENV_PROXY=1 tsx e2e/recovery-proof.ts"
+    "e2e:judge": "tsx e2e/judge.ts",
+    "e2e:family": "tsx e2e/family.ts",
+    "e2e:demo": "tsx e2e/demo.ts",
+    "e2e:setup": "tsx e2e/setup.ts",
+    "e2e:recovery": "tsx e2e/recovery.ts",
+    "e2e:recovery-rules": "tsx e2e/recovery-rules.ts",
+    "e2e:cashout": "tsx e2e/cashout.ts",
+    "e2e:eurc": "tsx e2e/eurc.ts"
   },
   "dependencies": {
     "@carepot/core": "workspace:*",
@@ -37,6 +38,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "playwright-core": "1.63.0",
     "tsx": "4.23.16",
     "vite": "8.4.4",
     "vitest": "5.1.2"

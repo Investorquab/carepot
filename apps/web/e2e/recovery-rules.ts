@@ -1,7 +1,7 @@
 // Testnet proof of family recovery on an OpenZeppelin smart account
 // (stellar-accounts v0.8.0): two siblings' recovery keys add a new key for
 // Mama after she loses her phone; one sibling alone can't.
-// Run: pnpm --filter @carepot/web recovery:proof
+//   pnpm --filter @carepot/web e2e:recovery-rules
 import { Keypair, Operation, rpc, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { createCallContractContext, createDelegatedSigner } from "smart-account-kit";
 import { Client as Account } from "smart-account-kit-bindings";
@@ -119,11 +119,10 @@ log("Mama adds the recovery rule", await sendAsAccount(payer, account, addRule, 
 const addNew = await funcOf(
   acct.add_signer({ context_rule_id: 0, signer: createDelegatedSigner(mamaNew.publicKey()) }),
 );
-let alone = "refused";
-try {
-  await sendAsAccount(payer, account, addNew, 1, [tunde]);
-  alone = "ACCEPTED";
-} catch {}
+const alone = await sendAsAccount(payer, account, addNew, 1, [tunde]).then(
+  () => "accepted",
+  (e: Error) => e.message.split("\n")[0] ?? "",
+);
 log(`Tunde alone: ${alone}`);
 log("Tunde and Bisi add Mama's new key", await sendAsAccount(payer, account, addNew, 1, [tunde, bisi]));
 const lostId = (await acct.get_signer_id({ signer: createDelegatedSigner(mamaOld.publicKey()) }))
@@ -133,4 +132,7 @@ log("Tunde and Bisi remove the lost key", await sendAsAccount(payer, account, re
 
 const rename = await funcOf(acct.update_context_rule_name({ context_rule_id: 1, name: "Family recovery" }));
 log("Mama's new key signs alone", await sendAsAccount(payer, account, rename, 0, [mamaNew]));
-log(alone === "refused" ? "PASS" : "FAIL: one sibling could recover alone");
+// The account itself has to say no; a lost connection doesn't count as a refusal.
+const refused = alone.includes("Error(Auth");
+log(refused ? "all checks passed" : "FAIL: the account didn't refuse one sibling alone");
+process.exit(refused ? 0 : 1);

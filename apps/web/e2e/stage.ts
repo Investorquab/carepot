@@ -1,0 +1,209 @@
+// What the end-to-end runs share: a Carepot server and the web app in front of
+// it, started from this repository, and the phones that open it. Everything
+// runs on Stellar testnet. The app calls /api on its own address, as it does in
+// production. Browsers: `pnpm --filter @carepot/web exec playwright-core install chromium`.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type BrowserContext, chromium, type Page } from "playwright-core";
+import { build, preview } from "vite";
+import { type Config, readConfig, start } from "../../api/src/server.js";
+
+const web = fileURLToPath(new URL("../", import.meta.url));
+const notes = fileURLToPath(new URL("../../../private/evidence", import.meta.url));
+const OUT = existsSync(notes) ? notes : join(tmpdir(), "carepot-e2e");
+const SHOTS = join(OUT, "screens");
+mkdirSync(SHOTS, { recursive: true });
+
+/** A port nobody is using. */
+const freePort = () =>
+  new Promise<number>((ok, no) => {
+    const s = createServer();
+    s.once("error", no);
+    s.listen(0, "127.0.0.1", () => {
+      const a = s.address();
+      s.close(() => ok(typeof a === "object" && a ? a.port : 0));
+    });
+  });
+
+/** A free testnet key for OpenZeppelin Channels, for runs that check the fees go through it. */
+export async function channelsKey(): Promise<string> {
+  const r = (await (await fetch("https://channels.openzeppelin.com/testnet/gen")).json()) as Record<
+    string,
+    string
+  >;
+  const key = r.apiKey ?? r.api_key ?? r.key ?? r.token;
+  if (!key) throw new Error("no Channels key");
+  return key;
+}
+
+/** Someone's phone, signed in with a passkey account. */
+export interface Phone {
+  page: Page;
+  addr: string;
+}
+
+/**
+ * A person's phone here is a browser of its own. Their passkeys are made and
+ * used by Chrome's built-in test authenticator (WebAuthn over DevTools): the
+ * keys and signatures are real P-256 ones that the contracts on testnet check,
+ * but no fingerprint or face is involved.
+ */
+export async function stage(name: string, settings: Partial<Config> = {}) {
+  const log = (...a: unknown[]) => console.log(`[${name}]`, ...a);
+  const failures: string[] = [];
+  const check = (what: string, ok: boolean, got?: unknown) => {
+    log(`${ok ? "ok  " : "FAIL"} ${what}${got === undefined ? "" : `: ${JSON.stringify(got)}`}`);
+    if (!ok) failures.push(what);
+  };
+
+  const [port, sitePort] = [await freePort(), await freePort()];
+  const app = `http://localhost:${sitePort}`;
+  const server = await start({
+    ...readConfig({}),
+    dbPath: ":memory:",
+    demo: false,
+    pollMs: 2000,
+    publicUrl: `${app}/api`,
+    ...settings,
+    port,
+  });
+  process.env.CAREPOT_API = `http://localhost:${port}`;
+  const dist = `dist-e2e-${name}`;
+  await build({ root: web, logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
+  const site = await preview({
+    root: web,
+    logLevel: "error",
+    build: { outDir: dist },
+    preview: { port: sitePort, strictPort: true },
+  });
+  const browser = await chromium.launch();
+  log(`app ${app}, server ${process.env.CAREPOT_API}`);
+
+  /** A phone-sized browser of its own: its own storage, and its own passkeys when `passkeys` is set. */
+  async function phone(who: string, o: { passkeys?: boolean } = {}): Promise<Page> {
+    const ctx: BrowserContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+    });
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => check(`${who}'s phone shows no script error`, false, e.message));
+    page.on("response", async (r) => {
+      // A server without the demo says so with a 404.
+      if (r.url() === `${app}/api/demo` && r.status() === 404) return;
+      if (r.url().startsWith(`${app}/api`) && r.status() >= 400)
+        log(
+          `(${who}) ${r.status()} ${r.url().slice(app.length)}`,
+          (await r.text().catch(() => "")).slice(0, 300),
+        );
+    });
+    if (o.passkeys) {
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send("WebAuthn.enable");
+      await cdp.send("WebAuthn.addVirtualAuthenticator", {
+        options: {
+          protocol: "ctap2",
+          transport: "internal",
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
+      });
+    }
+    return page;
+  }
+
+  /** Someone who makes a passkey account in the app, on a phone of their own. */
+  async function signUp(name: string): Promise<Phone> {
+    const page = await phone(name, { passkeys: true });
+    await page.goto(`${app}/me`);
+    await page.getByLabel("Your first name").fill(name);
+    await page.getByRole("button", { name: "Create my passkey" }).click();
+    const addr = (await page.getByTestId("my-address").textContent({ timeout: 120_000 }))?.trim() ?? "";
+    return { page, addr };
+  }
+
+  /** Opens the demo and becomes someone in a family of this visitor's own. Returns their pot's page. */
+  async function demoFamily(page: Page, who: string) {
+    await page.goto(`${app}/demo`);
+    await page.getByRole("button", { name: new RegExp(`^${who}`) }).click({ timeout: 60_000 });
+    await page.waitForURL(/\/pot\/C[A-Z2-7]{55}$/, { timeout: 180_000 });
+    return page.url();
+  }
+  /** Changes person in the demo, with the menu in its banner. */
+  async function become(page: Page, who: string) {
+    const you = page.getByLabel("You are");
+    const option = you.locator("option").filter({ hasText: new RegExp(`^${who}`) });
+    await you.selectOption(await option.getAttribute("value"));
+  }
+
+  /** Tells the server about a pot made outside the app. */
+  const register = (pot: { pot: string; fromLedger: number }) =>
+    fetch(`${app}/api/pots`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: pot.pot, fromLedger: pot.fromLedger }),
+    });
+  /** Asks the server something, through the app's own address. */
+  const api = async <T>(path: string): Promise<T> => (await fetch(`${app}/api${path}`)).json() as Promise<T>;
+
+  /** Waits for the result sheet to say `title`, and closes it. Returns what it said, and its transaction. */
+  async function said(page: Page, title: string | RegExp, o: { keep?: boolean } = {}) {
+    const sheet = page.getByRole("dialog");
+    try {
+      await sheet.getByRole("heading", { name: title, exact: true }).waitFor({ timeout: 180_000 });
+    } catch (e) {
+      log("the sheet said:", await sheet.textContent({ timeout: 1000 }).catch(() => "(no sheet)"));
+      await shot(page, `${name}-stuck`);
+      throw e;
+    }
+    const text = (await sheet.textContent()) ?? "";
+    const tx = await sheet.getByRole("link", { name: "See it on Stellar" }).getAttribute("href");
+    if (!o.keep) await sheet.getByRole("button", { name: /^(Done|Close)$/ }).click();
+    return { text, tx: tx?.split("/").pop() ?? "" };
+  }
+
+  /** Where a picture is kept. */
+  const file = (picture: string) => join(SHOTS, `${picture}.png`);
+  const shot = async (page: Page, picture: string, fullPage = true) => {
+    // The menu sticks to the top of the window, so a picture of a whole page starts there.
+    if (fullPage) await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({ path: file(picture), fullPage });
+  };
+
+  return {
+    log,
+    check,
+    app,
+    server,
+    phone,
+    signUp,
+    demoFamily,
+    become,
+    register,
+    api,
+    said,
+    file,
+    shot,
+    browser,
+    /** Keeps what the run found next to the other evidence. */
+    save: (name: string, what: Record<string, unknown>) =>
+      writeFileSync(
+        join(OUT, `${name}.json`),
+        `${JSON.stringify({ at: new Date().toISOString(), ...what, failures }, null, 2)}\n`,
+      ),
+    stopServer: () => server.stop(),
+    async end(): Promise<never> {
+      await browser.close();
+      site.httpServer.close();
+      server.stop();
+      log(failures.length ? `${failures.length} check(s) failed` : "all checks passed");
+      process.exit(failures.length ? 1 : 0);
+    },
+  };
+}
+export type Stage = Awaited<ReturnType<typeof stage>>;
