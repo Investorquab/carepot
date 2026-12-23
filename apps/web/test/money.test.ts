@@ -116,6 +116,7 @@ describe("a EURC pot", () => {
       expect(toPotUnits(10, "USD", rates)).toBe(0n);
       expect(usableCurrency("Houston", rates)).toBe("EUR");
       expect(usableCurrency("Houston", withEur)).toBe("USD");
+      expect(usableCurrency(undefined, withEur)).toBe("EUR"); // somebody who isn't in the family
       expect(usableCurrency("Paris", undefined)).toBe("EUR");
       expect(nairaSource(withEur)).toContain("The pot holds euros (EURC)");
     } finally {

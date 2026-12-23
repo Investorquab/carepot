@@ -68,10 +68,10 @@ export function displayAmount(
   return (all / one).toFixed(currency === "NGN" ? 0 : 2);
 }
 
-/** The member's own currency when a rate for it is known, else US dollars. */
+/** The member's own currency when a rate for it is known. Somebody just looking sees the pot's own money. */
 export function usableCurrency(city: string | undefined, rates: Rates | undefined): Currency {
-  const want = currencyFor(city);
   const base = potToken.base;
+  const want = city ? currencyFor(city) : base;
   if (want === base) return want;
   // Showing anything but the pot's own money needs a rate; a euro pot also needs the euro rate.
   const bridge = base === "USD" || Boolean(rates?.EUR);
