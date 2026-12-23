@@ -30,13 +30,6 @@ import { EURC_SAC, USDC_SAC } from "./chain.js";
 export const PAY_IN = { min: 1, max: 50, perPotDay: 6, perDay: 300 } as const;
 const PAY_IN_EXPIRES_MS = 3_600_000;
 
-export interface BankView {
-  /** "GTBank ••4821" */
-  label: string;
-  /** What the family called this payee, if they were asked before it was trusted. */
-  name: string | null;
-}
-
 export interface Payout {
   billId: string | null;
   tx: string;
@@ -72,9 +65,6 @@ export class BankDesk {
     db.exec(`CREATE TABLE IF NOT EXISTS bank_accounts (
       id TEXT PRIMARY KEY, bank TEXT NOT NULL, last4 TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS bank_names (
-      pot TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (pot, id)
-    );
     CREATE TABLE IF NOT EXISTS bank_payouts (
       event_id TEXT PRIMARY KEY, tx TEXT NOT NULL, pot TEXT NOT NULL, id TEXT NOT NULL,
       amount TEXT NOT NULL, ngn INTEGER NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL
@@ -96,17 +86,11 @@ export class BankDesk {
   }
 
   /** The address that pays one bank account, remembered with its bank and last four digits. */
-  addressFor(bank: string, number: string, asked?: { pot: string; name: string }): string {
+  addressFor(bank: string, number: string): string {
     const id = this.idFor(bank, number);
     this.db
       .prepare("INSERT OR IGNORE INTO bank_accounts (id, bank, last4) VALUES (?, ?, ?)")
       .run(id, bank, number.slice(-4));
-    if (asked)
-      this.db
-        .prepare(
-          "INSERT INTO bank_names (pot, id, name) VALUES (?, ?, ?) ON CONFLICT(pot, id) DO UPDATE SET name = excluded.name",
-        )
-        .run(asked.pot, id, asked.name);
     return mAddress(this.account, id);
   }
 
@@ -126,17 +110,16 @@ export class BankDesk {
     return r ? `${r.bank} ••${r.last4}` : null;
   }
 
-  /** What to show for these addresses in this pot; addresses that aren't bank accounts here are left out. */
-  describe(pot: string, addresses: string[]): Record<string, BankView> {
-    const out: Record<string, BankView> = {};
+  /**
+   * Which of these addresses are bank accounts here, as "GTBank ••4821". The bank
+   * says nothing about whose they are: that name comes from the family.
+   */
+  labels(addresses: string[]): Record<string, string> {
+    const out: Record<string, string> = {};
     for (const a of new Set(addresses)) {
       const id = this.idIn(a);
       const label = id && this.labelOf(id);
-      if (!id || !label) continue;
-      const n = this.db.prepare("SELECT name FROM bank_names WHERE pot = ? AND id = ?").get(pot, id) as
-        | { name: string }
-        | undefined;
-      out[a] = { label, name: n?.name ?? null };
+      if (label) out[a] = label;
     }
     return out;
   }
@@ -324,10 +307,7 @@ export function bankRoutes(app: Hono, d: BankDeps, ipOf: (c: Context) => string 
       return c.json({ error: "choose a bank from the list" }, 400);
     if (typeof b.dest !== "string" || !/^\d{10}$/.test(b.dest))
       return c.json({ error: "a Nigerian account number has 10 digits" }, 400);
-    const name = typeof b.name === "string" ? b.name.trim() : "";
-    if (name.length > 40) return c.json({ error: "the name is too long" }, 400);
-    const pot = typeof b.pot === "string" && d.potAsset(b.pot) ? b.pot : null;
-    const address = d.desk.addressFor(b.dest_extra, b.dest, pot && name ? { pot, name } : undefined);
+    const address = d.desk.addressFor(b.dest_extra, b.dest);
     const { account, id } = parseMAddress(address);
     return c.json({
       id: id.toString(),

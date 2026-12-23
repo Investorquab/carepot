@@ -207,7 +207,7 @@ describe("bank accounts among a pot's payees", () => {
     });
     store.addPot({ ...potInfo, payees: [{ addr: bank, name: "Bodija market stall", limit: "0" }] }, 1);
     const p = await (await app.request(`/pots/${potInfo.id}`)).json();
-    expect(p.banks).toEqual({ [bank]: { label: "Opay ••1164", name: null } });
+    expect(p.banks).toEqual({ [bank]: "Opay ••1164" });
     expect(await (await app.request(`/pots/${potInfo.id}/payouts`)).json()).toEqual([]);
     expect((await app.request("/pots/CUNKNOWN/payouts")).status).toBe(404);
     // Wallets on any site may ask the bank; it is part of the anchor.

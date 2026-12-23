@@ -187,7 +187,11 @@ export function createApp(d: Deps): Hono {
   // ------------------------------------------------ setting up a family pot
   if (d.drafts) {
     const dr = d.drafts;
-    const withProblems = (x: Draft) => ({ ...x, problems: problems(x) });
+    const withProblems = (x: Draft) => ({
+      ...x,
+      problems: problems(x),
+      banks: d.bank?.desk.labels(x.payees.map((p) => p.addr)),
+    });
     const body = async (c: Context) => (await c.req.json().catch(() => null)) as unknown;
 
     app.post("/drafts", async (c) => {
@@ -317,7 +321,7 @@ export function createApp(d: Deps): Hono {
         },
         shares,
         // Bank accounts at the test anchor among the people this pot pays.
-        banks: d.bank?.desk.describe(id, [...(pot.payees ?? []).map((p) => p.addr), ...d.store.paidTo(id)]),
+        banks: d.bank?.desk.labels([...(pot.payees ?? []).map((p) => p.addr), ...d.store.paidTo(id)]),
         period: {
           index,
           start: periodStart,
@@ -596,7 +600,7 @@ export function createApp(d: Deps): Hono {
     const pot = b.pot as string;
     const check = checkDemoAct(b, demo.info, {
       hasReceipt: (h) => d.receipts.has(pot, h),
-      atAnchor: (addr) => addr === d.anchor?.account || !!d.bank?.desk.describe(pot, [addr])[addr],
+      atAnchor: (addr) => addr === d.anchor?.account || !!d.bank?.desk.labels([addr])[addr],
     });
     if (!check.ok) return c.json({ success: false, error: check.error }, 400);
     if (!demo.limiter.take(await d.ipOf(c)))

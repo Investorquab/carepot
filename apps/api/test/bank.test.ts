@@ -63,13 +63,11 @@ describe("bank accounts as payees", () => {
   it("keeps the last four digits and never the whole number", () => {
     const store = new Store();
     const d = new BankDesk(store.db, ANCHOR, KEY);
-    const a = d.addressFor("GTBank", "0123456789", { pot: POT, name: "Iya Basira" });
-    expect(d.describe(POT, [a, "GELSEWHERE", mAddress(ANCHOR, 5n)])).toEqual({
-      [a]: { label: "GTBank ••6789", name: "Iya Basira" },
+    const a = d.addressFor("GTBank", "0123456789");
+    expect(d.labels([a, "GELSEWHERE", mAddress(ANCHOR, 5n)])).toEqual({
+      [a]: "GTBank ••6789",
     });
-    // The name one family uses isn't shown to another.
-    expect(d.describe("COTHER", [a])[a]?.name).toBeNull();
-    const all = ["bank_accounts", "bank_names"].map((t) => store.db.prepare(`SELECT * FROM ${t}`).all());
+    const all = store.db.prepare("SELECT * FROM bank_accounts").all();
     expect(JSON.stringify(all)).not.toContain("0123456789");
   });
 
@@ -145,7 +143,7 @@ describe("the bank's routes", () => {
   it("answers a withdrawal the way SEP-6 does, with a memo id that is the bank account's own", async () => {
     const { post } = setup();
     const ask = { asset_code: "USDC", type: "bank_account", dest: "0000004821", dest_extra: "GTBank" };
-    const { status, body } = await post("/sep6/withdraw", { ...ask, pot: POT, name: "Oja Pharmacy" });
+    const { status, body } = await post("/sep6/withdraw", ask);
     expect(status).toBe(200);
     expect(body).toMatchObject({ account_id: ANCHOR, memo_type: "id", label: "GTBank ••4821" });
     expect(body.address).toBe(mAddress(ANCHOR, body.memo as string));
