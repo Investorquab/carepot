@@ -77,7 +77,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 | `e2e:setup` | Invite, join, rules, agree, create. The clinic is paid past Mama's own limit. An emergency nobody answers goes out after ten minutes, and not before |
 | `e2e:demo` | Every role, three languages, a receipt photo checked against its hash on chain, care, WhatsApp, the year |
 | `e2e:rings` | Phones ring with the app closed, one tap opens the bill, the answer rings back, and an emergency called off goes quiet |
-| `e2e:shop` | A shop's code, paid at the counter. The same name on another account, held and turned down. One bill sent as a link |
+| `e2e:shop` | A shop's code, paid at the counter. The same name on another account: held and turned down, never offered again, and a warning on the vote to trust it. One bill sent as a link |
 | `e2e:anchor` | Tunde signs in at Stellar's own test anchor with his passkey, fills in its page, gets its USDC and puts it in the pot. A visitor does the same in the demo. It needs that anchor to be up |
 | `e2e:cashout` | SEP-24: our own anchor's page, a yes from the family, the USDC sent, the (pretend) naira paid out |
 | `e2e:recovery` | The home pages ask the family to get ready, Mama loses her phone, two siblings put her new one on her account, and the old passkey stops working |
@@ -91,7 +91,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 
 | What | Result |
 | --- | --- |
-| Tests in `pnpm check` | 377: 78 for the contract, 216 for the server, 62 for the app, 21 for what they share |
+| Tests in `pnpm check` | 379: 78 for the contract, 216 for the server, 64 for the app, 21 for what they share |
 | Small changes made to the contract to see if the tests notice | 489, of which 44 didn't compile, 441 were noticed and 4 weren't. Those four can't change an answer |
 | Random attack games by a group too small to approve a bill | 6,000, never more than the reserve in a month |
 | Accessibility: 43 screens on a phone and a laptop, checked by axe against WCAG 2.2 A and AA | Nothing found. Axe sees only part of what can be wrong, and nobody with a screen reader has tried it |

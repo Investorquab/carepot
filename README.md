@@ -27,7 +27,7 @@ That opens the app from your checkout at http://localhost:5173, talking to our h
 | Command | What it does |
 | --- | --- |
 | `pnpm verify` | The demo without a browser: it asks the server for a family, acts in it, and checks every result on Stellar's public RPC |
-| `pnpm check` | Lint, types, 377 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
+| `pnpm check` | Lint, types, 379 tests, the build and the contract. Without Rust and stellar-cli 30 it leaves the contract out, and says so |
 
 Every setting is optional and explained in [`apps/api/.env.example`](apps/api/.env.example). To host it yourself, see [docs/deploy.md](docs/deploy.md).
 

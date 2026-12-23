@@ -7,10 +7,10 @@ We attacked our own code: the pot contract, the server and the web app. Each att
 | Date | 22 December 2026 | 23 December 2026 |
 | Code | commit `57b5a9c`, contract v0.2.0 | commit `a39521d`, contract v0.3.0, and everything built since |
 | Why | before the first release families could use | another review found a way round a fix from round one, so the contract was read again from the start |
-| Found | F-1 to F-7 | F-8 to F-15 |
+| Found | F-1 to F-7 | F-8 to F-16 |
 | Result | fixed, F-1 and F-2 in v0.3.0 | fixed, F-8 to F-12 in v0.4.0 (`5039a884…3fd8`) |
 
-**15 findings: 2 High, 7 Medium, 6 Low. All 15 are fixed.** The worst: a smaller group than the family had agreed on could empty the pot (F-1, and F-8 after F-1 was fixed). Pots made before v0.4.0 keep the code they were made with, because nobody can change a pot's code. No pot has ever held real money.
+**16 findings: 2 High, 8 Medium, 6 Low. All 16 are fixed.** The worst: a smaller group than the family had agreed on could empty the pot (F-1, and F-8 after F-1 was fixed). Pots made before v0.4.0 keep the code they were made with, because nobody can change a pot's code. No pot has ever held real money.
 
 Every new pot runs [v0.5.0](https://github.com/Investorquab/carepot/releases/tag/v0.5.0) (`d82e52e4…ef6a`): v0.4.0 and monthly payments. Those were attacked the same way before the release, and [nothing got through](#what-we-tried-that-didnt-work).
 
@@ -51,6 +51,7 @@ Attackers we assumed: a stranger, a stranger with an invite link, one dishonest 
 | F-13 | Medium | Setting up recovery needs to know where an account was made. Anyone could send five made-up records about a member, which used up all five places and kept that member from setting recovery up. | The server takes only a transaction's hash and reads the rest from Stellar. `a44b573`, "reads where a member's account was made from Stellar, whatever a request claims" |
 | F-14 | Low | Naming a member was enough to register a phone for them, so a stranger's phones could push theirs off the list while the family read "Ringing now: Tunde". Found before release. | The member's passkey signs which phone rings for whom. `bd9e8b5`, "rings only a phone that the member's own passkey signed for" |
 | F-15 | Low | The cash-out page kept whole account numbers and names, and only ever showed the last four digits. | It keeps the four digits. Older rows are cut down at the next start. `a538b2e`, "cuts the whole account numbers an older version kept down to four digits" |
+| F-16 | Medium | A vote to trust a payee showed the name and not the bank account behind it. With the pharmacy's name on an account of their own, one member could have talked the others into voting for it. Such an account also stayed in the parent's list of shops after the family had turned it down. | The vote says which account it is, and which one the family knows by that name. An account under a borrowed name is never offered, and typing one in gives the warning. `c41861a`, `e2e:shop` and "leaves out an account under a trusted payee's name, so it can't be picked by mistake" |
 
 ## What we tried that didn't work
 
@@ -68,7 +69,7 @@ Attackers we assumed: a stranger, a stranger with an invite link, one dishonest 
 
 **Signing in at somebody else's anchor.** An anchor chooses what the passkey is asked to sign, so the app reads it first. It refuses a payment, a payment tucked inside the sign-in, another account, another site, halves of two sign-ins, and a sign-in the anchor hasn't signed itself. The server does the same before it signs for the demo's people. All demo families have the same people behind them, so each family is a customer of its own at the anchor, and one visitor can't see another's transfers.
 
-**A swapped shop code.** A code with the pharmacy's name and another account waits for the family, and the person paying and everyone who could approve it see a warning (`e2e:shop`).
+**A swapped shop code.** A code with the pharmacy's name and another account waits for the family, and the person paying and everyone who could approve it see a warning. Afterwards the other account can't be picked from a list, and typing it in by hand gives the same warning (`e2e:shop`).
 
 **Leaks.** No secret in the code, the git history or the built app, and no source maps.
 
