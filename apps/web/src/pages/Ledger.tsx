@@ -3,8 +3,9 @@ import { Link } from "wouter";
 import { describe, Feed } from "../components/Feed";
 import { Shell, Waiting } from "../components/Shell";
 import { txLink } from "../lib/config";
+import { ledgerCsv, save } from "../lib/csv";
 import { categoryLabel, namer, useMember, usePot, viewerCurrency } from "../lib/hooks";
-import { show } from "../lib/money";
+import { potCode, show } from "../lib/money";
 
 const KINDS = [
   { id: "all", label: "Everything" },
@@ -165,6 +166,18 @@ export function Ledger({ id }: { id: string }) {
                   </tbody>
                 </table>
               </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() =>
+                  save(
+                    `carepot-ledger-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ledgerCsv(rows, name, potCode()),
+                  )
+                }
+              >
+                Download for a spreadsheet
+              </button>
             </>
           )}
         </section>
