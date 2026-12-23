@@ -1,59 +1,50 @@
-# Deploying Carepot (testnet)
+# Hosting Carepot (testnet)
 
-Two parts: the web app (static, on Vercel) and the API (Node, on a VPS with Docker).
+Two parts: the web app, static files on Vercel, and the server, one Node process with a SQLite file. To try Carepot on your own machine you need neither: see [How to run](../README.md#how-to-run).
 
-## API on a VPS
+## The server
 
-Needs Docker with the compose plugin, ports 80 and 443 open, and a domain name
-(for example `api.example.com`) whose A record points at the VPS. Caddy gets the
-HTTPS certificate on its own.
-
-No domain? Use the free [sslip.io](https://sslip.io) name for the server's IP: for
-`203.0.113.7` that is `203-0-113-7.sslip.io`. It resolves to the IP and Caddy can
-get a certificate for it.
+Any machine with Docker and its compose plugin, ports 80 and 443 open, and a name that points at it, say `api.example.com`. Caddy gets the HTTPS certificate on its own. Without a domain, [sslip.io](https://sslip.io) gives every address a name: `203-0-113-7.sslip.io` is 203.0.113.7.
 
 ```bash
-git clone <this repository> carepot && cd carepot
-cp apps/api/.env.example deploy/api.env
-mkdir -p deploy/data && sudo chown 1000:1000 deploy/data   # or set CAREPOT_DATA to another folder
+git clone https://github.com/Investorquab/carepot && cd carepot
 ```
 
-Fill in `deploy/api.env`:
-
-| Setting            | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHANNELS_API_KEY` | a testnet key from https://channels.openzeppelin.com/testnet/gen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `POT_WASM_HASHES`  | `0bad37db7cd79bc701712b73872b56dbb42a07b9bf7ace468f7c49129519862f`, the pot contract at release v0.2.0 (trusted payees with their own limit, emergencies that pay themselves after the family's wait) as built and attested by `.github/workflows/release.yml`; a local `stellar contract build --optimize` with the same Rust, CLI and metadata gives the same hash. Comma-separate other hashes to keep serving pots made with them: `2cba05db…1a9864` is release v0.1.0, `e4d108e6…5ab53e85` the same code built without release metadata, `9b9a09d8…47ed79a` from before recovery helpers, `ab90dc9b…a678c0` from before trusted payees and votes. The first hash is also the code new family pots are made from. |
-| `VERIFIED_BUILDS`  | optional, e.g. `0bad37db…19862f=https://github.com/Investorquab/carepot/releases/tag/v0.2.0`. `<wasm hash>=<release url>` pairs, comma separated, for pot code built and attested by the release workflow. Pots running one of them show a verified-build badge.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `POT_DEPLOY_HASH`  | optional. The pot code new family pots are made from when a family sets up its pot in the app ("Start a family pot"). Defaults to the first hash in `POT_WASM_HASHES`. That code must already be uploaded to the network (`seed-demo --wasm` does it).                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `TEST_MONEY`       | optional, `0` turns off the testnet "Get test money" button (50 test USDC per sibling per day, bought on the testnet exchange with a Friendbot account).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `ANCHOR`           | optional, `0` turns off the pretend naira anchor (SEP-24 cash-out on testnet). On first start it makes a testnet account for itself (Friendbot, USDC and EURC trustlines) and keeps its key in `anchor-key.json` next to the database.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `TRUSTED_SITE`     | the Vercel project the web app runs in, as `team/project` (see "Web app on Vercel")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `PUBLIC_URL`       | where people reach this server: the site's address plus `/api`, e.g. `https://carepot.vercel.app/api`. The anchor's links use it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ALLOWED_ORIGINS`  | the web app's address, e.g. `https://carepot.vercel.app`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `DEMO_FILE`        | `data/demo-keys.json` (optional, see below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-
-Then start it:
+```bash
+cp apps/api/.env.example deploy/api.env && mkdir -p deploy/data && sudo chown 1000:1000 deploy/data
+```
 
 ```bash
 API_DOMAIN=api.example.com docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+```bash
 curl https://api.example.com/health
 ```
 
-The database lives in `deploy/data/carepot.sqlite`, and receipt photos in `deploy/data/receipts/`.
+Nothing has to be set for it to run. On the first start it makes its own testnet accounts, puts the pot code on the network if it isn't there, and gets a few demo families ready. For a public site, set these in `deploy/api.env`:
 
-### If the server already runs a reverse proxy
+| Setting | Value |
+| --- | --- |
+| `CHANNELS_API_KEY` | A free testnet key from [OpenZeppelin Channels](https://channels.openzeppelin.com/testnet/gen), which then pays the families' network fees. Without one, the server's own accounts pay. |
+| `TRUSTED_SITE` | The Vercel project the app runs in, as `team/project`. |
+| `PUBLIC_URL` | Where people reach the server: the site's address and `/api`, e.g. `https://carepot.vercel.app/api`. |
 
-The compose file starts its own Caddy on ports 80 and 443. On a server where
-another proxy already holds those ports, start only the API on a localhost port
-and add a site to your proxy:
+The others are explained in [`apps/api/.env.example`](../apps/api/.env.example). New pots are made from the newest release in [`contracts/releases/index.json`](../contracts/releases/index.json), and every release listed there is accepted, so a new version of the contract needs no setting.
+
+**What to keep.** `deploy/data` (or the folder in `CAREPOT_DATA`) holds the database, receipt photos, and the keys of the server's own testnet accounts. The database also has the key that phones know this server by: if it is lost, everyone has to turn ringing on again. Families' money doesn't depend on any of it. The keys are testnet keys, but keep the folder private.
+
+**To update,** pull and run the same `docker compose` command again.
+
+### If the machine already runs a web server
+
+The compose file starts its own Caddy on ports 80 and 443. To use yours instead, start only the server, on a port that only this machine can reach:
 
 ```bash
-CAREPOT_DATA=/opt/carepot-data API_DOMAIN=unused docker compose \
-  -f deploy/docker-compose.yml -f deploy/docker-compose.local-port.yml up -d --build api
+CAREPOT_DATA=/opt/carepot-data API_DOMAIN=unused docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local-port.yml up -d --build api
 ```
 
-For an existing Caddy, the site is:
+Then send a name to it. With Caddy that is:
 
 ```
 api.example.com {
@@ -62,33 +53,39 @@ api.example.com {
 }
 ```
 
-Validate the config and reload Caddy (`caddy validate`, `systemctl reload caddy`)
-so the other sites keep running.
+## The web app
 
-### The demo family (optional)
+A new Vercel project from this repository, with `apps/web` as its root directory.
 
-The demo needs the demo members' testnet keys in `deploy/data/demo-keys.json`.
-Create a new family with `pnpm --filter @carepot/api seed:demo` (it needs the
-contract built with `stellar contract build`, or `--wasm <file>` with the wasm
-from a GitHub release, so the demo pot shows the verified-build badge), then copy `apps/api/data/demo-keys.json`
-to `deploy/data/`. The keys are testnet keys, but keep the file private: anyone
-holding it can act as the demo family. Without the file the API runs with no demo.
+| Variable | Value |
+| --- | --- |
+| `API_ORIGIN` | `https://api.example.com`, the server above |
+| `VITE_REPO_URL` | The repository's address, for the links to the source (optional) |
 
-## Web app on Vercel
+People only ever talk to the site's own address. `apps/web/api/index.ts` passes everything under `/api` on to `API_ORIGIN`, so a phone or an office network that blocks unfamiliar names still works. It sends the visitor's address along with the token Vercel signs for the project, and the server believes the address only with that token (`TRUSTED_SITE`), so every visitor keeps their own limits. To check:
 
-New project from this repository, root directory `apps/web` (Vercel installs
-the pnpm workspace from the repository root). Environment variables:
+```bash
+curl https://carepot.vercel.app/api/health
+```
 
-| Variable        | Value                                       |
-| --------------- | ------------------------------------------- |
-| `API_ORIGIN`    | `https://api.example.com`, the server above |
-| `VITE_REPO_URL` | the public repository link (optional)       |
+`"site":true` means the server accepted the token.
 
-People only ever talk to the site's own address: `apps/web/api/index.ts` passes everything under
-`/api` on to `API_ORIGIN`, so a phone or office network that blocks unfamiliar hosts still works.
-The function sends the visitor's IP with the token Vercel signs for the project, and the server
-believes the IP only with that token (`TRUSTED_SITE`), so rate limits stay per visitor. Check it with
-`curl https://<site>/api/health`: `"site":true` means the server accepted the token.
+Passkeys belong to the name the app is served from. An account made on one domain doesn't sign in on another.
 
-`vercel.json` serves `index.html` for every other route. Passkeys are tied to the
-domain the app is served from, so wallets made on one domain don't sign in on another.
+## A new version of the contract
+
+1. Raise the version in `contracts/pot/Cargo.toml` and run `pnpm bindings` and `pnpm check`.
+2. Build it as `.github/workflows/release.yml` does, put the wasm in `contracts/releases` and its hash at the top of `index.json`. CI builds it again and compares.
+3. Put it on the network and make a new example family:
+
+```bash
+pnpm --filter @carepot/api release:upload
+```
+
+```bash
+pnpm --filter @carepot/api example
+```
+
+4. Push a tag `v<version>`. GitHub builds the same code, attests it and publishes the release. Add the release's address to `index.json` as `page`, and pots made from it show the verified-build badge.
+
+Testnet is reset now and then. After a reset, repeat step 3.
