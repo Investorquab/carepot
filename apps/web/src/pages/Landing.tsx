@@ -87,23 +87,27 @@ function ProofStrip() {
   const proof = useQuery({ queryKey: ["proof"], queryFn: api.proof, refetchInterval: 15_000 });
   const { demo } = useSession();
   const p = proof.data;
-  const items = [
-    ["demo families opened", p?.demoFamilies],
-    ["payments made", p?.payments],
-    ["bills held for the family", p?.held],
-    ["approvals", p?.approvals],
-    ["deposits to W addresses", p?.wDeposits],
-  ].filter(([, n]) => !p || n !== undefined) as [string, number | undefined][];
+  const items = (
+    [
+      ["demo family opened", "demo families opened", p?.demoFamilies],
+      ["payment made", "payments made", p?.payments],
+      ["bill held for the family", "bills held for the family", p?.held],
+      ["approval", "approvals", p?.approvals],
+      ["deposit to a W address", "deposits to W addresses", p?.wDeposits],
+    ] as const
+  ).filter(([, , n]) => !p || n);
+  // A server that has just started has nothing to count yet.
+  if (!items.length) return null;
   return (
     <section className="proof" aria-labelledby="proof-h">
       <h2 id="proof-h" className="eyebrow">
         Live from Stellar testnet, counted from each pot's events
       </h2>
       <ul className="proof-items">
-        {items.map(([label, n]) => (
-          <li key={label}>
+        {items.map(([one, more, n]) => (
+          <li key={more}>
             <b className="num">{n === undefined ? "–" : n.toLocaleString("en-GB")}</b>
-            <span>{label}</span>
+            <span>{n === 1 ? one : more}</span>
           </li>
         ))}
       </ul>
