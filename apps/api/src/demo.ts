@@ -27,10 +27,10 @@ export interface DemoInfo {
 export interface DemoFacts {
   /** Has this receipt photo been sent for the pot? */
   hasReceipt(hash: string): boolean;
-  /** Is this address a bank account at our test anchor? */
-  isBank(addr: string): boolean;
+  /** Is this address the test anchor's own (a cash-out goes there), or a bank account at it? */
+  atAnchor(addr: string): boolean;
 }
-const NO_FACTS: DemoFacts = { hasReceipt: () => false, isBank: () => false };
+const NO_FACTS: DemoFacts = { hasReceipt: () => false, atAnchor: () => false };
 
 export const DEMO_METHODS = [
   "contribute",
@@ -177,14 +177,14 @@ export function checkDemoAct(body: unknown, demo: DemoInfo, facts: DemoFacts = N
   };
 }
 
-const WHICH_PAYEE = "choose one of the demo payees, or a bank account at the test anchor";
+const WHICH_PAYEE = "choose one of the demo payees, the test anchor, or a bank account at it";
 const MAX_NAME = 40;
 
-/** A demo payee, or a bank account at the test anchor under the name the visitor gave it. */
+/** A demo payee, or someone paid through the test anchor under the name the visitor gave them. */
 function payeeOf(addr: unknown, demo: DemoInfo, facts: DemoFacts, name?: unknown) {
   const known = demo.payees.find((p) => p.addr === addr);
   if (known) return known;
-  if (typeof addr !== "string" || !facts.isBank(addr)) return null;
+  if (typeof addr !== "string" || !facts.atAnchor(addr)) return null;
   const given = typeof name === "string" ? name.trim() : "";
   return { addr, name: given.length > 0 && given.length <= MAX_NAME ? given : "Bank account" };
 }

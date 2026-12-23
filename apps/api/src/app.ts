@@ -596,7 +596,7 @@ export function createApp(d: Deps): Hono {
     const pot = b.pot as string;
     const check = checkDemoAct(b, demo.info, {
       hasReceipt: (h) => d.receipts.has(pot, h),
-      isBank: (addr) => !!d.bank?.desk.describe(pot, [addr])[addr],
+      atAnchor: (addr) => addr === d.anchor?.account || !!d.bank?.desk.describe(pot, [addr])[addr],
     });
     if (!check.ok) return c.json({ success: false, error: check.error }, 400);
     if (!demo.limiter.take(await d.ipOf(c)))

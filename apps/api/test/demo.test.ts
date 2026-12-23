@@ -1,5 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
+import { AnchorBoard } from "../src/anchor.js";
 import { createApp } from "../src/app.js";
 import { Store } from "../src/db.js";
 import { checkDemoAct, type DemoCall, type DemoInfo } from "../src/demo.js";
@@ -69,7 +70,7 @@ describe("demo checks", () => {
   it("attaches a receipt only when its photo was sent first", () => {
     const pay = { method: "pay", as: mama, to: pharmacy, amount: "5", category: "medicine", note: "" };
     const h = "ab".repeat(32);
-    const sent = { hasReceipt: (x: string) => x === h, isBank: () => false };
+    const sent = { hasReceipt: (x: string) => x === h, atAnchor: () => false };
     expect(checkDemoAct({ ...pay, receipt: h }, demo, sent)).toMatchObject({
       ok: true,
       call: { receipt: h },
@@ -82,7 +83,7 @@ describe("demo checks", () => {
 
   it("lets a visitor pay and trust a bank account at the test anchor, and no other new address", () => {
     const bank = "MBANK";
-    const facts = { hasReceipt: () => false, isBank: (a: string) => a === bank };
+    const facts = { hasReceipt: () => false, atAnchor: (a: string) => a === bank };
     const pay = { method: "pay", as: mama, amount: "5", category: "food", note: "" };
     expect(checkDemoAct({ ...pay, to: bank }, demo, facts)).toMatchObject({ ok: true, call: { to: bank } });
     expect(checkDemoAct({ ...pay, to: stranger }, demo, facts)).toMatchObject({ ok: false });
@@ -205,6 +206,7 @@ describe("demo checks", () => {
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 
 const POT = "CDC7R7G5ICSBXVBGP5WHSO5YVQ4EUNDHFUSHALMBG2JW6KZR5WBNURIU";
+const ANCHOR = Keypair.random().publicKey();
 
 function setup(withDemo = true, made: string[] = [POT, "CSECOND"]) {
   const store = new Store();
@@ -243,6 +245,15 @@ function setup(withDemo = true, made: string[] = [POT, "CSECOND"]) {
     ipOf: () => "1.2.3.4",
     now: Date.now,
     example: "CEXAMPLE",
+    anchor: {
+      account: ANCHOR,
+      board: new AnchorBoard(store.db),
+      limiter: new Limiter(2, 100),
+      potAsset: () => "USDC",
+      isSpender: () => true,
+      ngnPer: async () => 1400,
+      now: Date.now,
+    },
     demo: withDemo
       ? {
           info: demo,
@@ -326,5 +337,16 @@ describe("demo routes", () => {
     expect(bad.status).toBe(400);
     expect((await app.request(post("/demo/act", { ...give, ...family }))).status).toBe(200);
     expect((await app.request(post("/demo/act", { ...give, ...family }))).status).toBe(429);
+  });
+
+  it("lets Mama send a cash-out to the test anchor's own account", async () => {
+    const { app, acted, stock } = setup();
+    await stock(1);
+    const family = await (await app.request(post("/demo/start", {}))).json();
+    const pay = { method: "pay", as: mama, amount: "10", category: "other", note: "Naira cash-out F19B1243" };
+    const to = (addr: unknown) => app.request(post("/demo/act", { ...pay, ...family, to: addr }));
+    expect((await to(ANCHOR)).status).toBe(200);
+    expect(acted[0]?.call).toMatchObject({ method: "pay", to: ANCHOR, amount: 100_000_000n });
+    expect((await to(stranger)).status).toBe(400);
   });
 });
