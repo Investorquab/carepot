@@ -11,7 +11,8 @@
       "!private",
       "!**/*.wasm",
       "!**/fixtures",
-      "!packages/pot-client/src"
+      "!packages/pot-client/src",
+      "!**/*.md"
     ]
   },
   "formatter": {
