@@ -57,7 +57,7 @@ Testnet keeps this pot until about 20 June 2027 unless it is reset before.
 | Fair shares, year in review, WhatsApp summaries | core and web tests, `e2e:demo` |
 | Mama's pages in English, Pidgin and Yoruba, with bigger text | `e2e:demo`, `e2e:access`. No native speaker has reviewed the translations yet |
 | Rates refused when they are old or the sources disagree | server tests |
-| Pots in EURC as well as USDC | server and web tests. `e2e:eurc` is written but **has never been run**: testnet has no way to get EURC without a faucet |
+| Pots in euros (EURC) as well as dollars | [money in](https://stellar.expert/explorer/testnet/tx/f0b2c2caf79e0ec61bb906e4fe59f714d32959c2a5303e175b78572b1afae503), [a payment](https://stellar.expert/explorer/testnet/tx/a0c28895657432a9169877a91b7edc93dccdbbc343d03462605d26728f45f277), `e2e:eurc` |
 | A badge when a pot runs code that GitHub built and attested | [releases](https://github.com/Investorquab/carepot/releases), server tests |
 | Deposits from other chains (CCTP) | **Not built** |
 
@@ -80,7 +80,7 @@ Run one with `pnpm --filter @carepot/web e2e:judge`, or another name from this t
 | `e2e:recovery` | The home pages ask the family to get ready, Mama loses her phone, two siblings put her new one on her account, and the old passkey stops working |
 | `e2e:recovery-rules` | The account itself refuses one helper alone |
 | `e2e:access` | Every page against axe's rules, at three widths, and the first page without JavaScript |
-| `e2e:eurc` | A family pot in euros. **Never run**, see above |
+| `e2e:eurc` | A pot that holds euros: Tunde gives pounds, Bisi sends euros to her own address, Mama pays in naira, and the pharmacy gets EURC. It needs a few EURC from [Circle's faucet](https://faucet.circle.com), because testnet has nowhere to buy them |
 
 `pnpm verify` needs no browser: it asks the hosted server for a family, acts in it, and checks each result on Stellar's own RPC.
 

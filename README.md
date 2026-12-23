@@ -106,7 +106,7 @@ Real, on testnet: the contract, every payment, approval and vote, passkey signat
 - **The demo family's keys** are on the server, so you can try it without signing in. Real pots have no keys there.
 - **W addresses** can't receive classic payments, which most exchanges send. Siblings can use a bank transfer or add money in the app.
 - **Not tested on real phones by strangers yet.** The passkeys in our automated runs come from Chrome's test authenticator. The Pidgin and Yoruba texts need a native speaker.
-- **Not built:** deposits from other chains (CCTP). Written but never run live: euro pots, because the EURC faucet hasn't paid out.
+- **Not built:** deposits from other chains (CCTP).
 
 The trade-offs we chose are in [the questions and answers](docs/faq.md#what-are-the-trust-trade-offs).
 
