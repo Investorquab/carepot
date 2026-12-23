@@ -40,6 +40,28 @@ export function monthSummary(
     .join("\n");
 }
 
+/** Asks the family to decide a waiting bill, with the page to do it on. */
+export function billRequest(b: {
+  pot: PotView;
+  billId: string;
+  asker: string;
+  payee: string;
+  /** In the pot's dollars or euros, which everyone can read. */
+  amount: string;
+  what: string;
+  emergency?: boolean;
+}): string {
+  return [
+    b.emergency
+      ? `EMERGENCY: ${b.asker} needs ${b.amount} for ${b.payee} now.`
+      : `${b.asker} needs a yes for ${b.amount} to ${b.payee}.`,
+    b.what ? `What for: ${b.what}` : "",
+    `Say yes or no in our Carepot (${b.pot.name}): ${potLink(b.pot.id, `/bill/${b.billId}`)}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** A friendly nudge to a sibling who is behind their agreed share. */
 export function shareReminder(
   pot: PotView,

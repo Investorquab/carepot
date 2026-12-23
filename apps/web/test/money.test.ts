@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Rates } from "../src/lib/api";
 import {
   currencyFor,
+  displayAmount,
   nairaSource,
   potCode,
   potCurrency,
@@ -77,6 +78,21 @@ describe("rate sources", () => {
     } finally {
       setPotToken(undefined);
     }
+  });
+});
+
+describe("an amount in a link", () => {
+  it("is filled in as the person reading it would type it", () => {
+    expect(displayAmount("5", "NGN", rates)).toBe("6985");
+    expect(displayAmount("12.5", "GBP", rates)).toBe("9.75");
+    expect(displayAmount("12.5", "USD", rates)).toBe("12.5");
+    // Typing it back gives the same money, to within a naira.
+    expect(Number(toPotUnits(6985, "NGN", rates)) / 1e7).toBeCloseTo(5, 3);
+  });
+
+  it("is left empty without a rate, or when it isn't an amount", () => {
+    expect(displayAmount("5", "CAD", rates)).toBe("");
+    for (const t of [null, "", "0", "-3", "five", "1e999"]) expect(displayAmount(t, "USD", rates)).toBe("");
   });
 });
 

@@ -135,6 +135,7 @@ export function PotHome({ id }: { id: string }) {
                 key={b.id}
                 bill={b}
                 pot={p}
+                bills={bills.data}
                 me={me}
                 name={name}
                 currency={currency}
@@ -227,9 +228,11 @@ export function PotHome({ id }: { id: string }) {
         <section className="card stack" aria-labelledby="family-h">
           <h2 id="family-h">The family</h2>
           <p className="muted small">
-            {siblings(p).length} siblings share the cost. A bill over someone's limit needs{" "}
-            {p.config.approvalsNeeded} {p.config.approvalsNeeded === 1 ? "sibling" : "siblings"} other than
-            the one asking to approve it. Nobody can change these rules alone.{" "}
+            {siblings(p).length} siblings share the cost. A bill over someone's limit waits until{" "}
+            {p.config.approvalsNeeded === 1 ? "one other person" : `${p.config.approvalsNeeded} other people`}{" "}
+            in the family{" "}
+            {p.members.some((m) => m.role === ROLE.Carer) ? "(a sibling or the carer) " : "(a sibling) "}
+            {p.config.approvalsNeeded === 1 ? "approves" : "approve"} it. Nobody can change these rules alone.{" "}
             <Link href={`/pot/${id}/rules`}>See the rules and votes</Link>
             {" · "}
             <Link href={`/pot/${id}/recovery`}>If a phone is lost</Link>

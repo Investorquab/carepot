@@ -3,24 +3,12 @@ import { Link } from "wouter";
 import { DemoBanner } from "../components/DemoBanner";
 import { DisplayPrefs } from "../components/DisplayPrefs";
 import { Wordmark } from "../components/Kolo";
-import { BILL, type MemberView, type PotView, ROLE } from "../lib/api";
-import { ago, categoryLabel, namer, usePot } from "../lib/hooks";
+import { BILL, type MemberView, type PotView } from "../lib/api";
+import { ago, categoryLabel, deciders, orList, usePot } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { rateSource, show, usableCurrency } from "../lib/money";
+import { namer, payeeChoices, payeeOf } from "../lib/payees";
 import { allowance } from "../lib/wallet";
-
-/** People this pot has paid before, newest first: the big tiles on Mama's screen. */
-export function recentPayees(pot: PotView, bills: ReturnType<typeof usePot>["bills"]["data"], max = 6) {
-  const members = new Set(pot.members.map((m) => m.addr));
-  const seen = new Map<string, { addr: string; note: string; category: string }>();
-  // Payees the family trusts come first: paying them never waits on a new-payee vote.
-  for (const t of pot.payees ?? [])
-    if (!members.has(t.addr)) seen.set(t.addr, { addr: t.addr, note: t.name, category: "" });
-  for (const b of [...(bills ?? [])].reverse())
-    if (!members.has(b.to) && !seen.has(b.to))
-      seen.set(b.to, { addr: b.to, note: b.note, category: b.category });
-  return [...seen.values()].slice(0, max);
-}
 
 /**
  * Mama's screen: one big number (what she can spend today without asking),
@@ -40,7 +28,8 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
   const today = left.data ? (left.data.day_left < balance ? left.data.day_left : balance) : null;
   const mine = (bills.data ?? []).filter((b) => b.requester === me.addr);
   const waiting = mine.filter((b) => b.status === BILL.Held);
-  const helpers = pot.members.filter((m) => m.role === ROLE.Sibling).map((m) => m.name);
+  const helpers = deciders(pot, me.addr).map((m) => m.name);
+  const known = payeeChoices(pot, bills.data).slice(0, 6);
   const { t, lang } = useI18n();
   const cat = (id: string) => t(`cat_${id}` as Parameters<typeof t>[0]) || categoryLabel(id);
 
@@ -72,7 +61,7 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
             <p className="muted">
               {t("left_month", {
                 amount: show(left.data.period_left < balance ? left.data.period_left : balance, currency, r),
-                names: helpers.join(", "),
+                names: orList(helpers, t("or")),
               })}
             </p>
           )}
@@ -95,21 +84,27 @@ export function ParentHome({ pot, me }: { pot: PotView; me: MemberView }) {
                 <span className="tag">{ago(b.createdAt)}</span>
                 <div className="big num">{show(b.amount, currency, r)}</div>
                 <p>{t("to_for", { payee: name(b.to), cat: cat(b.category).toLowerCase() })}</p>
+                <Link href={`/pot/${pot.id}/bill/${b.id}`} className="btn secondary block">
+                  {t("ask_or_cancel")}
+                </Link>
               </div>
             ))}
           </section>
         )}
 
-        {recentPayees(pot, bills.data).length > 0 && (
+        {known.length > 0 && (
           <section className="stack" aria-labelledby="payees-h">
             <h2 id="payees-h">{t("pay_again")}</h2>
             <div className="payees">
-              {recentPayees(pot, bills.data).map((p) => (
-                <Link key={p.addr} href={`/pot/${pot.id}/pay?to=${p.addr}`} className="payee">
-                  <b>{name(p.addr)}</b>
-                  <span>{p.category ? cat(p.category) : t("trusted")}</span>
-                </Link>
-              ))}
+              {known.map(({ addr, category }) => {
+                const p = payeeOf(pot, bills.data, addr);
+                return (
+                  <Link key={addr} href={`/pot/${pot.id}/pay?to=${addr}`} className="payee">
+                    <b>{p.name}</b>
+                    <span>{p.bank ?? (p.trusted ? t("trusted") : cat(category))}</span>
+                  </Link>
+                );
+              })}
             </div>
           </section>
         )}

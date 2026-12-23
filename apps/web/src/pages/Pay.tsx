@@ -1,56 +1,43 @@
 import { CURRENCY, toUnits } from "@carepot/core";
-import { StrKey } from "@stellar/stellar-sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
 import { DisplayPrefs } from "../components/DisplayPrefs";
+import { NewPayeeFields, NOBODY } from "../components/NewPayee";
+import { PayeeTiles } from "../components/PayeeTiles";
 import { Problem, Shell, Waiting } from "../components/Shell";
-import { BILL, ROLE } from "../lib/api";
+import { BILL, type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
-import { CATEGORIES, namer, useMember, usePot, useRefresh } from "../lib/hooks";
+import { plainError } from "../lib/errors";
+import { CATEGORIES, deciders, orList, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
 import { type Key, useI18n } from "../lib/i18n";
-import { potCode, potCurrency, rateSource, show, toPotUnits, usableCurrency } from "../lib/money";
-import { nameInNote } from "../lib/payees";
+import {
+  displayAmount,
+  potCode,
+  potCurrency,
+  rateSource,
+  show,
+  toPotUnits,
+  usableCurrency,
+} from "../lib/money";
+import { payeeChoices, payeeOf } from "../lib/payees";
 import { type PreparedReceipt, prepareReceipt, receiptBytes, uploadReceipt } from "../lib/receipt";
 import { useSession } from "../lib/session";
-import { allowance, send } from "../lib/wallet";
-import { recentPayees } from "./ParentHome";
+import { billRequest, whatsappLink } from "../lib/share";
+import { allowance, previewPayment, send } from "../lib/wallet";
 
 export function Pay({ id }: { id: string }) {
-  const { pot, bills, rates } = usePot(id);
+  const { pot, rates } = usePot(id);
   const me = useMember(pot.data);
-  const { demo, demoAs } = useSession();
-  const inDemo = !!demo && !!demoAs && demo.pot === id;
-  const refresh = useRefresh(id);
-  const params = new URLSearchParams(useSearch());
-  const [to, setTo] = useState(params.get("to") ?? "");
-  const [newName, setNewName] = useState("");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("medicine");
-  const [what, setWhat] = useState("");
-  const [done, setDone] = useState(false);
-  const [photo, setPhoto] = useState<PreparedReceipt | null>(null);
-  const [photoError, setPhotoError] = useState("");
-  const { t, lang } = useI18n();
-  const { run, sheet, busy } = useAction(() => {
-    refresh();
-    setDone(true);
-  });
-  const left = useQuery({
-    queryKey: ["allowance", id, me?.addr],
-    queryFn: () => allowance(id, me?.addr ?? ""),
-    enabled: !!me,
-  });
-
+  const asked = useSearch();
   if (!pot.data) return <Waiting id={id} on={pot} />;
-  const p = pot.data;
   if (!me || me.role === ROLE.Sibling)
     return (
-      <Shell potId={id} potName={p.name}>
+      <Shell potId={id} potName={pot.data.name}>
         <Problem>
           Only{" "}
-          {p.members
+          {pot.data.members
             .filter((m) => m.role !== ROLE.Sibling)
             .map((m) => m.name)
             .join(" and ")}{" "}
@@ -58,24 +45,64 @@ export function Pay({ id }: { id: string }) {
         </Problem>
       </Shell>
     );
+  // The form waits for the rates: amounts in a link are in USDC and are shown in the payer's money.
+  return rates.data || rates.error ? (
+    <PayForm key={asked} p={pot.data} me={me} r={rates.data} />
+  ) : (
+    <Waiting id={id} on={rates} />
+  );
+}
 
-  const r = rates.data;
+function PayForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefined }) {
+  const { id } = p;
+  const { bills } = usePot(id);
+  const { demo } = useSession();
+  const inDemo = demo?.pot === id;
+  const refresh = useRefresh(id);
+  const { t, lang } = useI18n();
   const currency = usableCurrency(me.city, r);
-  const name = namer(p, bills.data);
-  const payees = recentPayees(p, bills.data, inDemo ? 10 : 6);
-  // In the demo, payments go only to the demo payees.
-  if (inDemo)
-    for (const x of demo.payees)
-      if (!payees.some((y) => y.addr === x.addr)) payees.push({ addr: x.addr, note: "", category: "" });
-  const known = payees.some((x) => x.addr === to);
-  const validTo = StrKey.isValidEd25519PublicKey(to) || StrKey.isValidContract(to);
+  const params = new URLSearchParams(useSearch());
+  const [to, setTo] = useState(params.get("to") ?? "");
+  const [adding, setAdding] = useState(false);
+  const [fresh, setFresh] = useState(NOBODY);
+  const [amount, setAmount] = useState(() => displayAmount(params.get("usdc"), currency, r));
+  const [category, setCategory] = useState(params.get("for") ?? "medicine");
+  const [what, setWhat] = useState(params.get("note") ?? "");
+  const [done, setDone] = useState(false);
+  const [photo, setPhoto] = useState<PreparedReceipt | null>(null);
+  const [photoError, setPhotoError] = useState("");
+  const { run, sheet, busy } = useAction(() => {
+    refresh();
+    setDone(true);
+  });
+  const left = useQuery({ queryKey: ["allowance", id, me.addr], queryFn: () => allowance(id, me.addr) });
+
+  const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 12);
+  const asking = adding || choices.length === 0;
+  const target = asking ? fresh.addr : to;
+  const payee = asking ? fresh.name.trim() : to ? payeeOf(p, bills.data, to).name : "";
   const units =
     currency === potCurrency()
       ? safeUnits(amount)
       : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
-  const payee = known ? name(to) : newName.trim();
-  const ready = validTo && units > 0n && payee.length > 0 && !busy;
+  const ready = !!target && units > 0n && payee.length > 0 && !busy;
   const note = [payee, what.trim()].filter(Boolean).join(", ").slice(0, 140);
+  const askable = deciders(p, me.addr).map((m) => m.name);
+
+  // Ask the pot what it would do with this payment, before anyone signs.
+  const asked = useSettled(ready ? `${target} ${units} ${category}` : "");
+  const preview = useQuery({
+    queryKey: ["preview", id, me.addr, asked],
+    queryFn: () => {
+      const [addr = "", u = "0", cat = ""] = asked.split(" ");
+      return previewPayment(id, { spender: me.addr, to: addr, amount: BigInt(u), category: cat, note: "" });
+    },
+    enabled: !!asked,
+    staleTime: 15_000,
+    retry: false,
+  });
+  const would = asked && ready ? preview.data : undefined;
+  const why = (reason: number) => t(`held_${reason}` as Key);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,14 +113,21 @@ export function Pay({ id }: { id: string }) {
         (c) =>
           c.pay({
             spender: me.addr,
-            to,
+            to: target,
             amount: units,
             category,
             note,
             receipt: receipt ? receiptBytes(receipt) : undefined,
           }),
         id,
-        { method: "pay", to, amount: unitsToDecimal(units), category, note, ...(receipt ? { receipt } : {}) },
+        {
+          method: "pay",
+          to: target,
+          amount: unitsToDecimal(units),
+          category,
+          note,
+          ...(receipt ? { receipt } : {}),
+        },
       );
       const o = res.result;
       if (o.status === BILL.Paid)
@@ -102,17 +136,29 @@ export function Pay({ id }: { id: string }) {
           detail: t("paid_detail", { amount: show(units, currency, r), payee }),
           hash: res.hash,
         };
+      const n = p.config.approvalsNeeded;
       return {
         title: t("sent_family"),
-        detail: t("sent_family_detail", {
-          why: t(`held_${o.reason}` as Key),
-          names: p.members
-            .filter((m) => m.role === ROLE.Sibling)
-            .map((m) => m.name)
-            .join(", "),
+        detail: t(n === 1 ? "sent_family_detail" : "sent_family_detail_n", {
+          why: why(o.reason),
+          names: orList(askable, t("or")),
+          n: String(n),
         }),
         hash: res.hash,
         tone: "held",
+        link: {
+          label: t("tell_whatsapp"),
+          href: whatsappLink(
+            billRequest({
+              pot: p,
+              billId: String(o.bill_id),
+              asker: me.name,
+              payee,
+              amount: show(units, "USD", r),
+              what: what.trim(),
+            }),
+          ),
+        },
       };
     });
   };
@@ -132,61 +178,28 @@ export function Pay({ id }: { id: string }) {
           )}
         </div>
 
-        <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+        <fieldset className="stack">
           <legend>
             <h2>{t("who")}</h2>
           </legend>
-          {payees.length > 0 && (
-            <div className="payees">
-              {payees.map((x) => (
-                <button
-                  type="button"
-                  key={x.addr}
-                  className="payee"
-                  aria-pressed={to === x.addr}
-                  style={to === x.addr ? { background: "var(--indigo)", color: "var(--base)" } : undefined}
-                  onClick={() => setTo(x.addr)}
-                >
-                  <b>{name(x.addr)}</b>
-                  <span style={to === x.addr ? { color: "inherit" } : undefined}>{nameInNote(x.note)}</span>
-                </button>
-              ))}
-            </div>
+          {!asking && (
+            <PayeeTiles
+              pot={p}
+              bills={bills.data}
+              addrs={choices.map((c) => c.addr)}
+              value={to}
+              onPick={setTo}
+            />
           )}
-          {!known && inDemo && <p className="small muted">In the demo, choose one of the people above.</p>}
-          {!known && !inDemo && (
+          {asking && (
             <>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  className="input"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Oja Pharmacy"
-                />
-              </label>
-              <label className="field">
-                <span>Their Stellar address</span>
-                <input
-                  className="input"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value.trim())}
-                  placeholder="G… or C…"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              {to && !validTo && <p className="note error">That doesn't look like a Stellar address.</p>}
-              <p className="small muted">
-                {p.payees
-                  ? "Someone new is fine. The first payment to them waits for the family, until the family votes to trust them."
-                  : "Someone new is fine. Payments to new people still follow your limits."}
-              </p>
+              <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} />
+              <p className="small muted">{t("new_payee_waits")}</p>
             </>
           )}
-          {known && !inDemo && (
-            <button type="button" className="btn quiet" onClick={() => setTo("")}>
-              Pay someone else
+          {choices.length > 0 && (
+            <button type="button" className="btn quiet" onClick={() => setAdding(!adding)}>
+              {asking ? t("choose_known") : t("someone_else")}
             </button>
           )}
         </fieldset>
@@ -210,7 +223,7 @@ export function Pay({ id }: { id: string }) {
           </span>
         </label>
 
-        <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+        <fieldset className="stack">
           <legend>
             <h2>{t("what_for")}</h2>
           </legend>
@@ -232,7 +245,7 @@ export function Pay({ id }: { id: string }) {
             <input
               className="input"
               value={what}
-              maxLength={100}
+              maxLength={90}
               onChange={(e) => setWhat(e.target.value)}
               placeholder="e.g. blood pressure drugs"
             />
@@ -276,9 +289,24 @@ export function Pay({ id }: { id: string }) {
           </span>
         </div>
 
+        {/* What the pot answers, asked before anything is signed. */}
+        <div aria-live="polite" data-testid="preview">
+          {would?.status === BILL.Paid && <p className="note ok">{t("will_pay")}</p>}
+          {would?.status === BILL.Held && (
+            <p className="note">
+              {t("will_wait", { why: why(would.reason), names: orList(askable, t("or")) })}
+            </p>
+          )}
+          {asked && ready && preview.error && <p className="note error">{plainError(preview.error)}</p>}
+        </div>
+
         {rateSource(currency, r) && <p className="small muted">{rateSource(currency, r)}</p>}
         <button type="submit" className="btn clay big block" disabled={!ready}>
-          {units > 0n ? t("pay_amount", { amount: show(units, currency, r) }) : t("pay")}
+          {units > 0n
+            ? t(would?.status === BILL.Held ? "ask_amount" : "pay_amount", {
+                amount: show(units, currency, r),
+              })
+            : t("pay")}
         </button>
         {done && (
           <Link href={`/pot/${id}`} className="btn secondary block">

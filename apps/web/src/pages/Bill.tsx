@@ -17,6 +17,7 @@ export function Bill({ id, billId }: { id: string; billId: string }) {
           <BillCard
             bill={bill}
             pot={pot.data}
+            bills={bills.data}
             me={me}
             name={namer(pot.data, bills.data)}
             currency={viewerCurrency(me, rates.data)}

@@ -24,6 +24,7 @@ const S = {
     "{amount} remain for this month. Big bill go reach {names} make dem approve am.",
     "{amount} ló kù fún oṣù yìí. Owó ńlá yóò lọ sọ́dọ̀ {names} fún ìfọwọ́sí.",
   ],
+  or: ["or", "or", "tàbí"],
   pay_someone: ["Pay someone", "Pay person", "Sanwó fún ẹnìkan"],
   cash_out: ["Cash out to my bank (naira)", "Collect naira for my bank", "Gba náírà sí àkáǹtì báńkì mi"],
   emergency_now: [
@@ -77,6 +78,27 @@ const S = {
     "{why} {names} fit approve am. Once one person approve, e go pay.",
     "{why} {names} lè fọwọ́ sí i. Yóò sanwó ní kété tí ẹnìkan bá fọwọ́ sí i.",
   ],
+  sent_family_detail_n: [
+    "{why} {names} can approve it. It pays when {n} of them have.",
+    "{why} {names} fit approve am. Once {n} of dem approve, e go pay.",
+    "{why} {names} lè fọwọ́ sí i. Yóò sanwó tí ẹni {n} bá ti fọwọ́ sí i.",
+  ],
+  ask_or_cancel: ["Remind them, or cancel it", "Remind dem, or cancel am", "Rán wọn létí, tàbí fagi lé e"],
+  tell_whatsapp: ["Tell them on WhatsApp", "Tell dem for WhatsApp", "Sọ fún wọn lórí WhatsApp"],
+  someone_else: ["Pay someone else", "Pay another person", "San fún ẹlòmíràn"],
+  choose_known: ["Choose someone you know", "Pick person wey you sabi", "Yan ẹni tí ẹ mọ̀"],
+  new_payee_waits: [
+    "The first payment to someone new waits for the family, until the family votes to trust them.",
+    "First payment to new person go wait for family, until family vote say dem trust am.",
+    "Owó àkọ́kọ́ sí ẹni tuntun yóò dúró de ẹbí, títí ẹbí yóò fi dìbò pé àwọn gbẹ́kẹ̀ lé e.",
+  ],
+  will_pay: ["This goes through at once.", "E go pay sharp sharp.", "Yóò san lẹ́sẹ̀kẹsẹ̀."],
+  will_wait: [
+    "This will wait for the family. {why} {names} can say yes.",
+    "Dis one go wait for family. {why} {names} fit say yes.",
+    "Èyí yóò dúró de ẹbí. {why} {names} lè gbà á.",
+  ],
+  ask_amount: ["Ask the family for {amount}", "Ask family for {amount}", "Béèrè {amount} lọ́wọ́ ẹbí"],
   held_1: [
     "It's more than you can pay alone today.",
     "E pass wetin you fit pay alone today.",

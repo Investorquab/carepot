@@ -1,91 +1,147 @@
 import { CURRENCY, toUnits } from "@carepot/core";
-import { StrKey } from "@stellar/stellar-sdk";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { useAction } from "../components/Action";
+import { NewPayeeFields, NOBODY } from "../components/NewPayee";
+import { PayeeTiles } from "../components/PayeeTiles";
 import { Problem, Shell, Waiting } from "../components/Shell";
-import { ROLE } from "../lib/api";
+import { type MemberView, type PotView, type Rates, ROLE } from "../lib/api";
 import { unitsToDecimal } from "../lib/demo";
-import { namer, useMember, usePot, useRefresh } from "../lib/hooks";
-import { potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
+import { deciders, orList, useMember, usePot, useRefresh, useSettled } from "../lib/hooks";
+import { displayAmount, potCurrency, show, toPotUnits, usableCurrency } from "../lib/money";
+import { payeeChoices, payeeOf } from "../lib/payees";
 import { waitText } from "../lib/rules";
 import { useSession } from "../lib/session";
-import { send } from "../lib/wallet";
-import { recentPayees } from "./ParentHome";
+import { billRequest, whatsappLink } from "../lib/share";
+import { emergencyLeft, emergencyNeeds, send } from "../lib/wallet";
 
 /**
  * Anyone in the family can raise an emergency: a hospital bill that can't wait
- * for the usual approvals. It can use the reserve. The first yes from a brother,
- * sister or carer pays it at once if it goes to a trusted payee, or fits what the
- * reserve has left this month for one-yes emergencies; otherwise it needs the
- * family's usual approvals.
+ * for the usual approvals. It may use the reserve. One yes pays it if it fits
+ * what the family lets that hospital receive, or what is left of the reserve
+ * this month; anything bigger needs the usual number of people. The pot is asked
+ * which of the two it is, so the page can't promise something else.
  */
 export function Emergency({ id }: { id: string }) {
-  const { pot, bills, rates } = usePot(id);
+  const { pot, rates } = usePot(id);
   const me = useMember(pot.data);
-  const { demo, demoAs } = useSession();
-  const inDemo = !!demo && !!demoAs && demo.pot === id;
+  const asked = useSearch();
+  if (!pot.data) return <Waiting id={id} on={pot} />;
+  if (!me)
+    return (
+      <Shell potId={id} potName={pot.data.name}>
+        <Problem>Only members of this family can raise an emergency.</Problem>
+      </Shell>
+    );
+  return rates.data || rates.error ? (
+    <EmergencyForm key={asked} p={pot.data} me={me} r={rates.data} />
+  ) : (
+    <Waiting id={id} on={rates} />
+  );
+}
+
+function EmergencyForm({ p, me, r }: { p: PotView; me: MemberView; r: Rates | undefined }) {
+  const { id } = p;
+  const { bills } = usePot(id);
+  const { demo } = useSession();
+  const inDemo = demo?.pot === id;
   const refresh = useRefresh(id);
-  const [to, setTo] = useState("");
-  const [amount, setAmount] = useState("");
-  const [what, setWhat] = useState("");
+  const currency = usableCurrency(me.city, r);
+  const params = new URLSearchParams(useSearch());
+  const [to, setTo] = useState(params.get("to") ?? "");
+  const [adding, setAdding] = useState(false);
+  const [fresh, setFresh] = useState(NOBODY);
+  const [amount, setAmount] = useState(() => displayAmount(params.get("usdc"), currency, r));
+  const [what, setWhat] = useState(params.get("note") ?? "");
   const [done, setDone] = useState(false);
   const { run, sheet, busy } = useAction(() => {
     refresh();
     setDone(true);
   });
 
-  if (!pot.data) return <Waiting id={id} on={pot} />;
-  const p = pot.data;
-  if (!me)
-    return (
-      <Shell potId={id} potName={p.name}>
-        <Problem>Only members of this family can raise an emergency.</Problem>
-      </Shell>
-    );
-  const r = rates.data;
-  const currency = usableCurrency(me.city, r);
-  const name = namer(p, bills.data);
-  const payees = recentPayees(p, bills.data, 10);
-  if (inDemo)
-    for (const x of demo.payees)
-      if (!payees.some((y) => y.addr === x.addr)) payees.push({ addr: x.addr, note: "", category: "" });
-  const known = payees.some((x) => x.addr === to);
-  const isMember = p.members.some((m) => m.addr === to);
-  const validTo = (StrKey.isValidEd25519PublicKey(to) || StrKey.isValidContract(to)) && !isMember;
+  const choices = payeeChoices(p, bills.data, inDemo ? demo.payees.map((x) => x.addr) : []).slice(0, 10);
+  const asking = adding || choices.length === 0;
+  const target = asking ? fresh.addr : to;
+  const payee = asking
+    ? { name: fresh.name.trim(), trusted: false }
+    : to
+      ? payeeOf(p, bills.data, to)
+      : { name: "", trusted: false };
   const units =
     currency === potCurrency()
       ? safeUnits(amount)
       : toPotUnits(Number(amount.replace(/,/g, "")), currency, r);
   const balance = BigInt(p.totals.balance);
-  const ready = validTo && units > 0n && units <= balance && what.trim().length > 0 && !busy;
-  const note = what.trim().slice(0, 140);
+  const ready = !!target && !!payee.name && units > 0n && units <= balance && what.trim().length > 0 && !busy;
+  // The family's own name for a trusted payee is on the pot; anyone else is named in the note.
+  const note = [payee.trusted ? "" : payee.name, what.trim()].filter(Boolean).join(", ").slice(0, 140);
+  const others = deciders(p, me.addr).map((m) => m.name);
   const wait = p.config.emergencyWait ?? 0;
-  const trustedTo = (p.payees ?? []).some((x) => x.addr === to);
-  const selfPays = wait > 0 && trustedTo && units <= BigInt(p.config.reserve ?? "0");
-  const others = p.members.filter((m) => m.addr !== me.addr && m.role !== ROLE.Parent).map((m) => m.name);
-  const usual = p.config.approvalsNeeded;
-  const firstYes = trustedTo
-    ? `The first yes pays ${"$AMOUNT"} to ${"$TO"} at once.`
-    : usual > 1
-      ? `The first yes pays ${"$AMOUNT"} to ${"$TO"} at once if it fits what the reserve has left this month for emergencies; otherwise it needs ${usual} approvals, because the family hasn't trusted ${"$TO"} yet.`
-      : `The first yes pays ${"$AMOUNT"} to ${"$TO"} at once.`;
+
+  const asked = useSettled(target && units > 0n ? `${target} ${units}` : "");
+  const needs = useQuery({
+    queryKey: ["emergency-needs", id, asked],
+    queryFn: () => {
+      const [addr = "", u = "0"] = asked.split(" ");
+      return emergencyNeeds(id, addr, BigInt(u));
+    },
+    enabled: !!asked,
+    staleTime: 15_000,
+  });
+  const n = asked ? (needs.data ?? null) : null;
+  const left = useQuery({
+    queryKey: ["emergency-left", id],
+    queryFn: () => emergencyLeft(id),
+    enabled: wait > 0,
+  });
+  const selfPays = wait > 0 && payee.trusted && left.data !== undefined && units <= left.data;
+  const shown = show(units, currency, r);
+  const answer =
+    n === null
+      ? ""
+      : n === 1
+        ? `One yes from ${orList(others)} pays it at once.`
+        : `It needs ${n} approvals from ${orList(others)}, because it's more than one yes may send this month.`;
+  const unanswered = selfPays
+    ? `If nobody answers within ${waitText(wait)}, anyone in the family can send it from the reserve. Until then, anyone can still say no.`
+    : wait > 0 && !payee.trusted
+      ? "The family hasn't trusted them, so it always waits for an answer."
+      : "";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
     run("Raising the emergency", async () => {
-      const res = await send((c) => c.emergency({ requester: me.addr, to, amount: units, note }), id, {
-        method: "emergency",
-        to,
-        amount: unitsToDecimal(units),
-        note,
-      });
+      const res = await send(
+        (c) => c.emergency({ requester: me.addr, to: target, amount: units, note }),
+        id,
+        {
+          method: "emergency",
+          to: target,
+          amount: unitsToDecimal(units),
+          note,
+        },
+      );
       return {
-        title: "Everyone has been told",
-        detail: `${others.join(", ")} can approve it. ${firstYes.replaceAll("$AMOUNT", show(units, currency, r)).replaceAll("$TO", name(to))}${selfPays ? ` If nobody answers within ${waitText(wait)}, it pays itself from the reserve.` : ""}`,
+        title: "It's on the family's screens",
+        detail: `${answer} ${unanswered} Carepot can't ring their phones, so tell them now.`.trim(),
         hash: res.hash,
         tone: "held",
+        link: {
+          label: "Tell them on WhatsApp",
+          href: whatsappLink(
+            billRequest({
+              pot: p,
+              billId: String(res.result.bill_id),
+              asker: me.name,
+              payee: payee.name,
+              amount: show(units, "USD", r),
+              what: what.trim(),
+              emergency: true,
+            }),
+          ),
+        },
       };
     });
   };
@@ -96,49 +152,30 @@ export function Emergency({ id }: { id: string }) {
         <div className="stack">
           <h1>Emergency</h1>
           <p className="muted">
-            For a hospital bill that can't wait. It can use the reserve, and one yes from a brother, sister or
-            carer pays a trusted payee straight away. A hospital the family hasn't trusted yet is paid on one
-            yes up to the reserve each month; more needs the family's usual approvals. If the family chose a
-            wait, an emergency to a trusted payee that nobody answers can be sent after it, from the reserve.
-            Everyone sees it on the ledger.
+            For a hospital bill that can't wait. It may use the emergency reserve, and everyone sees it on the
+            ledger.
           </p>
         </div>
 
-        <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+        <fieldset className="stack">
           <legend>
             <h2>Who needs paying</h2>
           </legend>
-          {payees.length > 0 && (
-            <div className="payees">
-              {payees.map((x) => (
-                <button
-                  type="button"
-                  key={x.addr}
-                  className="payee"
-                  aria-pressed={to === x.addr}
-                  style={to === x.addr ? { background: "var(--indigo)", color: "var(--base)" } : undefined}
-                  onClick={() => setTo(x.addr)}
-                >
-                  <b>{name(x.addr)}</b>
-                </button>
-              ))}
-            </div>
+          {asking ? (
+            <NewPayeeFields value={fresh} onChange={setFresh} bankOnly={inDemo} />
+          ) : (
+            <PayeeTiles
+              pot={p}
+              bills={bills.data}
+              addrs={choices.map((c) => c.addr)}
+              value={to}
+              onPick={setTo}
+            />
           )}
-          {!known && !inDemo && (
-            <label className="field">
-              <span>Their Stellar address</span>
-              <input
-                className="input"
-                value={to}
-                onChange={(e) => setTo(e.target.value.trim())}
-                placeholder="G… or C…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-          )}
-          {to && isMember && (
-            <p className="note error">An emergency pays a hospital or shop, not a family member.</p>
+          {choices.length > 0 && (
+            <button type="button" className="btn quiet" onClick={() => setAdding(!adding)}>
+              {asking ? "Choose someone you know" : "Another hospital"}
+            </button>
           )}
         </fieldset>
 
@@ -163,23 +200,21 @@ export function Emergency({ id }: { id: string }) {
           <input
             className="input"
             value={what}
-            maxLength={140}
+            maxLength={95}
             onChange={(e) => setWhat(e.target.value)}
             placeholder="e.g. Admission deposit, high blood pressure"
           />
         </label>
 
-        {to && wait > 0 && (
-          <p className="small" data-testid="emergency-wait-note">
-            {selfPays
-              ? `If nobody in the family answers within ${waitText(wait)}, it pays itself from the reserve. Anyone can still say no before then.`
-              : trustedTo
-                ? `It pays itself after ${waitText(wait)} only if it fits in the reserve of ${show(p.config.reserve ?? "0", currency, r)}. Otherwise it waits for a yes.`
-                : `${name(to)} isn't a trusted payee, so this waits for a yes from the family.`}
-          </p>
-        )}
+        <div aria-live="polite" data-testid="emergency-answer">
+          {answer && units <= balance && (
+            <p className={`note ${n === 1 ? "ok" : ""}`}>
+              {answer} {unanswered}
+            </p>
+          )}
+        </div>
         <button type="submit" className="btn urgent big block" disabled={!ready}>
-          {units > 0n ? `Ask the family for ${show(units, currency, r)} now` : "Ask the family now"}
+          {units > 0n ? `Ask the family for ${shown} now` : "Ask the family now"}
         </button>
         {done && (
           <Link href={`/pot/${id}`} className="btn secondary block">

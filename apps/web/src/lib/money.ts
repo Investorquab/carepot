@@ -83,6 +83,16 @@ export function toPotUnits(amount: number, currency: Currency, rates: Rates | un
   return BigInt(Math.round(inPot * 1e7));
 }
 
+/** An amount of dollars or euros from a link ("5"), as someone who thinks in `currency` would type it. */
+export function displayAmount(text: string | null, currency: Currency, rates: Rates | undefined): string {
+  const n = Number(text);
+  if (!text || !Number.isFinite(n) || n <= 0) return "";
+  if (currency === potToken.base) return String(n);
+  const perPot = Number(toPotUnits(1, currency, rates)) / 1e7;
+  if (!perPot) return "";
+  return (n / perPot).toFixed(currency === "NGN" ? 0 : 2);
+}
+
 /** The member's own currency when a rate for it is known, else US dollars. */
 export function usableCurrency(city: string | undefined, rates: Rates | undefined): Currency {
   const want = currencyFor(city);
@@ -114,7 +124,7 @@ export function nairaSource(rates: Rates | undefined): string {
 /** Where an oracle rate comes from, in words. */
 function oracleLine(code: "GBP" | "EUR" | "CAD", rates: Rates | undefined): string {
   const r = rates?.[code];
-  if (!r || r.source !== "reflector") return "";
+  if (r?.source !== "reflector") return "";
   const market = r.checks?.some((c) => c.includes("EURC")) ? " and the EURC market" : "";
   const usdPer = (1 / r.perUsd).toLocaleString("en-GB", { maximumFractionDigits: 4 });
   return `${CURRENCY[code].symbol}1 is $${usdPer}, from the Reflector price oracle on Stellar, checked against its last 30 minutes${market}.`;
