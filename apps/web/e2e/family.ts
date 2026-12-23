@@ -1,15 +1,22 @@
 // A family with passkeys, on Stellar testnet. Tunde in London, Kemi in Toronto
 // and Mama in Ibadan each make an account in the app, on phones of their own.
 // Tunde adds money, someone without the app sends to Kemi's deposit address,
-// Mama pays the pharmacy and asks for a bigger bill, Kemi approves it, and
-// everyone sees the same ledger. Network fees go through OpenZeppelin Channels.
+// Mama pays the pharmacy and asks for a bigger bill, Tunde's phone rings, Kemi
+// approves it, and everyone sees the same ledger. Network fees go through
+// OpenZeppelin Channels.
 //   pnpm --filter @carepot/web e2e:family
 import { wAddress } from "@carepot/core";
 import { server, USDC_SAC } from "../../api/src/chain.js";
+import { pushServiceForPhones, WITH_NOTIFICATIONS } from "./ringing.js";
 import { channelsKey, stage } from "./stage.js";
 import { account, call, carer, makePot, parent, sendTo, sibling, trusted } from "./testnet.js";
 
-const s = await stage("family", { channelsKey: await channelsKey() });
+const service = await pushServiceForPhones();
+const s = await stage(
+  "family",
+  { channelsKey: await channelsKey(), pushServices: [service.origin] },
+  WITH_NOTIFICATIONS,
+);
 const { app, check, said, shot, signUp } = s;
 
 const [tunde, kemi, mama, bisi, exchange, dayo, pharmacy] = await Promise.all([
@@ -77,6 +84,24 @@ await t.getByRole("button", { name: "Add with my passkey" }).click();
 txs.tundeAdds = (await said(t, "Added")).tx;
 check("Tunde added £10 with his passkey", !!txs.tundeAdds, txs.tundeAdds);
 
+// --- He makes his phone ring for Mama. His passkey signs for it, which nobody else can do for him
+const tundes = await service.canRing(t, "tunde", app);
+await t.goto(home);
+await tundes.turnOn(t);
+await tundes.rings(/now rings for Tunde/);
+const ringsFor = async () => (await s.api<{ rings: string[] }>(`/pots/${pot.pot}`)).rings;
+check("Tunde's passkey turned his phone on", (await ringsFor()).join() === tunde.addr);
+const stranger = await fetch(`${app}/api/pots/${pot.pot}/phones`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ member: kemi.addr, phone: service.phone("stranger"), lang: "en" }),
+});
+check(
+  "a stranger can't make their phone ring in Kemi's name",
+  stranger.status === 403 && (await ringsFor()).join() === tunde.addr,
+  [stranger.status, await stranger.json()],
+);
+
 // --- Mama pays the pharmacy, then asks for more than her limit
 const m = mama.page;
 await m.goto(home);
@@ -102,6 +127,8 @@ await m.getByLabel("Note (optional)").fill("clinic visit and tests");
 await m.getByRole("button", { name: "Ask the family for ₦30,000", exact: true }).click();
 txs.mamaAsks = (await said(m, "Sent to the family")).tx;
 check("Mama's ₦30,000 bill was held for the family", !!txs.mamaAsks, txs.mamaAsks);
+const ring = await tundes.rings(/^Mama needs a yes/);
+check("Tunde's phone rings, in pounds", /^Mama needs a yes: £[\d.]+ to Oja Pharmacy$/.test(ring.title), ring);
 
 // --- Kemi approves from Toronto
 const k = kemi.page;
@@ -135,5 +162,6 @@ const raw = await fetch(`${app}/api/relay`, {
 check("the forwarder refuses to pay for a ready-made transaction", raw.status === 400, raw.status);
 const proof = await s.api<{ sponsored: number }>("/proof");
 check("the server paid the fees of every passkey call", proof.sponsored >= 7, proof);
+service.close();
 s.save("family-e2e", { pot: pot.pot, txs, mamaAccount, api: await s.api(`/pots/${pot.pot}`), proof });
 await s.end();

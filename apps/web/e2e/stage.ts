@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BrowserContext, chromium, type Page } from "playwright-core";
+import { type BrowserContext, chromium, type LaunchOptions, type Page } from "playwright-core";
 import { build, preview } from "vite";
 import { type Config, readConfig, start } from "../../api/src/server.js";
 
@@ -51,7 +51,11 @@ export interface Phone {
  * keys and signatures are real P-256 ones that the contracts on testnet check,
  * but no fingerprint or face is involved.
  */
-export async function stage(name: string, settings: Partial<Config> = {}) {
+export async function stage(
+  name: string,
+  settings: Partial<Config> = {},
+  browserOptions: LaunchOptions = {},
+) {
   const log = (...a: unknown[]) => console.log(`[${name}]`, ...a);
   const failures: string[] = [];
   const check = (what: string, ok: boolean, got?: unknown) => {
@@ -79,7 +83,7 @@ export async function stage(name: string, settings: Partial<Config> = {}) {
     build: { outDir: dist },
     preview: { port: sitePort, strictPort: true },
   });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(browserOptions);
   log(`app ${app}, server ${process.env.CAREPOT_API}`);
 
   /** A phone-sized browser of its own: its own storage, and its own passkeys when `passkeys` is set. */
