@@ -11,8 +11,7 @@ import { unitsToDecimal } from "../lib/demo";
 import { useMember, usePot, useRefresh } from "../lib/hooks";
 import { potCode, potCurrency, rateSource, show, toPotUnits, usableCurrency } from "../lib/money";
 import { useSession } from "../lib/session";
-import { tokenBalance } from "../lib/token";
-import { send } from "../lib/wallet";
+import { send, tokenBalance } from "../lib/wallet";
 
 export function Contribute({ id }: { id: string }) {
   const { pot, rates } = usePot(id);

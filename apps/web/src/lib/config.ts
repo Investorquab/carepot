@@ -1,5 +1,3 @@
-import { Networks } from "@stellar/stellar-sdk";
-
 const env = import.meta.env;
 
 /**
@@ -14,7 +12,7 @@ export const config = {
   /** Where the anchor's stellar.toml is: the root of the server's domain (SEP-1). */
   homeDomain: new URL(apiUrl).origin,
   rpcUrl: (env.VITE_RPC_URL as string | undefined) ?? "https://soroban-testnet.stellar.org",
-  passphrase: Networks.TESTNET,
+  passphrase: "Test SDF Network ; September 2015",
   accountWasmHash:
     (env.VITE_ACCOUNT_WASM_HASH as string | undefined) ??
     "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",

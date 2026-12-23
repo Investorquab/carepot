@@ -12,7 +12,7 @@ import { Shell, Waiting } from "../components/Shell";
 import { BILL, ROLE, VOTE } from "../lib/api";
 import { namer, siblings, useMember, usePot, useProposals, useRefresh, viewerCurrency } from "../lib/hooks";
 import { percent, potCode, potCurrency, show } from "../lib/money";
-import { helperKeypair, recoveryApi } from "../lib/recovery";
+import { isHelperPhone, recoveryApi } from "../lib/recoveryBoard";
 import { useSession } from "../lib/session";
 import { monthSummary, shareReminder, whatsappLink } from "../lib/share";
 import { ParentHome } from "./ParentHome";
@@ -32,7 +32,7 @@ export function PotHome({ id }: { id: string }) {
     enabled: !!me && me.role === ROLE.Sibling,
   });
   const asks =
-    me && helperKeypair(id, me.addr)
+    me && isHelperPhone(id, me.addr)
       ? (recovery.data?.requests ?? []).filter((r) => r.status === "open" && r.account !== me.addr)
       : [];
   useEffect(() => {

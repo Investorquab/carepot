@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 
 /** An address or a link, with its QR code and a copy button. */
@@ -14,9 +13,15 @@ export function AddressBox({
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    QRCode.toDataURL(address, { margin: 0, width: 304, color: { dark: "#1C2545", light: "#FFFFFF" } }).then(
-      setQr,
-    );
+    import("qrcode")
+      .then((q) =>
+        q.default.toDataURL(address, {
+          margin: 0,
+          width: 304,
+          color: { dark: "#1C2545", light: "#FFFFFF" },
+        }),
+      )
+      .then(setQr, () => {});
   }, [address]);
   return (
     <div className="row" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>

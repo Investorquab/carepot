@@ -20,6 +20,13 @@ describe("plainError", () => {
       plainError(new Error("NotAllowedError: The operation either timed out or was not allowed")),
     ).toMatch(/passkey/);
     expect(plainError("weird")).toMatch(/nothing was sent/);
+    // Chrome's, Firefox's and Safari's words for a script that can't be loaded.
+    for (const said of [
+      "Failed to fetch dynamically imported module: https://carepot.example/assets/stellar-1.js",
+      "error loading dynamically imported module: https://carepot.example/assets/stellar-1.js",
+      "Importing a module script failed.",
+    ])
+      expect(plainError(new TypeError(said))).toMatch(/Load this page again/);
   });
 
   it("passes on what the server said itself, and says when it can't be reached", () => {

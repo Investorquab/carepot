@@ -16,37 +16,10 @@ import { Client as AccountClient } from "smart-account-kit-bindings";
 import { get, post } from "./api";
 import { config } from "./config";
 import { describeEntry, entryAccount, recoveryRuleName, signAsHelper } from "./recoveryAuth";
-import { getKit, send, walletStorage } from "./wallet";
-
-export interface Helper {
-  member: string;
-  key: string;
-}
-
-export interface RecoveryRequestView {
-  id: string;
-  account: string;
-  code: string;
-  funcs: string[];
-  entries: string[];
-  expiration: number;
-  rules: { id: number; keys: string[] }[];
-  helped: string[];
-  done: number;
-  hashes: string[];
-  status: "open" | "recovered" | "expired";
-  error: string | null;
-  createdAt: number;
-}
-
-export const recoveryApi = {
-  board: (pot: string) =>
-    get<{ helpers: Helper[]; requests: RecoveryRequestView[] }>(`/pots/${pot}/recovery`),
-};
+import { type Helper, helperSlot, type RecoveryRequestView } from "./recoveryBoard";
+import { getKit, send, walletStorage } from "./stellar";
 
 // ------------------------------------------------------------------ helpers
-
-const helperSlot = (pot: string, member: string) => `carepot.helper.${pot}.${member}`;
 
 /** This phone's helper key for `member` in `pot`, if it has one. */
 export function helperKeypair(pot: string, member: string): Keypair | null {

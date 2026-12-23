@@ -12,7 +12,6 @@ import {
   becomeHelper,
   codeOf,
   finishRecovery,
-  type Helper,
   helperKeypair,
   helpWith,
   type PendingRecovery,
@@ -20,9 +19,8 @@ import {
   pairsFor,
   pendingRecovery,
   protectAccount,
-  type RecoveryRequestView,
-  recoveryApi,
 } from "../lib/recovery";
+import { type Helper, type RecoveryRequestView, recoveryApi } from "../lib/recoveryBoard";
 import { useSession } from "../lib/session";
 
 /**

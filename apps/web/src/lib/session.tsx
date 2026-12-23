@@ -6,10 +6,11 @@ import {
   payeeBook,
   saveDemo,
   savedDemo,
+  setDemoActor,
   startFamily,
   whoWasRung,
 } from "./demo";
-import { createAccount, restore, setDemoActor, signIn, signOut } from "./wallet";
+import { createAccount, restore, signIn, signOut } from "./wallet";
 
 /** The demo as one visitor sees it: `pot` is their own family's, once they have one. */
 export type Demo = Omit<DemoInfo, "pot"> & { pot: string | null };

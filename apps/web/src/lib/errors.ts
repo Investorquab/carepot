@@ -54,6 +54,9 @@ export function plainError(e: unknown): string {
   if (/trustline|TrustlineMissing|#13\b/i.test(msg))
     return `This person can't receive ${potCode()} yet. They need to accept ${potCode()} first.`;
   if (/NotAllowedError|cancel|abort/i.test(msg)) return "The passkey prompt was closed. Nothing was sent.";
+  // Part of the app that wasn't loaded yet, and now can't be: offline, or replaced by an update.
+  if (/dynamically imported module|importing a module script/i.test(msg))
+    return "Part of Carepot didn't load, so nothing was sent. Load this page again; it may just have been updated.";
   if (/Failed to fetch|NetworkError|ECONN/i.test(msg))
     return "Can't reach the network right now. Check your connection and try again.";
   if (/not one exact live signer|immutable primary signer|no longer exists on wallet/i.test(msg))
